@@ -2,6 +2,7 @@ package me.htetoowai.latkwat.prefs
 
 import android.content.Context
 import android.content.SharedPreferences
+import me.htetoowai.latkwat.core.BurmeseTypingStyle
 
 /** Theme preference controlling light/dark keyboard palette selection. */
 enum class ThemeMode {
@@ -23,6 +24,8 @@ interface ImePreferences {
     var hapticEnabled: Boolean
     var soundEnabled: Boolean
     var activeEngineId: String
+    var burmeseTypingStyle: BurmeseTypingStyle
+    var doubleTapEnabled: Boolean
 
     fun registerListener(listener: (key: String) -> Unit)
     fun unregisterListener(listener: (key: String) -> Unit)
@@ -77,6 +80,20 @@ class SharedPreferencesImePreferences(context: Context) : ImePreferences {
             prefs.edit().putString(KEY_ACTIVE_ENGINE_ID, value).apply()
         }
 
+    override var burmeseTypingStyle: BurmeseTypingStyle
+        get() = BurmeseTypingStyle.fromStored(
+            prefs.getString(KEY_BURMESE_TYPING_STYLE, BurmeseTypingStyle.BAGAN.name),
+        )
+        set(value) {
+            prefs.edit().putString(KEY_BURMESE_TYPING_STYLE, value.name).apply()
+        }
+
+    override var doubleTapEnabled: Boolean
+        get() = prefs.getBoolean(KEY_DOUBLE_TAP_ENABLED, true)
+        set(value) {
+            prefs.edit().putBoolean(KEY_DOUBLE_TAP_ENABLED, value).apply()
+        }
+
     override fun registerListener(listener: (key: String) -> Unit) {
         listeners.add(listener)
     }
@@ -92,6 +109,8 @@ class SharedPreferencesImePreferences(context: Context) : ImePreferences {
         const val KEY_HAPTIC_ENABLED = "pref_haptic_enabled"
         const val KEY_SOUND_ENABLED = "pref_sound_enabled"
         const val KEY_ACTIVE_ENGINE_ID = "pref_active_engine_id"
+        const val KEY_BURMESE_TYPING_STYLE = "pref_burmese_typing_style"
+        const val KEY_DOUBLE_TAP_ENABLED = "pref_double_tap_enabled"
         private const val DEFAULT_ENGINE_ID = "en"
     }
 }

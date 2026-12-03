@@ -22,21 +22,27 @@ import me.htetoowai.latkwat.core.KeyboardLayout
 import me.htetoowai.latkwat.core.KeyboardState
 import me.htetoowai.latkwat.core.PopupItem
 import me.htetoowai.latkwat.core.ShiftState
+import kotlin.math.abs
 import kotlin.math.min
 import kotlin.math.roundToInt
 
 /**
  * Single-surface Canvas keyboard view supporting multi-touch rollover, key previews,
  * clamped slide-to-select long-press popup strips, repeatable Backspace/arrows,
- * double-tap Shift detection, and a collapsible top Number Bar.
+ * double-tap Shift detection, horizontal Spacebar swipe, and a collapsible top Number Bar.
  */
 class KeyboardView(context: Context) : View(context) {
 
     interface Callbacks {
-        fun onKeyTap(key: KeySpec, fromPopup: PopupItem? = null)
+        fun onKeyTap(
+            key: KeySpec,
+            fromPopup: PopupItem? = null,
+            eventTimeMs: Long = SystemClock.uptimeMillis(),
+        )
         fun onLongPressAction(code: Int)
         fun onShiftDoubleTap()
         fun onBackspaceRepeat(isShifted: Boolean)
+        fun onSpaceSwipeSwitch()
     }
 
     private data class KeyBox(
@@ -49,11 +55,13 @@ class KeyboardView(context: Context) : View(context) {
     private data class PointerSession(
         val pointerId: Int,
         val keyBox: KeyBox,
+        val downX: Float = 0f,
         var ownsPreview: Boolean = false,
         var inPopupStrip: Boolean = false,
         var popupItems: List<PopupItem> = emptyList(),
         var selectedPopupIndex: Int = 0,
         var longPressConsumed: Boolean = false,
+        var spaceSwipeTriggered: Boolean = false,
         var repeatStarted: Boolean = false,
         var committedByRollover: Boolean = false,
         var longPressRunnable: Runnable? = null,
@@ -224,7 +232,7 @@ class KeyboardView(context: Context) : View(context) {
         val hitBox = findKeyBoxAt(x, y) ?: return
         performKeyFeedback()
 
-        val session = PointerSession(pointerId = pointerId, keyBox = hitBox)
+        val session = PointerSession(pointerId = pointerId, keyBox = hitBox, downX = x)
         activePointers[pointerId] = session
 
         if (shouldShowPreview(hitBox)) {
@@ -258,12 +266,13 @@ class KeyboardView(context: Context) : View(context) {
                     existing.ownsPreview = false
                     popupOverlay.dismiss()
                 }
-                callbacks?.onKeyTap(existing.keyBox.spec, null)
+                callbacks?.onKeyTap(existing.keyBox.spec, null, SystemClock.uptimeMillis())
             }
         }
     }
 
     private fun handlePointerMove(event: MotionEvent) {
+        val swipeThresholdPx = SPACE_SWIPE_THRESHOLD_DP * density
         for (i in 0 until event.pointerCount) {
             val pointerId = event.getPointerId(i)
             val session = activePointers[pointerId] ?: continue
@@ -273,6 +282,17 @@ class KeyboardView(context: Context) : View(context) {
                     session.selectedPopupIndex = newIndex
                     popupOverlay.updateSelection(newIndex)
                 }
+            } else if (session.keyBox.spec.keyType == KeyType.SPACE &&
+                !session.spaceSwipeTriggered &&
+                !session.longPressConsumed &&
+                abs(event.getX(i) - session.downX) >= swipeThresholdPx
+            ) {
+                session.spaceSwipeTriggered = true
+                session.longPressRunnable?.let(::removeCallbacks)
+                session.longPressRunnable = null
+                performKeyFeedback()
+                callbacks?.onSpaceSwipeSwitch()
+                invalidate()
             }
         }
     }
@@ -289,16 +309,16 @@ class KeyboardView(context: Context) : View(context) {
             session.inPopupStrip -> {
                 val selectedItem = session.popupItems.getOrNull(session.selectedPopupIndex)
                 popupOverlay.dismiss()
-                callbacks?.onKeyTap(session.keyBox.spec, selectedItem)
+                callbacks?.onKeyTap(session.keyBox.spec, selectedItem, SystemClock.uptimeMillis())
             }
 
-            session.longPressConsumed || session.committedByRollover -> {
+            session.longPressConsumed || session.spaceSwipeTriggered || session.committedByRollover -> {
                 dismissPopupIfOwnedAndIdle(session)
             }
 
             session.keyBox.spec.repeatable -> {
                 if (!session.repeatStarted) {
-                    callbacks?.onKeyTap(session.keyBox.spec, null)
+                    callbacks?.onKeyTap(session.keyBox.spec, null, SystemClock.uptimeMillis())
                 }
                 dismissPopupIfOwnedAndIdle(session)
             }
@@ -324,8 +344,8 @@ class KeyboardView(context: Context) : View(context) {
     }
 
     private fun dispatchTapWithDoubleTapShift(spec: KeySpec) {
+        val now = SystemClock.uptimeMillis()
         if (spec.code == KeyCodes.SHIFT) {
-            val now = SystemClock.uptimeMillis()
             if (state.shiftState == ShiftState.SHIFTED &&
                 lastShiftTapUptimeMs > 0L &&
                 now - lastShiftTapUptimeMs <= SHIFT_DOUBLE_TAP_TIMEOUT_MS
@@ -334,12 +354,12 @@ class KeyboardView(context: Context) : View(context) {
                 callbacks?.onShiftDoubleTap()
             } else {
                 lastShiftTapUptimeMs = now
-                callbacks?.onKeyTap(spec, null)
+                callbacks?.onKeyTap(spec, null, now)
             }
             return
         }
         lastShiftTapUptimeMs = 0L
-        callbacks?.onKeyTap(spec, null)
+        callbacks?.onKeyTap(spec, null, now)
     }
 
     private fun scheduleLongPress(session: PointerSession) {
@@ -348,7 +368,10 @@ class KeyboardView(context: Context) : View(context) {
         if (!hasLongPressBehavior) return
 
         val runnable = Runnable {
-            if (activePointers[session.pointerId] !== session || session.committedByRollover) {
+            if (activePointers[session.pointerId] !== session ||
+                session.committedByRollover ||
+                session.spaceSwipeTriggered
+            ) {
                 return@Runnable
             }
             when {
@@ -391,9 +414,11 @@ class KeyboardView(context: Context) : View(context) {
                 if (activePointers[session.pointerId] !== session) return
                 val spec = session.keyBox.spec
                 if (spec.code == KeyCodes.DELETE) {
-                    callbacks?.onBackspaceRepeat(state.shiftState == ShiftState.SHIFTED)
+                    callbacks?.onBackspaceRepeat(
+                        state.shiftState == ShiftState.SHIFTED && spec.shiftedCode == KeyCodes.DELETE_WORD,
+                    )
                 } else {
-                    callbacks?.onKeyTap(spec, null)
+                    callbacks?.onKeyTap(spec, null, SystemClock.uptimeMillis())
                 }
                 postDelayed(this, REPEAT_INTERVAL_MS)
             }
@@ -547,21 +572,32 @@ class KeyboardView(context: Context) : View(context) {
                 KeyIconPainter.drawDirectionArrow(canvas, cx, cy, iconSize, spec.code, theme.keyText)
                 return
             }
+
+            KeyCodes.VIRAMA -> {
+                KeyIconPainter.drawVirama(canvas, cx, cy, iconSize, theme.keyText)
+                return
+            }
         }
 
         val displayLabel = resolveDisplayLabel(spec)
         labelPaint.color = if (box.isNumberBarKey) theme.numberBarText else theme.keyText
-        labelPaint.textSize = when {
+        val baseTextSize = when {
             box.isNumberBarKey -> 18f * density
             spec.keyType == KeyType.SPACE -> 14f * density
-            displayLabel.length >= 3 -> 13f * density
+            spec.code == KeyCodes.DOMAIN || (spec.keyType != KeyType.CHARACTER && displayLabel.length >= 2) -> 13.5f * density
             else -> 20f * density
+        }
+        val maxTextWidth = (rect.width() - 6f * density).coerceAtLeast(1f)
+        labelPaint.textSize = baseTextSize
+        val measuredWidth = labelPaint.measureText(displayLabel)
+        if (measuredWidth > maxTextWidth) {
+            labelPaint.textSize = (baseTextSize * (maxTextWidth / measuredWidth)).coerceAtLeast(11f * density)
         }
         val baseline = cy - (labelPaint.descent() + labelPaint.ascent()) * 0.5f
         canvas.drawText(displayLabel, cx, baseline, labelPaint)
 
         val hint = spec.hintLabel
-        if (!hint.isNullOrEmpty() && !box.isNumberBarKey) {
+        if (!hint.isNullOrEmpty() && hint != displayLabel && !box.isNumberBarKey) {
             hintPaint.color = theme.hintText
             hintPaint.textSize = 9.5f * density
             val hintX = rect.right - 4.5f * density
@@ -597,5 +633,6 @@ class KeyboardView(context: Context) : View(context) {
         const val LONG_PRESS_TIMEOUT_MS = 400L
         const val REPEAT_INTERVAL_MS = 50L
         const val SHIFT_DOUBLE_TAP_TIMEOUT_MS = 400L
+        const val SPACE_SWIPE_THRESHOLD_DP = 28f
     }
 }

@@ -9,6 +9,7 @@ class EngineRegistryTest {
     private class FakeEngine(
         override val id: String,
         override val displayName: String,
+        override val localeTag: String = "${id}_XX",
     ) : InputEngine {
         override val numberBarDigits: List<KeySpec> = emptyList()
         override fun getLayout(state: KeyboardState, editor: EditorContext): KeyboardLayout =
@@ -62,5 +63,19 @@ class EngineRegistryTest {
         assertEquals("my", registry.nextEngineId("en"))
         assertEquals("en", registry.nextEngineId("my"))
         assertEquals("en", registry.nextEngineId("missing"))
+    }
+
+    @Test
+    fun `engineForLocale matches exact normalized tag and language prefix`() {
+        val en = FakeEngine("en", "English", localeTag = "en_US")
+        val my = FakeEngine("my", "Unicode", localeTag = "my_MM")
+        val registry = EngineRegistry(listOf(en, my))
+
+        assertEquals(my, registry.engineForLocale("my_MM"))
+        assertEquals(my, registry.engineForLocale("my-MM"))
+        assertEquals(my, registry.engineForLocale("my"))
+        assertEquals(en, registry.engineForLocale("en_GB"))
+        assertNull(registry.engineForLocale(""))
+        assertNull(registry.engineForLocale("ja_JP"))
     }
 }

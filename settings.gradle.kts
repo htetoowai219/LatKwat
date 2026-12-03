@@ -16,4 +16,4 @@ dependencyResolutionManagement {
 
 rootProject.name = "LatKwat"
 
-include(":app", ":core-ime", ":engine-en")
+include(":app", ":core-ime", ":engine-en", ":engine-my")

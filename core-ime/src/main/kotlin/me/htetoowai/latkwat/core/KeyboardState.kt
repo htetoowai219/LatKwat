@@ -15,10 +15,28 @@ enum class KeyboardLayer {
     SYMBOLS_NUMPAD,
 }
 
+/** Burmese visual-to-Unicode input ordering styles grounded in `docs/bagan-spec.md`. */
+enum class BurmeseTypingStyle(
+    val swapThaway: Boolean,
+    val swapYayit: Boolean,
+) {
+    BAGAN(swapThaway = true, swapYayit = true),
+    THIN_BONE_GYI(swapThaway = true, swapYayit = false),
+    UNICODE(swapThaway = false, swapYayit = false),
+    ;
+
+    companion object {
+        fun fromStored(value: String?): BurmeseTypingStyle =
+            entries.firstOrNull { it.name == value } ?: BAGAN
+    }
+}
+
 /** Immutable UI/engine state snapshot for the active keyboard session. */
 data class KeyboardState(
     val activeEngineId: String = "en",
     val layer: KeyboardLayer = KeyboardLayer.ALPHABET,
     val shiftState: ShiftState = ShiftState.OFF,
     val numberBarVisible: Boolean = false,
+    val burmeseTypingStyle: BurmeseTypingStyle = BurmeseTypingStyle.BAGAN,
+    val doubleTapEnabled: Boolean = true,
 )

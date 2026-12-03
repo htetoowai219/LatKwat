@@ -3,4 +3,5 @@
     <string name="app_name">LatKwat</string>
     <string name="ime_name">LatKwat</string>
     <string name="subtype_en_us">English (LatKwat)</string>
+    <string name="subtype_my_mm">Burmese Unicode (LatKwat)</string>
 </resources>

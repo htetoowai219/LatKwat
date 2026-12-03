@@ -21,6 +21,11 @@ object KeyCodes {
     const val NUM_BAR_MY: Int = -83
     const val GLOBE: Int = -99
     const val SETTINGS: Int = -100
+    const val SWITCH_ENGINE: Int = -451
     const val TAB: Int = 9
     const val ESC: Int = 27
+    const val VIRAMA: Int = 0x1039
+    const val MACRO_TTA_TTHA: Int = 4500
+    const val MACRO_NNA_DDA: Int = 4501
+    const val MACRO_LAKAUNG: Int = 4502
 }

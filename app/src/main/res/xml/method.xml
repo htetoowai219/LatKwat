@@ -5,4 +5,9 @@
         android:imeSubtypeMode="keyboard"
         android:isAsciiCapable="true"
         android:label="@string/subtype_en_us" />
+    <subtype
+        android:imeSubtypeLocale="my_MM"
+        android:imeSubtypeMode="keyboard"
+        android:isAsciiCapable="false"
+        android:label="@string/subtype_my_mm" />
 </input-method>

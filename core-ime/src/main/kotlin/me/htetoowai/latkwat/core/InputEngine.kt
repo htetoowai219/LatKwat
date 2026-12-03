@@ -13,6 +13,8 @@ data class EngineKeyEvent(
     val outputText: String? = null,
     val isShifted: Boolean = false,
     val isLongPressSelection: Boolean = false,
+    val doubleTapCode: Int? = null,
+    val eventTimeMs: Long = 0L,
 )
 
 /** Pure result returned by [InputEngine] key/backspace handlers. */
@@ -26,6 +28,8 @@ data class EngineResult(
 interface InputEngine {
     val id: String
     val displayName: String
+    val localeTag: String
+    val supportsAutoCaps: Boolean get() = false
     val numberBarDigits: List<KeySpec>
 
     fun getLayout(state: KeyboardState, editor: EditorContext): KeyboardLayout
@@ -45,4 +49,7 @@ interface InputEngine {
     ): EngineResult
 
     fun onReset(state: KeyboardState, editor: EditorContext): KeyboardState
+
+    /** Notifies the engine of a cursor jump or selection change to clear transient state. */
+    fun onCursorMoved() {}
 }

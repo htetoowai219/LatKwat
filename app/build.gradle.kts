@@ -38,6 +38,7 @@ android {
 dependencies {
     implementation(project(":core-ime"))
     implementation(project(":engine-en"))
+    implementation(project(":engine-my"))
     implementation(libs.androidx.core.ktx)
 
     testImplementation(libs.junit)

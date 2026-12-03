@@ -5,7 +5,7 @@ Modular, multi-script Android keyboard (IME) (`me.htetoowai.latkwat`) delivering
 - **Project Mode:** Prototype / MVP — Fast working v1; solid pluggable IME core, English + Burmese Unicode, and minimal settings without Play Store ceremony (Cap: 2–4 phases)
 - **Build Approach:** Tracer Bullet (Prove the full pluggable IME pipe end-to-end first, then plug in Burmese Unicode and the Settings app)
 - **Reference Spec:** `docs/bagan-spec.md`
-- **Tech Stack:** Kotlin 2.0.21 / AGP 8.5.2 / Gradle 8.7 Android (`minSdk 26`, `targetSdk 35`), 3-module split (`:app`, `:core-ime`, `:engine-en`, ready for `:engine-my`), `InputMethodService`, custom Canvas `KeyboardView`, `SharedPreferences` (`ImePreferences`), JUnit 4, Jetpack Compose Settings app (Phase 03)
+- **Tech Stack:** Kotlin 2.0.21 / AGP 8.5.2 / Gradle 8.7 Android (`minSdk 26`, `targetSdk 35`), 4-module split (`:app`, `:core-ime`, `:engine-en`, `:engine-my`), `InputMethodService`, custom Canvas `KeyboardView`, `SharedPreferences` (`ImePreferences`), JUnit 4, Jetpack Compose Settings app (Phase 03)
 
 ## Non-Goals & Deferred
 Out of scope for the current roadmap so phases stay focused (keep engine interfaces ready where noted):
@@ -21,7 +21,7 @@ Out of scope for the current roadmap so phases stay focused (keep engine interfa
 | # | Phase | Status | Plan |
 |---|---|---|---|
 | 01 | Core IME Shell, Canvas KeyboardView & English Engine | Verified | [01-core-ime-shell-and-english-engine.md](plans/01-core-ime-shell-and-english-engine.md) |
-| 02 | Burmese Unicode Engine & Multi-Script Switching | Planned | — |
+| 02 | Burmese Unicode Engine & Multi-Script Switching | Verified | [02-burmese-unicode-engine-and-multi-script-switching.md](plans/02-burmese-unicode-engine-and-multi-script-switching.md) |
 | 03 | Minimal Settings App & Live Preferences | Planned | — |
 
 ---
@@ -41,12 +41,20 @@ Scaffold the Android project and prove the full pluggable IME pipeline end-to-en
 - [x] Verify phase: `/check verify Core IME Shell, Canvas KeyboardView & English Engine`
 Plan: [01-core-ime-shell-and-english-engine.md](plans/01-core-ime-shell-and-english-engine.md) · Code: core-ime/, engine-en/, app/
 
-### 02. Burmese Unicode Engine & Multi-Script Switching · Planned
-Build the pure-Kotlin, zero-Android-dependency `engine-my` reordering state machine (Bagan Style default, Thin Bone Gyi, and Standard Unicode; ZWSP placeholder for `ေ`/`ြ`, medial/vowel reordering, auto tall-`ါ`, Patsint `္`, Kinzi `င်္`, 700 ms double-tap shortcuts, Smart Backspace, composing + non-composing pipelines) and wire it into the shell with Burmese Unicode keymaps (including `12% + 8 × 9.5% + 12%` Row 3 geometry, clean MVP Row 0 with toggleable `၁–၀` Number Bar, and URL/Email variants) plus Globe/Spacebar language switching.
-**Done when:** All 36 Burmese reordering and Smart Backspace test cases in `docs/bagan-spec.md` pass in JUnit, and you can switch cleanly between English and Burmese Unicode via Globe or Spacebar across both composing and raw/password fields.
-- [ ] Architect plan: `/architect Burmese Unicode Engine & Multi-Script Switching`
+### 02. Burmese Unicode Engine & Multi-Script Switching · Verified
+Build the pure-Kotlin, zero-Android-dependency `engine-my` reordering state machine (Bagan Style default, Thin Bone Gyi, and Standard Unicode; ZWSP placeholder for `ေ`/`ြ`, medial/vowel reordering, auto tall-`ါ`, Patsint `္`, Kinzi `င်္`, toggleable 700 ms double-tap shortcuts, Smart Backspace, composing + non-composing pipelines) and wire it into the shell with Burmese Unicode keymaps (including `12% + 8 × 9.5% + 12%` Row 3 geometry, clean MVP Row 0 with toggleable `၁–၀` Number Bar, and URL/Email variants) plus Globe/Spacebar language switching.
+**Done when:** All 36 Burmese reordering and Smart Backspace test cases in `docs/bagan-spec.md` pass in JUnit, and you can switch cleanly between English and Burmese Unicode via Globe or Spacebar across both composing and raw/password fields with toggleable double-tap shortcuts.
+- [x] Architect plan: `/architect Burmese Unicode Engine & Multi-Script Switching`
+- [x] Build phase: `/develop Burmese Unicode Engine & Multi-Script Switching`
+  - [x] Extend `:core-ime` contracts, extract shared `SymbolKeymaps`, and register `:engine-my`
+  - [x] Wire `:engine-my` Tracer Bullet, Spacebar swipe, `my_MM` subtype sync, auto-caps guard, and Burmese keycap rendering in `:app`
+  - [x] Implement `BurmeseReorderingEngine` (Bagan, Thin Bone Gyi, Standard Unicode, Smart Backspace, composing + non-composing) and toggleable `700 ms` `MultiTapTracker`
+  - [x] Complete `BurmeseKeymaps` (`12% + 8×9.5% + 12%` Row 3, 22 `[DT]` keys/popups, `၁–၀` Number Bar, URL/Email rows, `္` long-press `#12`)
+  - [x] Pass all 36 `bagan-spec.md` JUnit tests + debug APK build
+- [x] Verify phase: `/check verify Burmese Unicode Engine & Multi-Script Switching`
+Plan: [02-burmese-unicode-engine-and-multi-script-switching.md](plans/02-burmese-unicode-engine-and-multi-script-switching.md) · Code: core-ime/, engine-en/, engine-my/, app/
 
 ### 03. Minimal Settings App & Live Preferences · Planned
-Build the minimal Jetpack Compose Settings app and connect persisted preferences to the live IME: enable/switch IME setup guide, Burmese typing style toggle (Bagan Style / Thin Bone Gyi / Standard Unicode), haptics and key-press sound toggles, flat light/dark/system theme selection, and an in-app test input box.
-**Done when:** A fresh install guides you through enabling and selecting LatKwat, and changing typing style, haptics, sound, or theme takes effect immediately in the active keyboard and persists across restarts.
+Build the minimal Jetpack Compose Settings app and connect persisted preferences to the live IME: enable/switch IME setup guide, Burmese typing style toggle (Bagan Style / Thin Bone Gyi / Standard Unicode), Burmese double-tap shortcuts toggle (`pref_double_tap_enabled`), haptics and key-press sound toggles, flat light/dark/system theme selection, and an in-app test input box.
+**Done when:** A fresh install guides you through enabling and selecting LatKwat, and changing typing style, double-tap shortcuts, haptics, sound, or theme takes effect immediately in the active keyboard and persists across restarts.
 - [ ] Architect plan: `/architect Minimal Settings App & Live Preferences`

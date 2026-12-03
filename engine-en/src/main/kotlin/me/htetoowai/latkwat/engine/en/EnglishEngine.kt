@@ -23,6 +23,8 @@ import me.htetoowai.latkwat.core.ShiftState
 class EnglishEngine : InputEngine {
     override val id: String = "en"
     override val displayName: String = "English"
+    override val localeTag: String = "en_US"
+    override val supportsAutoCaps: Boolean = true
     override val numberBarDigits: List<KeySpec> = EnglishKeymaps.numberBarDigits
 
     override fun getLayout(state: KeyboardState, editor: EditorContext): KeyboardLayout =
@@ -72,6 +74,10 @@ class EnglishEngine : InputEngine {
         }
 
         KeyCodes.GLOBE -> handleGlobe(state, buffer)
+        KeyCodes.SWITCH_ENGINE -> EngineResult(
+            actions = finishComposingIfActive(buffer) + InputAction.SwitchEngine(targetEngineId = null),
+            nextState = state,
+        )
         KeyCodes.CANCEL -> EngineResult(
             actions = listOf(InputAction.HideKeyboard),
             nextState = state,

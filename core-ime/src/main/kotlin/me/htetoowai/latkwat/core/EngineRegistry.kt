@@ -1,5 +1,7 @@
 package me.htetoowai.latkwat.core
 
+import java.util.Locale
+
 /** Ordered registry of available [InputEngine] implementations. */
 class EngineRegistry(engines: List<InputEngine>) {
     private val orderedEngines: List<InputEngine> = engines.toList()
@@ -23,6 +25,20 @@ class EngineRegistry(engines: List<InputEngine>) {
         return orderedEngines[(currentIndex + 1) % orderedEngines.size].id
     }
 
+    /** Returns the engine matching [locale] by exact normalized tag or language prefix. */
+    fun engineForLocale(locale: String): InputEngine? {
+        val normalized = normalizeLocale(locale)
+        if (normalized.isEmpty()) return null
+        orderedEngines.firstOrNull { normalizeLocale(it.localeTag) == normalized }?.let { return it }
+        val langPrefix = normalized.substringBefore('_')
+        return orderedEngines.firstOrNull {
+            normalizeLocale(it.localeTag).substringBefore('_') == langPrefix
+        }
+    }
+
     /** Returns all registered engines in order. */
     fun all(): List<InputEngine> = orderedEngines
+
+    private fun normalizeLocale(locale: String): String =
+        locale.trim().replace('-', '_').lowercase(Locale.ROOT)
 }

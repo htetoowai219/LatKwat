@@ -7,7 +7,10 @@ import android.graphics.RectF
 import me.htetoowai.latkwat.core.ImeAction
 import me.htetoowai.latkwat.core.KeyCodes
 import me.htetoowai.latkwat.core.ShiftState
+import kotlin.math.PI
+import kotlin.math.cos
 import kotlin.math.min
+import kotlin.math.sin
 
 /** Draws crisp vector icons directly onto Canvas for special keys. */
 object KeyIconPainter {
@@ -283,6 +286,34 @@ object KeyIconPainter {
             }
         }
         canvas.drawPath(path, strokePaint)
+    }
+
+    /** Draws a dotted circle (`◌`) with a small `+` underneath for Virama (`U+1039`). */
+    fun drawVirama(
+        canvas: Canvas,
+        cx: Float,
+        cy: Float,
+        size: Float,
+        color: Int,
+    ) {
+        fillPaint.color = color
+        val ringCy = cy - size * 0.14f
+        val ringRadius = size * 0.28f
+        val dotRadius = (size * 0.045f).coerceAtLeast(1.4f)
+        val dotCount = 12
+        for (i in 0 until dotCount) {
+            val angle = (2.0 * PI * i) / dotCount
+            val dx = cx + (ringRadius * cos(angle)).toFloat()
+            val dy = ringCy + (ringRadius * sin(angle)).toFloat()
+            canvas.drawCircle(dx, dy, dotRadius, fillPaint)
+        }
+
+        val plusCy = cy + size * 0.34f
+        val plusArm = size * 0.15f
+        strokePaint.color = color
+        strokePaint.strokeWidth = maxStroke(size) * 0.85f
+        canvas.drawLine(cx - plusArm, plusCy, cx + plusArm, plusCy, strokePaint)
+        canvas.drawLine(cx, plusCy - plusArm, cx, plusCy + plusArm, strokePaint)
     }
 
     private fun drawHorizontalArrow(
