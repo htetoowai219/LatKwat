@@ -28,6 +28,13 @@
       "source": "htetoowai219/skills",
       "sourceType": "github"
     },
+    "readme-writer": {
+      "commit": "28f937b29636a307f688a785f86179d78f56fed0",
+      "computedHash": "4403fb665584cf7b1fcb7d60b653344e93ecc0f69c22d1b2ca495600a7e3d724",
+      "skillPath": "skills/readme-writer/SKILL.md",
+      "source": "htetoowai219/skills",
+      "sourceType": "github"
+    },
     "scope": {
       "commit": "28f937b29636a307f688a785f86179d78f56fed0",
       "computedHash": "ed5217bac2e26df7fee7ff789d740034f70d14b29501914e6536cc3b5054e1d3",
