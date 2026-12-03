@@ -113,11 +113,11 @@ class PopupOverlayControllerTest {
     @Test
     fun `keyboard height presets scale portrait and landscape with 40dp landscape floor`() {
         assertEquals(48f, KeyboardView.resolveEffectiveRowHeightDp(KeyboardHeightPreset.COMPACT, isLandscape = false), 0.01f)
-        assertEquals(56f, KeyboardView.resolveEffectiveRowHeightDp(KeyboardHeightPreset.BAGAN, isLandscape = false), 0.01f)
+        assertEquals(56f, KeyboardView.resolveEffectiveRowHeightDp(KeyboardHeightPreset.NORMAL, isLandscape = false), 0.01f)
         assertEquals(62f, KeyboardView.resolveEffectiveRowHeightDp(KeyboardHeightPreset.TALL, isLandscape = false), 0.01f)
 
         assertEquals(40f, KeyboardView.resolveEffectiveRowHeightDp(KeyboardHeightPreset.COMPACT, isLandscape = true), 0.01f)
-        assertEquals(43.68f, KeyboardView.resolveEffectiveRowHeightDp(KeyboardHeightPreset.BAGAN, isLandscape = true), 0.01f)
+        assertEquals(43.68f, KeyboardView.resolveEffectiveRowHeightDp(KeyboardHeightPreset.NORMAL, isLandscape = true), 0.01f)
         assertEquals(48.36f, KeyboardView.resolveEffectiveRowHeightDp(KeyboardHeightPreset.TALL, isLandscape = true), 0.01f)
     }
 }

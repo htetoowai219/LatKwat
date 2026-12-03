@@ -87,7 +87,7 @@ class KeyboardView(context: Context) : View(context) {
     private var state: KeyboardState = KeyboardState()
     private var editorContext: EditorContext = EditorContext()
     private var theme: KeyboardTheme = KeyboardTheme.Dark
-    private var heightPreset: KeyboardHeightPreset = KeyboardHeightPreset.BAGAN
+    private var heightPreset: KeyboardHeightPreset = KeyboardHeightPreset.NORMAL
     private var lastEffectiveRowHeightDp: Float = -1f
 
     private val keyBoxes = mutableListOf<KeyBox>()
@@ -113,7 +113,7 @@ class KeyboardView(context: Context) : View(context) {
         state: KeyboardState,
         editorContext: EditorContext,
         theme: KeyboardTheme,
-        heightPreset: KeyboardHeightPreset = KeyboardHeightPreset.BAGAN,
+        heightPreset: KeyboardHeightPreset = KeyboardHeightPreset.NORMAL,
     ) {
         val layoutChanged = this.layout != layout
         val rowCountChanged = this.layout?.rows?.size != layout.rows.size

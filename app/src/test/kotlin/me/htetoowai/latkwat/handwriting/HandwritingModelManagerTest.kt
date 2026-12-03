@@ -1,10 +1,42 @@
 package me.htetoowai.latkwat.handwriting
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class HandwritingModelManagerTest {
+
+    private class FakeDebounceScheduler : DebounceScheduler {
+        private var currentTimeMs = 0L
+
+        private data class ScheduledTask(
+            val runAtMs: Long,
+            val action: () -> Unit,
+            var cancelled: Boolean = false,
+        )
+
+        private val tasks = mutableListOf<ScheduledTask>()
+
+        override fun schedule(delayMs: Long, action: () -> Unit): Cancellable {
+            val task = ScheduledTask(runAtMs = currentTimeMs + delayMs, action = action)
+            tasks.add(task)
+            return Cancellable { task.cancelled = true }
+        }
+
+        fun advanceBySeconds(seconds: Int) {
+            repeat(seconds) {
+                currentTimeMs += 1000L
+                while (true) {
+                    val next = tasks
+                        .filter { !it.cancelled && it.runAtMs <= currentTimeMs }
+                        .minByOrNull { it.runAtMs } ?: break
+                    tasks.remove(next)
+                    next.action()
+                }
+            }
+        }
+    }
 
     private class FakeRemoteModelGateway : RemoteModelGateway {
         val downloaded = mutableSetOf<HandwritingLanguage>()
@@ -85,11 +117,63 @@ class HandwritingModelManagerTest {
     }
 
     @Test
-    fun `explicit download transitions NotInstalled to Downloading to Installed and notifies listeners`() {
+    fun `offline pre-flight check fails download immediately with OFFLINE error`() {
+        val gateway = FakeRemoteModelGateway()
+        var online = false
+        val manager = DefaultHandwritingModelManager(
+            gateway = gateway,
+            connectivityChecker = { online },
+        )
+
+        manager.download(HandwritingLanguage.BURMESE)
+
+        assertEquals(0, gateway.downloadCount)
+        val status = manager.getCachedStatus(HandwritingLanguage.BURMESE)
+        assertTrue(status is HandwritingModelStatus.Error)
+        assertEquals(HandwritingModelErrorKind.OFFLINE, (status as HandwritingModelStatus.Error).kind)
+
+        // Retry once back online succeeds.
+        online = true
+        manager.download(HandwritingLanguage.BURMESE)
+        assertEquals(1, gateway.downloadCount)
+        assertTrue(manager.getCachedStatus(HandwritingLanguage.BURMESE) is HandwritingModelStatus.Installed)
+    }
+
+    @Test
+    fun `stale async checkStatus result does not overwrite OFFLINE error`() {
+        val gateway = FakeRemoteModelGateway().apply {
+            deferCheckCompletion = true
+        }
+        val manager = DefaultHandwritingModelManager(
+            gateway = gateway,
+            connectivityChecker = { false },
+        )
+
+        manager.checkStatus(HandwritingLanguage.BURMESE)
+        manager.download(HandwritingLanguage.BURMESE)
+
+        val offline = manager.getCachedStatus(HandwritingLanguage.BURMESE)
+        assertTrue(offline is HandwritingModelStatus.Error)
+        assertEquals(HandwritingModelErrorKind.OFFLINE, (offline as HandwritingModelStatus.Error).kind)
+
+        // Late checkStatus completion from before the offline attempt must be discarded.
+        gateway.pendingCheckSuccess!!.invoke(false)
+        val afterStaleCheck = manager.getCachedStatus(HandwritingLanguage.BURMESE)
+        assertTrue(afterStaleCheck is HandwritingModelStatus.Error)
+        assertEquals(HandwritingModelErrorKind.OFFLINE, (afterStaleCheck as HandwritingModelStatus.Error).kind)
+    }
+
+    @Test
+    fun `explicit download emits 1s elapsed ticks, marks slow at 15s, and attaches disk size`() {
         val gateway = FakeRemoteModelGateway().apply { deferDownloadCompletion = true }
-        val manager = DefaultHandwritingModelManager(gateway)
-        val events = mutableListOf<Pair<HandwritingLanguage, HandwritingModelStatus>>()
-        manager.addListener { lang, status -> events.add(lang to status) }
+        val scheduler = FakeDebounceScheduler()
+        val manager = DefaultHandwritingModelManager(
+            gateway = gateway,
+            diskSizeCalculator = { lang -> if (lang == HandwritingLanguage.BURMESE) 19_293_798L else null },
+            scheduler = scheduler,
+        )
+        val events = mutableListOf<HandwritingModelStatus>()
+        manager.addListener { _, status -> events.add(status) }
 
         manager.checkStatus(HandwritingLanguage.BURMESE)
         manager.download(HandwritingLanguage.BURMESE)
@@ -97,33 +181,99 @@ class HandwritingModelManagerTest {
         manager.download(HandwritingLanguage.BURMESE)
 
         assertEquals(1, gateway.downloadCount)
-        assertEquals(HandwritingModelStatus.Downloading, manager.getCachedStatus(HandwritingLanguage.BURMESE))
+        assertEquals(
+            HandwritingModelStatus.Downloading(elapsedSeconds = 0, isSlowConnection = false),
+            manager.getCachedStatus(HandwritingLanguage.BURMESE),
+        )
+
+        scheduler.advanceBySeconds(14)
+        val at14s = manager.getCachedStatus(HandwritingLanguage.BURMESE) as HandwritingModelStatus.Downloading
+        assertEquals(14, at14s.elapsedSeconds)
+        assertFalse(at14s.isSlowConnection)
+
+        scheduler.advanceBySeconds(1)
+        val at15s = manager.getCachedStatus(HandwritingLanguage.BURMESE) as HandwritingModelStatus.Downloading
+        assertEquals(15, at15s.elapsedSeconds)
+        assertTrue(at15s.isSlowConnection)
 
         gateway.pendingDownloadSuccess!!.invoke()
-        assertEquals(HandwritingModelStatus.Installed, manager.getCachedStatus(HandwritingLanguage.BURMESE))
-        assertEquals(
-            listOf(
-                HandwritingLanguage.BURMESE to HandwritingModelStatus.NotInstalled,
-                HandwritingLanguage.BURMESE to HandwritingModelStatus.Downloading,
-                HandwritingLanguage.BURMESE to HandwritingModelStatus.Installed,
-            ),
-            events,
+        val installed = manager.getCachedStatus(HandwritingLanguage.BURMESE)
+        assertEquals(HandwritingModelStatus.Installed(sizeBytes = 19_293_798L), installed)
+    }
+
+    @Test
+    fun `download times out at 120s with TIMEOUT error, ignores late ML Kit callback, and supports retry`() {
+        val gateway = FakeRemoteModelGateway().apply { deferDownloadCompletion = true }
+        val scheduler = FakeDebounceScheduler()
+        val manager = DefaultHandwritingModelManager(
+            gateway = gateway,
+            scheduler = scheduler,
         )
+
+        manager.download(HandwritingLanguage.ENGLISH)
+        val firstCallback = gateway.pendingDownloadSuccess!!
+
+        scheduler.advanceBySeconds(120)
+        val timedOut = manager.getCachedStatus(HandwritingLanguage.ENGLISH)
+        assertTrue(timedOut is HandwritingModelStatus.Error)
+        assertEquals(HandwritingModelErrorKind.TIMEOUT, (timedOut as HandwritingModelStatus.Error).kind)
+
+        // Late ML Kit completion from timed-out attempt must be ignored.
+        firstCallback.invoke()
+        assertTrue(manager.getCachedStatus(HandwritingLanguage.ENGLISH) is HandwritingModelStatus.Error)
+
+        // Explicit retry starts a new attempt cleanly.
+        gateway.deferDownloadCompletion = false
+        manager.download(HandwritingLanguage.ENGLISH)
+        assertEquals(2, gateway.downloadCount)
+        assertEquals(HandwritingModelStatus.Installed(sizeBytes = null), manager.getCachedStatus(HandwritingLanguage.ENGLISH))
     }
 
     @Test
     fun `download failure transitions to Error and allows explicit retry`() {
         val gateway = FakeRemoteModelGateway().apply { deferDownloadCompletion = true }
-        val manager = DefaultHandwritingModelManager(gateway)
+        val scheduler = FakeDebounceScheduler()
+        val manager = DefaultHandwritingModelManager(gateway, scheduler = scheduler)
 
         manager.download(HandwritingLanguage.ENGLISH)
-        gateway.pendingDownloadFailure!!.invoke(RuntimeException("Offline"))
-        assertTrue(manager.getCachedStatus(HandwritingLanguage.ENGLISH) is HandwritingModelStatus.Error)
+        gateway.pendingDownloadFailure!!.invoke(RuntimeException("Network error"))
+        val failed = manager.getCachedStatus(HandwritingLanguage.ENGLISH)
+        assertTrue(failed is HandwritingModelStatus.Error)
+        assertEquals(HandwritingModelErrorKind.DOWNLOAD, (failed as HandwritingModelStatus.Error).kind)
 
         gateway.deferDownloadCompletion = false
         manager.download(HandwritingLanguage.ENGLISH)
         assertEquals(2, gateway.downloadCount)
-        assertEquals(HandwritingModelStatus.Installed, manager.getCachedStatus(HandwritingLanguage.ENGLISH))
+        assertEquals(HandwritingModelStatus.Installed(sizeBytes = null), manager.getCachedStatus(HandwritingLanguage.ENGLISH))
+    }
+
+    @Test
+    fun `checkStatus reports calculated disk size or null fallback`() {
+        val gateway = FakeRemoteModelGateway().apply {
+            downloaded.add(HandwritingLanguage.ENGLISH)
+            downloaded.add(HandwritingLanguage.BURMESE)
+        }
+        val manager = DefaultHandwritingModelManager(
+            gateway = gateway,
+            diskSizeCalculator = { lang ->
+                when (lang) {
+                    HandwritingLanguage.ENGLISH -> 22_000_000L
+                    HandwritingLanguage.BURMESE -> null
+                }
+            },
+        )
+
+        manager.checkStatus(HandwritingLanguage.ENGLISH)
+        manager.checkStatus(HandwritingLanguage.BURMESE)
+
+        assertEquals(
+            HandwritingModelStatus.Installed(sizeBytes = 22_000_000L),
+            manager.getCachedStatus(HandwritingLanguage.ENGLISH),
+        )
+        assertEquals(
+            HandwritingModelStatus.Installed(sizeBytes = null),
+            manager.getCachedStatus(HandwritingLanguage.BURMESE),
+        )
     }
 
     @Test
@@ -134,7 +284,7 @@ class HandwritingModelManagerTest {
         val manager = DefaultHandwritingModelManager(gateway)
 
         manager.checkStatus(HandwritingLanguage.ENGLISH)
-        assertEquals(HandwritingModelStatus.Installed, manager.getCachedStatus(HandwritingLanguage.ENGLISH))
+        assertTrue(manager.getCachedStatus(HandwritingLanguage.ENGLISH) is HandwritingModelStatus.Installed)
 
         manager.delete(HandwritingLanguage.ENGLISH)
         assertEquals(1, gateway.deleteCount)

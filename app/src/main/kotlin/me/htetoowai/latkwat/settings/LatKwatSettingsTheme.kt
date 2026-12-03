@@ -57,7 +57,9 @@ private val LatKwatLightColorScheme = lightColorScheme(
 /** Resolves whether dark colors should be active for the given [themeMode] and system state. */
 fun resolveDarkTheme(themeMode: ThemeMode, isSystemDark: Boolean): Boolean =
     when (themeMode) {
-        ThemeMode.SYSTEM -> isSystemDark
+        ThemeMode.SYSTEM,
+        ThemeMode.CUSTOM,
+        -> isSystemDark
         ThemeMode.DARK -> true
         ThemeMode.LIGHT -> false
     }

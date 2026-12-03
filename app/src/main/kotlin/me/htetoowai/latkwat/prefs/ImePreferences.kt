@@ -4,11 +4,12 @@ import android.content.Context
 import android.content.SharedPreferences
 import me.htetoowai.latkwat.core.BurmeseTypingStyle
 
-/** Theme preference controlling light/dark keyboard palette selection. */
+/** Theme preference controlling light/dark/custom keyboard palette selection. */
 enum class ThemeMode {
     SYSTEM,
     DARK,
     LIGHT,
+    CUSTOM,
     ;
 
     companion object {
@@ -20,13 +21,16 @@ enum class ThemeMode {
 /** Portrait row height presets balancing compactness and Bagan proportions. */
 enum class KeyboardHeightPreset(val portraitRowHeightDp: Float) {
     COMPACT(48f),
-    BAGAN(56f),
+    NORMAL(56f),
     TALL(62f),
     ;
 
     companion object {
         fun fromStored(value: String?): KeyboardHeightPreset =
-            entries.firstOrNull { it.name == value } ?: BAGAN
+            when (value) {
+                "BAGAN" -> NORMAL
+                else -> entries.firstOrNull { it.name == value } ?: NORMAL
+            }
     }
 }
 
@@ -72,7 +76,7 @@ class SharedPreferencesImePreferences(context: Context) : ImePreferences {
 
     override var keyboardHeightPreset: KeyboardHeightPreset
         get() = KeyboardHeightPreset.fromStored(
-            prefs.getString(KEY_KEYBOARD_HEIGHT, KeyboardHeightPreset.BAGAN.name),
+            prefs.getString(KEY_KEYBOARD_HEIGHT, KeyboardHeightPreset.NORMAL.name),
         )
         set(value) {
             prefs.edit().putString(KEY_KEYBOARD_HEIGHT, value.name).apply()

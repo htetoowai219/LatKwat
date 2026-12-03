@@ -4,7 +4,6 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -13,47 +12,51 @@ import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -62,48 +65,23 @@ import androidx.compose.ui.unit.dp
 import me.htetoowai.latkwat.R
 import me.htetoowai.latkwat.core.BurmeseTypingStyle
 import me.htetoowai.latkwat.handwriting.HandwritingLanguage
-import me.htetoowai.latkwat.handwriting.HandwritingModelErrorKind
 import me.htetoowai.latkwat.handwriting.HandwritingModelStatus
+import me.htetoowai.latkwat.languages.LanguagePackItem
+import me.htetoowai.latkwat.prefs.CustomThemeColorSlot
 import me.htetoowai.latkwat.prefs.KeyboardHeightPreset
 import me.htetoowai.latkwat.prefs.ThemeMode
 
-private data class TypingStyleOption(
-    val style: BurmeseTypingStyle,
-    val titleRes: Int,
-    val descriptionRes: Int,
-)
+/** Top-level destinations for the tabbed LatKwat Settings app. */
+enum class SettingsTab(
+    val labelRes: Int,
+    val iconRes: Int,
+) {
+    KEYBOARD(R.string.tab_keyboard, R.drawable.ic_tab_keyboard),
+    LANGUAGES(R.string.tab_languages, R.drawable.ic_tab_languages),
+    ABOUT(R.string.tab_about, R.drawable.ic_tab_about),
+}
 
-private val TypingStyleOptions = listOf(
-    TypingStyleOption(
-        style = BurmeseTypingStyle.BAGAN,
-        titleRes = R.string.typing_style_bagan_title,
-        descriptionRes = R.string.typing_style_bagan_desc,
-    ),
-    TypingStyleOption(
-        style = BurmeseTypingStyle.THIN_BONE_GYI,
-        titleRes = R.string.typing_style_thin_bone_gyi_title,
-        descriptionRes = R.string.typing_style_thin_bone_gyi_desc,
-    ),
-    TypingStyleOption(
-        style = BurmeseTypingStyle.UNICODE,
-        titleRes = R.string.typing_style_unicode_title,
-        descriptionRes = R.string.typing_style_unicode_desc,
-    ),
-)
-
-private val ThemeModeOptions = listOf(
-    ThemeMode.SYSTEM to R.string.theme_system,
-    ThemeMode.DARK to R.string.theme_dark,
-    ThemeMode.LIGHT to R.string.theme_light,
-)
-
-private val KeyboardHeightOptions = listOf(
-    KeyboardHeightPreset.COMPACT to R.string.keyboard_height_compact,
-    KeyboardHeightPreset.BAGAN to R.string.keyboard_height_bagan,
-    KeyboardHeightPreset.TALL to R.string.keyboard_height_tall,
-)
-
-/** Single-screen LatKwat preferences layout with live IME setup banner and sticky test input bar. */
+/** 3-tab LatKwat preferences host with Material 3 NavigationBar and Keyboard-scoped test bar. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsScreen(
@@ -120,15 +98,34 @@ fun SettingsScreen(
     onSoundChanged: (Boolean) -> Unit,
     onThemeModeSelected: (ThemeMode) -> Unit,
     onKeyboardHeightSelected: (KeyboardHeightPreset) -> Unit,
+    onUpdateCustomColor: (CustomThemeColorSlot, Int) -> Unit = { _, _ -> },
+    onResetCustomTheme: () -> Unit = {},
+    languagePacks: List<LanguagePackItem> = emptyList(),
+    onDownloadLanguagePack: (String) -> Unit = {},
+    onDeleteLanguagePack: (String) -> Unit = {},
     handwritingModels: Map<HandwritingLanguage, HandwritingModelStatus> = emptyMap(),
     onDownloadHandwritingModel: (HandwritingLanguage) -> Unit = {},
     onDeleteHandwritingModel: (HandwritingLanguage) -> Unit = {},
+    onOpenUrl: (String) -> Unit = {},
+    onSendFeedback: (FeedbackCategory, String) -> Unit = { _, _ -> },
+    snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
 ) {
+    var selectedTab by rememberSaveable { mutableStateOf(SettingsTab.KEYBOARD) }
+    val keyboardScrollState = rememberScrollState()
+    val languagesScrollState = rememberScrollState()
+    val aboutScrollState = rememberScrollState()
+    val activeScrollState = when (selectedTab) {
+        SettingsTab.KEYBOARD -> keyboardScrollState
+        SettingsTab.LANGUAGES -> languagesScrollState
+        SettingsTab.ABOUT -> aboutScrollState
+    }
+
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         contentWindowInsets = WindowInsets.safeDrawing.only(
             WindowInsetsSides.Horizontal + WindowInsetsSides.Top,
         ),
+        snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
         topBar = {
             Column {
                 TopAppBar(
@@ -155,54 +152,98 @@ fun SettingsScreen(
             }
         },
         bottomBar = {
-            TestInputBar(
-                testText = testText,
-                onTestTextChange = onTestTextChange,
-            )
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .windowInsetsPadding(
+                        WindowInsets.ime
+                            .union(WindowInsets.navigationBars)
+                            .only(WindowInsetsSides.Bottom),
+                    ),
+            ) {
+                if (selectedTab == SettingsTab.KEYBOARD) {
+                    TestInputBar(
+                        testText = testText,
+                        onTestTextChange = onTestTextChange,
+                    )
+                }
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                NavigationBar(
+                    containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                    contentColor = MaterialTheme.colorScheme.onSurface,
+                    windowInsets = WindowInsets.navigationBars.only(WindowInsetsSides.Horizontal),
+                ) {
+                    SettingsTab.entries.forEach { tab ->
+                        val isSelected = selectedTab == tab
+                        NavigationBarItem(
+                            selected = isSelected,
+                            onClick = { selectedTab = tab },
+                            icon = {
+                                Icon(
+                                    painter = painterResource(tab.iconRes),
+                                    contentDescription = stringResource(tab.labelRes),
+                                    modifier = Modifier.size(22.dp),
+                                )
+                            },
+                            label = {
+                                Text(
+                                    text = stringResource(tab.labelRes),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            },
+                            colors = NavigationBarItemDefaults.colors(
+                                selectedIconColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                                selectedTextColor = MaterialTheme.colorScheme.primary,
+                                indicatorColor = MaterialTheme.colorScheme.secondaryContainer,
+                                unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                            ),
+                        )
+                    }
+                }
+            }
         },
     ) { innerPadding ->
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
-                .verticalScroll(rememberScrollState())
+                .verticalScroll(activeScrollState)
                 .padding(horizontal = 16.dp, vertical = 14.dp),
             verticalArrangement = Arrangement.spacedBy(18.dp),
         ) {
-            SetupStatusCard(
-                imeStatus = imeStatus,
-                onEnableIme = onEnableIme,
-                onSelectIme = onSelectIme,
-            )
+            when (selectedTab) {
+                SettingsTab.KEYBOARD -> KeyboardTab(
+                    uiState = uiState,
+                    imeStatus = imeStatus,
+                    onEnableIme = onEnableIme,
+                    onSelectIme = onSelectIme,
+                    onTypingStyleSelected = onTypingStyleSelected,
+                    onDoubleTapChanged = onDoubleTapChanged,
+                    onNumberBarChanged = onNumberBarChanged,
+                    onHapticChanged = onHapticChanged,
+                    onSoundChanged = onSoundChanged,
+                    onThemeModeSelected = onThemeModeSelected,
+                    onKeyboardHeightSelected = onKeyboardHeightSelected,
+                    onUpdateCustomColor = onUpdateCustomColor,
+                    onResetCustomTheme = onResetCustomTheme,
+                )
 
-            BurmeseSection(
-                typingStyle = uiState.burmeseTypingStyle,
-                doubleTapEnabled = uiState.doubleTapEnabled,
-                onTypingStyleSelected = onTypingStyleSelected,
-                onDoubleTapChanged = onDoubleTapChanged,
-            )
+                SettingsTab.LANGUAGES -> LanguagesTab(
+                    languagePacks = languagePacks,
+                    onDownloadLanguagePack = onDownloadLanguagePack,
+                    onDeleteLanguagePack = onDeleteLanguagePack,
+                    handwritingModels = handwritingModels,
+                    onDownloadHandwritingModel = onDownloadHandwritingModel,
+                    onDeleteHandwritingModel = onDeleteHandwritingModel,
+                )
 
-            KeyboardFeedbackSection(
-                numberBarVisible = uiState.numberBarVisible,
-                hapticEnabled = uiState.hapticEnabled,
-                soundEnabled = uiState.soundEnabled,
-                onNumberBarChanged = onNumberBarChanged,
-                onHapticChanged = onHapticChanged,
-                onSoundChanged = onSoundChanged,
-            )
-
-            AppearanceSection(
-                themeMode = uiState.themeMode,
-                keyboardHeightPreset = uiState.keyboardHeightPreset,
-                onThemeModeSelected = onThemeModeSelected,
-                onKeyboardHeightSelected = onKeyboardHeightSelected,
-            )
-
-            HandwritingModelsSection(
-                handwritingModels = handwritingModels,
-                onDownload = onDownloadHandwritingModel,
-                onDelete = onDeleteHandwritingModel,
-            )
+                SettingsTab.ABOUT -> AboutTab(
+                    onOpenUrl = onOpenUrl,
+                    onSendFeedback = onSendFeedback,
+                )
+            }
 
             Spacer(modifier = Modifier.height(4.dp))
         }
@@ -210,93 +251,106 @@ fun SettingsScreen(
 }
 
 @Composable
-private fun SetupStatusCard(
-    imeStatus: ImeStatus,
-    onEnableIme: () -> Unit,
-    onSelectIme: () -> Unit,
+internal fun TestInputBar(
+    testText: String,
+    onTestTextChange: (String) -> Unit,
 ) {
-    SettingsCard {
-        if (imeStatus.isReady) {
-            Row(
+    Surface(
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        contentColor = MaterialTheme.colorScheme.onSurface,
+    ) {
+        Column {
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            OutlinedTextField(
+                value = testText,
+                onValueChange = onTestTextChange,
                 modifier = Modifier
                     .fillMaxWidth()
+                    .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))
                     .padding(horizontal = 16.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Check,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(18.dp),
-                    )
+                minLines = 1,
+                maxLines = 3,
+                shape = RoundedCornerShape(10.dp),
+                placeholder = {
                     Text(
-                        text = stringResource(R.string.setup_active_title),
-                        style = MaterialTheme.typography.bodyLarge,
-                        fontWeight = FontWeight.Medium,
-                        color = MaterialTheme.colorScheme.onSurface,
+                        text = stringResource(R.string.test_input_placeholder),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                }
-                TextButton(
-                    onClick = onSelectIme,
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
-                ) {
-                    Text(text = stringResource(R.string.setup_switch_action))
-                }
-            }
-        } else {
-            Column {
-                Text(
-                    text = stringResource(R.string.setup_card_title),
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.padding(start = 16.dp, top = 14.dp, end = 16.dp, bottom = 6.dp),
-                )
-
-                SetupStepRow(
-                    title = stringResource(R.string.setup_step_1_title),
-                    description = stringResource(R.string.setup_step_1_desc),
-                    isComplete = imeStatus.isEnabled,
-                    completeLabel = stringResource(R.string.setup_step_1_done),
-                    actionLabel = stringResource(R.string.setup_step_1_action),
-                    actionEnabled = !imeStatus.isEnabled,
-                    onAction = onEnableIme,
-                )
-
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-
-                SetupStepRow(
-                    title = stringResource(R.string.setup_step_2_title),
-                    description = stringResource(R.string.setup_step_2_desc),
-                    isComplete = false,
-                    completeLabel = "",
-                    actionLabel = stringResource(R.string.setup_step_2_action),
-                    actionEnabled = imeStatus.isEnabled,
-                    onAction = onSelectIme,
-                )
-            }
+                },
+                trailingIcon = if (testText.isNotEmpty()) {
+                    {
+                        IconButton(onClick = { onTestTextChange("") }) {
+                            Icon(
+                                imageVector = Icons.Default.Close,
+                                contentDescription = stringResource(R.string.test_input_clear),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                } else {
+                    null
+                },
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedContainerColor = MaterialTheme.colorScheme.surface,
+                    unfocusedContainerColor = MaterialTheme.colorScheme.surface,
+                    focusedBorderColor = MaterialTheme.colorScheme.primary,
+                    unfocusedBorderColor = MaterialTheme.colorScheme.outline,
+                    focusedTextColor = MaterialTheme.colorScheme.onSurface,
+                    unfocusedTextColor = MaterialTheme.colorScheme.onSurface,
+                    cursorColor = MaterialTheme.colorScheme.primary,
+                ),
+            )
         }
     }
 }
 
 @Composable
-private fun SetupStepRow(
+internal fun SettingsSection(
+    title: String,
+    content: @Composable () -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.padding(horizontal = 4.dp),
+        )
+        content()
+    }
+}
+
+@Composable
+internal fun SettingsCard(
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(12.dp),
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        contentColor = MaterialTheme.colorScheme.onSurface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+    ) {
+        Column(content = content)
+    }
+}
+
+@Composable
+internal fun SwitchSettingRow(
     title: String,
     description: String,
-    isComplete: Boolean,
-    completeLabel: String,
-    actionLabel: String,
-    actionEnabled: Boolean,
-    onAction: () -> Unit,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
 ) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .toggleable(
+                value = checked,
+                onValueChange = onCheckedChange,
+                role = Role.Switch,
+            )
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -317,306 +371,23 @@ private fun SetupStepRow(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-
-        if (isComplete) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                Icon(
-                    imageVector = Icons.Default.Check,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(18.dp),
-                )
-                Text(
-                    text = completeLabel,
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.primary,
-                )
-            }
-        } else {
-            Button(
-                onClick = onAction,
-                enabled = actionEnabled,
-                shape = RoundedCornerShape(8.dp),
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-            ) {
-                Text(text = actionLabel)
-            }
-        }
-    }
-}
-
-@Composable
-private fun BurmeseSection(
-    typingStyle: BurmeseTypingStyle,
-    doubleTapEnabled: Boolean,
-    onTypingStyleSelected: (BurmeseTypingStyle) -> Unit,
-    onDoubleTapChanged: (Boolean) -> Unit,
-) {
-    SettingsSection(title = stringResource(R.string.section_burmese)) {
-        SettingsCard {
-            Column(modifier = Modifier.selectableGroup()) {
-                Text(
-                    text = stringResource(R.string.typing_style_label),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(start = 16.dp, top = 14.dp, end = 16.dp, bottom = 4.dp),
-                )
-
-                TypingStyleOptions.forEach { option ->
-                    val selected = typingStyle == option.style
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .selectable(
-                                selected = selected,
-                                onClick = { onTypingStyleSelected(option.style) },
-                                role = Role.RadioButton,
-                            )
-                            .padding(horizontal = 16.dp, vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        RadioButton(
-                            selected = selected,
-                            onClick = null,
-                        )
-                        Spacer(modifier = Modifier.width(12.dp))
-                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text(
-                                text = stringResource(option.titleRes),
-                                style = MaterialTheme.typography.bodyLarge,
-                                fontWeight = FontWeight.Medium,
-                                color = MaterialTheme.colorScheme.onSurface,
-                            )
-                            Text(
-                                text = stringResource(option.descriptionRes),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                    }
-                }
-            }
-
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-
-            SwitchSettingRow(
-                title = stringResource(R.string.double_tap_title),
-                description = stringResource(R.string.double_tap_desc),
-                checked = doubleTapEnabled,
-                onCheckedChange = onDoubleTapChanged,
-            )
-        }
-    }
-}
-
-@Composable
-private fun KeyboardFeedbackSection(
-    numberBarVisible: Boolean,
-    hapticEnabled: Boolean,
-    soundEnabled: Boolean,
-    onNumberBarChanged: (Boolean) -> Unit,
-    onHapticChanged: (Boolean) -> Unit,
-    onSoundChanged: (Boolean) -> Unit,
-) {
-    SettingsSection(title = stringResource(R.string.section_keyboard_feedback)) {
-        SettingsCard {
-            SwitchSettingRow(
-                title = stringResource(R.string.number_bar_title),
-                description = stringResource(R.string.number_bar_desc),
-                checked = numberBarVisible,
-                onCheckedChange = onNumberBarChanged,
-            )
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-            SwitchSettingRow(
-                title = stringResource(R.string.haptic_title),
-                description = stringResource(R.string.haptic_desc),
-                checked = hapticEnabled,
-                onCheckedChange = onHapticChanged,
-            )
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-            SwitchSettingRow(
-                title = stringResource(R.string.sound_title),
-                description = stringResource(R.string.sound_desc),
-                checked = soundEnabled,
-                onCheckedChange = onSoundChanged,
-            )
-        }
+        Switch(
+            checked = checked,
+            onCheckedChange = null,
+            colors = SwitchDefaults.colors(
+                checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
+                checkedTrackColor = MaterialTheme.colorScheme.primary,
+                uncheckedThumbColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                uncheckedTrackColor = MaterialTheme.colorScheme.surfaceVariant,
+                uncheckedBorderColor = MaterialTheme.colorScheme.onSurfaceVariant,
+            ),
+        )
     }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun AppearanceSection(
-    themeMode: ThemeMode,
-    keyboardHeightPreset: KeyboardHeightPreset,
-    onThemeModeSelected: (ThemeMode) -> Unit,
-    onKeyboardHeightSelected: (KeyboardHeightPreset) -> Unit,
-) {
-    SettingsSection(title = stringResource(R.string.section_appearance)) {
-        SettingsCard {
-            SegmentedOptionGroup(
-                label = stringResource(R.string.theme_label),
-                options = ThemeModeOptions,
-                selectedOption = themeMode,
-                onOptionSelected = onThemeModeSelected,
-            )
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-            SegmentedOptionGroup(
-                label = stringResource(R.string.keyboard_height_label),
-                options = KeyboardHeightOptions,
-                selectedOption = keyboardHeightPreset,
-                onOptionSelected = onKeyboardHeightSelected,
-            )
-        }
-    }
-}
-
-@Composable
-private fun HandwritingModelsSection(
-    handwritingModels: Map<HandwritingLanguage, HandwritingModelStatus>,
-    onDownload: (HandwritingLanguage) -> Unit,
-    onDelete: (HandwritingLanguage) -> Unit,
-) {
-    SettingsSection(title = stringResource(R.string.section_handwriting_models)) {
-        SettingsCard {
-            HandwritingLanguage.entries.forEachIndexed { index, language ->
-                if (index > 0) {
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                }
-                val status = handwritingModels[language] ?: HandwritingModelStatus.Unknown
-                HandwritingModelRow(
-                    language = language,
-                    status = status,
-                    onDownload = { onDownload(language) },
-                    onDelete = { onDelete(language) },
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun HandwritingModelRow(
-    language: HandwritingLanguage,
-    status: HandwritingModelStatus,
-    onDownload: () -> Unit,
-    onDelete: () -> Unit,
-) {
-    val statusText = when (status) {
-        HandwritingModelStatus.Unknown -> stringResource(R.string.handwriting_status_checking)
-        HandwritingModelStatus.NotInstalled -> stringResource(R.string.handwriting_status_not_installed)
-        HandwritingModelStatus.Downloading -> stringResource(R.string.handwriting_status_downloading)
-        HandwritingModelStatus.Installed -> stringResource(R.string.handwriting_status_installed)
-        is HandwritingModelStatus.Error -> when (status.kind) {
-            HandwritingModelErrorKind.DELETE -> stringResource(R.string.handwriting_status_delete_error)
-            HandwritingModelErrorKind.CHECK -> stringResource(R.string.handwriting_status_check_error)
-            HandwritingModelErrorKind.DOWNLOAD -> stringResource(R.string.handwriting_status_error)
-        }
-    }
-
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Column(
-            modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(2.dp),
-        ) {
-            Text(
-                text = stringResource(language.displayNameRes),
-                style = MaterialTheme.typography.bodyLarge,
-                fontWeight = FontWeight.Medium,
-                color = MaterialTheme.colorScheme.onSurface,
-            )
-            Text(
-                text = statusText,
-                style = MaterialTheme.typography.bodySmall,
-                color = if (status is HandwritingModelStatus.Error) {
-                    MaterialTheme.colorScheme.error
-                } else {
-                    MaterialTheme.colorScheme.onSurfaceVariant
-                },
-            )
-        }
-
-        when (status) {
-            HandwritingModelStatus.Downloading -> {
-                CircularProgressIndicator(
-                    modifier = Modifier.size(22.dp),
-                    strokeWidth = 2.5.dp,
-                )
-            }
-
-            HandwritingModelStatus.Installed -> {
-                TextButton(
-                    onClick = onDelete,
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
-                ) {
-                    Text(
-                        text = stringResource(R.string.handwriting_action_delete),
-                        color = MaterialTheme.colorScheme.error,
-                    )
-                }
-            }
-
-            is HandwritingModelStatus.Error -> when (status.kind) {
-                HandwritingModelErrorKind.DELETE -> {
-                    TextButton(
-                        onClick = onDelete,
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
-                    ) {
-                        Text(
-                            text = stringResource(R.string.handwriting_action_delete),
-                            color = MaterialTheme.colorScheme.error,
-                        )
-                    }
-                }
-
-                HandwritingModelErrorKind.CHECK -> {
-                    Button(
-                        onClick = onDownload,
-                        shape = RoundedCornerShape(8.dp),
-                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-                    ) {
-                        Text(text = stringResource(R.string.handwriting_action_download))
-                    }
-                }
-
-                HandwritingModelErrorKind.DOWNLOAD -> {
-                    Button(
-                        onClick = onDownload,
-                        shape = RoundedCornerShape(8.dp),
-                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-                    ) {
-                        Text(text = stringResource(R.string.handwriting_action_retry))
-                    }
-                }
-            }
-
-            HandwritingModelStatus.NotInstalled,
-            HandwritingModelStatus.Unknown,
-            -> {
-                Button(
-                    onClick = onDownload,
-                    shape = RoundedCornerShape(8.dp),
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-                ) {
-                    Text(text = stringResource(R.string.handwriting_action_download))
-                }
-            }
-        }
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun <T> SegmentedOptionGroup(
+internal fun <T> SegmentedOptionGroup(
     label: String,
     options: List<Pair<T, Int>>,
     selectedOption: T,
@@ -663,142 +434,5 @@ private fun <T> SegmentedOptionGroup(
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun TestInputBar(
-    testText: String,
-    onTestTextChange: (String) -> Unit,
-) {
-    Surface(
-        color = MaterialTheme.colorScheme.surfaceContainer,
-        contentColor = MaterialTheme.colorScheme.onSurface,
-    ) {
-        Column {
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-            OutlinedTextField(
-                value = testText,
-                onValueChange = onTestTextChange,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))
-                    .imePadding()
-                    .navigationBarsPadding()
-                    .padding(horizontal = 16.dp, vertical = 10.dp),
-                minLines = 1,
-                maxLines = 3,
-                shape = RoundedCornerShape(10.dp),
-                placeholder = {
-                    Text(
-                        text = stringResource(R.string.test_input_placeholder),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                },
-                trailingIcon = if (testText.isNotEmpty()) {
-                    {
-                        IconButton(onClick = { onTestTextChange("") }) {
-                            Icon(
-                                imageVector = Icons.Default.Close,
-                                contentDescription = stringResource(R.string.test_input_clear),
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                    }
-                } else {
-                    null
-                },
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedContainerColor = MaterialTheme.colorScheme.surface,
-                    unfocusedContainerColor = MaterialTheme.colorScheme.surface,
-                    focusedBorderColor = MaterialTheme.colorScheme.primary,
-                    unfocusedBorderColor = MaterialTheme.colorScheme.outline,
-                    focusedTextColor = MaterialTheme.colorScheme.onSurface,
-                    unfocusedTextColor = MaterialTheme.colorScheme.onSurface,
-                    cursorColor = MaterialTheme.colorScheme.primary,
-                ),
-            )
-        }
-    }
-}
-
-@Composable
-private fun SettingsSection(
-    title: String,
-    content: @Composable () -> Unit,
-) {
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(
-            text = title,
-            style = MaterialTheme.typography.labelLarge,
-            fontWeight = FontWeight.SemiBold,
-            color = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.padding(horizontal = 4.dp),
-        )
-        content()
-    }
-}
-
-@Composable
-private fun SettingsCard(
-    content: @Composable ColumnScope.() -> Unit,
-) {
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(12.dp),
-        color = MaterialTheme.colorScheme.surfaceContainer,
-        contentColor = MaterialTheme.colorScheme.onSurface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-    ) {
-        Column(content = content)
-    }
-}
-
-@Composable
-private fun SwitchSettingRow(
-    title: String,
-    description: String,
-    checked: Boolean,
-    onCheckedChange: (Boolean) -> Unit,
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .toggleable(
-                value = checked,
-                onValueChange = onCheckedChange,
-                role = Role.Switch,
-            )
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Column(
-            modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(2.dp),
-        ) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.bodyLarge,
-                fontWeight = FontWeight.Medium,
-                color = MaterialTheme.colorScheme.onSurface,
-            )
-            Text(
-                text = description,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-        Switch(
-            checked = checked,
-            onCheckedChange = null,
-            colors = SwitchDefaults.colors(
-                checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
-                checkedTrackColor = MaterialTheme.colorScheme.primary,
-                uncheckedThumbColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                uncheckedTrackColor = MaterialTheme.colorScheme.surfaceVariant,
-                uncheckedBorderColor = MaterialTheme.colorScheme.onSurfaceVariant,
-            ),
-        )
     }
 }

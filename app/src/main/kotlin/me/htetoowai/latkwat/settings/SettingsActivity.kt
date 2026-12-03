@@ -5,6 +5,8 @@ import android.content.Context
 import android.content.Intent
 import android.database.ContentObserver
 import android.graphics.Color as AndroidColor
+import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -14,25 +16,43 @@ import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+import me.htetoowai.latkwat.BuildConfig
+import me.htetoowai.latkwat.R
 import me.htetoowai.latkwat.handwriting.HandwritingLanguage
+import me.htetoowai.latkwat.handwriting.HandwritingModelManager
 import me.htetoowai.latkwat.handwriting.HandwritingModelRegistry
 import me.htetoowai.latkwat.handwriting.HandwritingModelStatus
+import me.htetoowai.latkwat.languages.LanguagePackManager
+import me.htetoowai.latkwat.languages.LanguagePackRegistry
+import me.htetoowai.latkwat.prefs.CustomThemeRegistry
 import me.htetoowai.latkwat.prefs.SharedPreferencesImePreferences
 
-/** Single-screen Compose settings host with live IME status checks and bidirectional preference sync. */
+/** Tabbed Compose settings host with live IME status, custom theme sync, language packs, and About links. */
 class SettingsActivity : ComponentActivity() {
 
     private lateinit var preferences: SharedPreferencesImePreferences
     private lateinit var controller: SettingsStateController
-    private val handwritingModelManager = HandwritingModelRegistry.instance
+    private lateinit var handwritingModelManager: HandwritingModelManager
+    private lateinit var languagePackManager: LanguagePackManager
+    private val activityScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var imeStatus by mutableStateOf(ImeStatus(isEnabled = false, isSelected = false))
-    private var handwritingModels by mutableStateOf(
-        HandwritingLanguage.entries.associateWith { handwritingModelManager.getCachedStatus(it) },
+    private var handwritingModels by mutableStateOf<Map<HandwritingLanguage, HandwritingModelStatus>>(
+        HandwritingLanguage.entries.associateWith { HandwritingModelStatus.Unknown },
     )
     private var observerRegistered = false
 
@@ -52,8 +72,14 @@ class SettingsActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
 
         preferences = SharedPreferencesImePreferences(this)
-        controller = SettingsStateController(preferences)
+        controller = SettingsStateController(
+            preferences = preferences,
+            customThemeRepository = CustomThemeRegistry.get(this),
+        )
+        handwritingModelManager = HandwritingModelRegistry.get(this)
+        handwritingModels = HandwritingLanguage.entries.associateWith { handwritingModelManager.getCachedStatus(it) }
         handwritingModelManager.addListener(handwritingModelListener)
+        languagePackManager = LanguagePackRegistry.get(this)
         refreshImeStatus()
 
         setContent {
@@ -64,6 +90,9 @@ class SettingsActivity : ComponentActivity() {
                 }
 
                 var testText by rememberSaveable { mutableStateOf("") }
+                val languagePacks by languagePackManager.items.collectAsState()
+                val snackbarHostState = remember { SnackbarHostState() }
+                val uiScope = rememberCoroutineScope()
 
                 SettingsScreen(
                     uiState = controller.uiState,
@@ -79,9 +108,23 @@ class SettingsActivity : ComponentActivity() {
                     onSoundChanged = controller::setSoundEnabled,
                     onThemeModeSelected = controller::setThemeMode,
                     onKeyboardHeightSelected = controller::setKeyboardHeightPreset,
+                    onUpdateCustomColor = controller::updateCustomColor,
+                    onResetCustomTheme = controller::resetCustomTheme,
+                    languagePacks = languagePacks,
+                    onDownloadLanguagePack = { packId ->
+                        uiScope.launch { languagePackManager.downloadPack(packId) }
+                    },
+                    onDeleteLanguagePack = { packId ->
+                        uiScope.launch { languagePackManager.deletePack(packId) }
+                    },
                     handwritingModels = handwritingModels,
                     onDownloadHandwritingModel = { handwritingModelManager.download(it) },
                     onDeleteHandwritingModel = { handwritingModelManager.delete(it) },
+                    onOpenUrl = { url -> openExternalUrl(url, snackbarHostState, uiScope) },
+                    onSendFeedback = { category, message ->
+                        sendFeedbackEmail(category, message, snackbarHostState, uiScope)
+                    },
+                    snackbarHostState = snackbarHostState,
                 )
             }
         }
@@ -110,6 +153,9 @@ class SettingsActivity : ComponentActivity() {
         super.onResume()
         refreshImeStatus()
         refreshHandwritingModels()
+        if (::languagePackManager.isInitialized) {
+            activityScope.launch { languagePackManager.refresh() }
+        }
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
@@ -128,7 +174,10 @@ class SettingsActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
-        handwritingModelManager.removeListener(handwritingModelListener)
+        activityScope.cancel()
+        if (::handwritingModelManager.isInitialized) {
+            handwritingModelManager.removeListener(handwritingModelListener)
+        }
         if (::controller.isInitialized) {
             controller.dispose()
         }
@@ -172,5 +221,56 @@ class SettingsActivity : ComponentActivity() {
     private fun showInputMethodPicker() {
         val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
         imm?.showInputMethodPicker()
+    }
+
+    private fun openExternalUrl(
+        url: String,
+        snackbarHostState: SnackbarHostState,
+        uiScope: CoroutineScope,
+    ) {
+        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
+        try {
+            startActivity(intent)
+        } catch (_: ActivityNotFoundException) {
+            uiScope.launch {
+                snackbarHostState.showSnackbar(
+                    message = getString(R.string.error_no_browser_app),
+                    duration = SnackbarDuration.Short,
+                )
+            }
+        }
+    }
+
+    private fun sendFeedbackEmail(
+        category: FeedbackCategory,
+        message: String,
+        snackbarHostState: SnackbarHostState,
+        uiScope: CoroutineScope,
+    ) {
+        val payload = FeedbackPayloadBuilder.build(
+            category = category,
+            message = message,
+            versionName = BuildConfig.VERSION_NAME,
+            versionCode = BuildConfig.VERSION_CODE,
+            androidRelease = Build.VERSION.RELEASE ?: Build.VERSION.SDK_INT.toString(),
+            apiLevel = Build.VERSION.SDK_INT,
+            manufacturer = Build.MANUFACTURER.orEmpty(),
+            model = Build.MODEL.orEmpty(),
+        )
+        val intent = Intent(Intent.ACTION_SENDTO).apply {
+            data = Uri.parse(FeedbackPayloadBuilder.buildMailtoUriString(payload))
+            putExtra(Intent.EXTRA_SUBJECT, payload.subject)
+            putExtra(Intent.EXTRA_TEXT, payload.body)
+        }
+        try {
+            startActivity(intent)
+        } catch (_: ActivityNotFoundException) {
+            uiScope.launch {
+                snackbarHostState.showSnackbar(
+                    message = getString(R.string.error_no_email_app),
+                    duration = SnackbarDuration.Short,
+                )
+            }
+        }
     }
 }

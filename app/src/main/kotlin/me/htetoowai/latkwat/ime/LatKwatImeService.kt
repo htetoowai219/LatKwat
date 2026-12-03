@@ -13,6 +13,11 @@ import android.view.inputmethod.InputMethodManager
 import android.view.inputmethod.InputMethodSubtype
 import androidx.core.view.WindowCompat
 import java.util.Locale
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import me.htetoowai.latkwat.R
 import me.htetoowai.latkwat.core.EditorContext
 import me.htetoowai.latkwat.core.EngineKeyEvent
@@ -38,8 +43,11 @@ import me.htetoowai.latkwat.handwriting.HandwritingRecognizerClient
 import me.htetoowai.latkwat.handwriting.HandwritingSessionController
 import me.htetoowai.latkwat.handwriting.InkStroke
 import me.htetoowai.latkwat.handwriting.MlKitHandwritingRecognizerClient
+import me.htetoowai.latkwat.prefs.CustomThemeColors
+import me.htetoowai.latkwat.prefs.CustomThemeRegistry
 import me.htetoowai.latkwat.prefs.ImePreferences
 import me.htetoowai.latkwat.prefs.SharedPreferencesImePreferences
+import me.htetoowai.latkwat.prefs.ThemeMode
 import me.htetoowai.latkwat.settings.SettingsActivity
 import me.htetoowai.latkwat.ui.HandwritingDownloadPromptView
 import me.htetoowai.latkwat.ui.HandwritingPadView
@@ -67,11 +75,13 @@ class LatKwatImeService : InputMethodService() {
     private val subtypeSyncGuard = SubtypeSyncGuard()
     private val selectionSyncTracker = SelectionSyncTracker()
 
-    private val handwritingModelManager: HandwritingModelManager = HandwritingModelRegistry.instance
+    private lateinit var handwritingModelManager: HandwritingModelManager
     private var handwritingRecognizer: HandwritingRecognizerClient? = null
     private lateinit var handwritingSession: HandwritingSessionController
     private var surfaceMode: ImeSurfaceMode = ImeSurfaceMode.KEYBOARD
     private var handwritingCheckToken: Long = 0L
+    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var cachedCustomColors: CustomThemeColors = CustomThemeColors.Default
 
     private val handwritingModelListener: (HandwritingLanguage, HandwritingModelStatus) -> Unit =
         { language, status ->
@@ -81,7 +91,7 @@ class LatKwatImeService : InputMethodService() {
             if (language == activeHandwritingLanguage()) {
                 when (surfaceMode) {
                     ImeSurfaceMode.HANDWRITING_PROMPT -> {
-                        if (status == HandwritingModelStatus.Installed) {
+                        if (status is HandwritingModelStatus.Installed) {
                             enterHandwritingPad()
                         } else {
                             renderKeyboard()
@@ -304,8 +314,12 @@ class LatKwatImeService : InputMethodService() {
     }
 
     private val handwritingPadCallbacks = object : HandwritingPadView.Callbacks {
-        override fun onStrokeCompleted(stroke: InkStroke) {
-            handwritingSession.addStroke(stroke)
+        override fun onStrokeStarted() {
+            handwritingSession.onStrokeStarted()
+        }
+
+        override fun onStrokeCompleted(stroke: InkStroke, padWidthPx: Float) {
+            handwritingSession.addStroke(stroke, padWidthPx)
         }
 
         override fun onKeyboardToggle() {
@@ -313,9 +327,8 @@ class LatKwatImeService : InputMethodService() {
         }
 
         override fun onSpaceTap() {
-            val top = handwritingSession.topCandidate()
             clearHandwritingInkAndCandidates()
-            commitHandwritingText(if (top != null) "$top " else " ")
+            commitHandwritingText(" ")
         }
 
         override fun onSpaceSwipeSwitch() {
@@ -327,19 +340,17 @@ class LatKwatImeService : InputMethodService() {
         }
 
         override fun onBackspaceTap() {
-            if (handwritingSession.hasPendingInput()) {
-                clearHandwritingInkAndCandidates()
+            if (handwritingSession.hasActiveStrokes()) {
+                handwritingSession.clearActiveStrokes()
+                imeContainerView?.handwritingPadView?.clearActiveInk()
             } else {
+                clearHandwritingInkAndCandidates()
                 viewCallbacks.onBackspaceRepeat(isShifted = false)
             }
         }
 
         override fun onEnterTap() {
-            val top = handwritingSession.topCandidate()
             clearHandwritingInkAndCandidates()
-            if (top != null) {
-                commitHandwritingText(top)
-            }
             val engine = registry.activeEngine(keyboardState.activeEngineId)
             val result = engine.onKey(
                 event = EngineKeyEvent(code = KeyCodes.ENTER),
@@ -355,6 +366,16 @@ class LatKwatImeService : InputMethodService() {
         super.onCreate()
         preferences = SharedPreferencesImePreferences(this)
         preferences.registerListener(preferenceListener)
+        val customThemeRepository = CustomThemeRegistry.get(this)
+        serviceScope.launch {
+            customThemeRepository.customColorsFlow.collect { customColors ->
+                cachedCustomColors = customColors
+                if (preferences.themeMode == ThemeMode.CUSTOM) {
+                    renderKeyboard()
+                }
+            }
+        }
+        handwritingModelManager = HandwritingModelRegistry.get(this)
         registry = EngineRegistry(listOf(EnglishEngine(), BurmeseEngine()))
         keyboardState = KeyboardState(
             activeEngineId = registry.activeEngine(preferences.activeEngineId).id,
@@ -367,11 +388,22 @@ class LatKwatImeService : InputMethodService() {
             recognizer = recognizer,
             scheduler = HandlerDebounceScheduler(),
             initialLanguage = activeHandwritingLanguage(),
-        ) { sessionState ->
-            if (surfaceMode == ImeSurfaceMode.HANDWRITING_PAD) {
-                updateCandidates(sessionState.candidates)
-            }
-        }
+            onStateChanged = { sessionState ->
+                if (surfaceMode == ImeSurfaceMode.HANDWRITING_PAD) {
+                    updateCandidates(sessionState.candidates)
+                }
+            },
+            onShiftStrokesToGhost = {
+                if (surfaceMode == ImeSurfaceMode.HANDWRITING_PAD) {
+                    imeContainerView?.handwritingPadView?.slideActiveStrokesToGhost()
+                }
+            },
+            onAutoCommit = { event ->
+                if (surfaceMode == ImeSurfaceMode.HANDWRITING_PAD) {
+                    commitHandwritingText(event.commitText)
+                }
+            },
+        )
         handwritingModelManager.addListener(handwritingModelListener)
     }
 
@@ -454,6 +486,9 @@ class LatKwatImeService : InputMethodService() {
                 actionExecutor.resetComposingMirror()
                 updateCandidates(emptyList())
                 activeEngine.onCursorMoved()
+                if (::handwritingSession.isInitialized) {
+                    handwritingSession.invalidateLastCommit()
+                }
                 imeContainerView?.cancelTransientInteractions()
             }
 
@@ -462,11 +497,17 @@ class LatKwatImeService : InputMethodService() {
                 actionExecutor.resetComposingMirror()
                 updateCandidates(emptyList())
                 activeEngine.onCursorMoved()
+                if (::handwritingSession.isInitialized) {
+                    handwritingSession.invalidateLastCommit()
+                }
                 imeContainerView?.cancelTransientInteractions()
             }
 
             SelectionSyncTracker.UpdateEffect.CURSOR_MOVED -> {
                 activeEngine.onCursorMoved()
+                if (::handwritingSession.isInitialized) {
+                    handwritingSession.invalidateLastCommit()
+                }
             }
         }
 
@@ -552,7 +593,10 @@ class LatKwatImeService : InputMethodService() {
     }
 
     override fun onDestroy() {
-        handwritingModelManager.removeListener(handwritingModelListener)
+        serviceScope.cancel()
+        if (::handwritingModelManager.isInitialized) {
+            handwritingModelManager.removeListener(handwritingModelListener)
+        }
         if (::handwritingSession.isInitialized) {
             handwritingSession.cancelPending()
         }
@@ -578,9 +622,17 @@ class LatKwatImeService : InputMethodService() {
 
     private fun handleCandidateSelected(candidate: String) {
         if (surfaceMode == ImeSurfaceMode.HANDWRITING_PAD) {
-            val commit = HandwritingSessionController.formatCommitText(activeHandwritingLanguage(), candidate)
-            clearHandwritingInkAndCandidates()
-            commitHandwritingText(commit)
+            val replacement = handwritingSession.replaceLastCommit(candidate)
+            if (replacement != null) {
+                replaceHandwritingCommittedText(
+                    deleteBeforeCursor = replacement.deleteBeforeCursor,
+                    replacementText = replacement.commitText,
+                )
+            } else {
+                val commit = HandwritingSessionController.formatCommitText(activeHandwritingLanguage(), candidate)
+                clearHandwritingInkAndCandidates()
+                commitHandwritingText(commit)
+            }
             return
         }
         val engine = registry.activeEngine(keyboardState.activeEngineId)
@@ -608,10 +660,10 @@ class LatKwatImeService : InputMethodService() {
 
         val lang = activeHandwritingLanguage()
         handwritingSession.setLanguage(lang)
-        imeContainerView?.handwritingPadView?.clearInk()
+        imeContainerView?.handwritingPadView?.clearAllInk()
 
         val cached = handwritingModelManager.getCachedStatus(lang)
-        if (cached == HandwritingModelStatus.Installed) {
+        if (cached is HandwritingModelStatus.Installed) {
             enterHandwritingPad()
         } else if (cached != HandwritingModelStatus.Unknown) {
             setSurfaceMode(ImeSurfaceMode.HANDWRITING_PROMPT)
@@ -622,7 +674,7 @@ class LatKwatImeService : InputMethodService() {
             if (token != handwritingCheckToken || lang != activeHandwritingLanguage()) {
                 return@checkStatus
             }
-            if (status == HandwritingModelStatus.Installed) {
+            if (status is HandwritingModelStatus.Installed) {
                 enterHandwritingPad()
             } else {
                 setSurfaceMode(ImeSurfaceMode.HANDWRITING_PROMPT)
@@ -652,7 +704,7 @@ class LatKwatImeService : InputMethodService() {
         if (::handwritingSession.isInitialized) {
             handwritingSession.clear()
         }
-        imeContainerView?.handwritingPadView?.clearInk()
+        imeContainerView?.handwritingPadView?.clearAllInk()
         updateCandidates(emptyList())
     }
 
@@ -663,6 +715,33 @@ class LatKwatImeService : InputMethodService() {
             hasSelectionBefore = hasSelection,
         )
         currentInputConnection?.commitText(text, 1)
+        registry.activeEngine(keyboardState.activeEngineId).onCursorMoved()
+    }
+
+    private fun replaceHandwritingCommittedText(
+        deleteBeforeCursor: Int,
+        replacementText: String,
+    ) {
+        selectionSyncTracker.recordLocalActions(
+            actions = listOf(
+                InputAction.DeleteSurroundingText(beforeLength = deleteBeforeCursor, afterLength = 0),
+                InputAction.CommitText(replacementText),
+            ),
+            composingBefore = "",
+            hasSelectionBefore = hasSelection,
+        )
+        val ic = currentInputConnection
+        if (ic != null) {
+            ic.beginBatchEdit()
+            try {
+                if (deleteBeforeCursor > 0) {
+                    ic.deleteSurroundingText(deleteBeforeCursor, 0)
+                }
+                ic.commitText(replacementText, 1)
+            } finally {
+                ic.endBatchEdit()
+            }
+        }
         registry.activeEngine(keyboardState.activeEngineId).onCursorMoved()
     }
 
@@ -704,7 +783,11 @@ class LatKwatImeService : InputMethodService() {
         val container = imeContainerView ?: return
         val engine = registry.activeEngine(keyboardState.activeEngineId)
         val layout = engine.getLayout(keyboardState, editorContext)
-        val theme = KeyboardTheme.fromConfiguration(resources.configuration, preferences.themeMode)
+        val theme = KeyboardTheme.fromConfiguration(
+            configuration = resources.configuration,
+            themeMode = preferences.themeMode,
+            customColors = cachedCustomColors,
+        )
         val hwLang = activeHandwritingLanguage()
         container.updateState(
             layout = layout,
@@ -717,7 +800,7 @@ class LatKwatImeService : InputMethodService() {
         )
         window?.window?.let { imeWindow ->
             WindowCompat.getInsetsController(imeWindow, container).isAppearanceLightNavigationBars =
-                (theme == KeyboardTheme.Light)
+                theme.isLightBackground()
         }
     }
 

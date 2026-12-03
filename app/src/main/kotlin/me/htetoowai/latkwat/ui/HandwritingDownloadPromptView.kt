@@ -13,6 +13,7 @@ import android.widget.ProgressBar
 import android.widget.TextView
 import me.htetoowai.latkwat.R
 import me.htetoowai.latkwat.handwriting.HandwritingLanguage
+import me.htetoowai.latkwat.handwriting.HandwritingModelErrorKind
 import me.htetoowai.latkwat.handwriting.HandwritingModelStatus
 import kotlin.math.roundToInt
 
@@ -46,7 +47,7 @@ class HandwritingDownloadPromptView(context: Context) : FrameLayout(context) {
         setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
     }
 
-    private val progressBar = ProgressBar(context).apply {
+    private val progressBar = ProgressBar(context, null, android.R.attr.progressBarStyleHorizontal).apply {
         isIndeterminate = true
         visibility = GONE
     }
@@ -89,10 +90,12 @@ class HandwritingDownloadPromptView(context: Context) : FrameLayout(context) {
                 topMargin = (6f * density).roundToInt()
             },
         )
-        val progressSize = (28f * density).roundToInt()
         container.addView(
             progressBar,
-            LinearLayout.LayoutParams(progressSize, progressSize).apply {
+            LinearLayout.LayoutParams(
+                LayoutParams.MATCH_PARENT,
+                (6f * density).roundToInt(),
+            ).apply {
                 topMargin = (12f * density).roundToInt()
             },
         )
@@ -129,7 +132,8 @@ class HandwritingDownloadPromptView(context: Context) : FrameLayout(context) {
             container,
             LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT, Gravity.CENTER),
         )
-        render()
+        applyTheme()
+        renderContent()
     }
 
     fun setPreferredHeightPx(heightPx: Int) {
@@ -147,10 +151,14 @@ class HandwritingDownloadPromptView(context: Context) : FrameLayout(context) {
         if (currentLanguage == language && currentStatus == status && currentTheme == theme) {
             return
         }
+        val themeChanged = currentTheme != theme
         currentLanguage = language
         currentStatus = status
         currentTheme = theme
-        render()
+        if (themeChanged) {
+            applyTheme()
+        }
+        renderContent()
     }
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
@@ -162,18 +170,40 @@ class HandwritingDownloadPromptView(context: Context) : FrameLayout(context) {
         super.onMeasure(widthMeasureSpec, targetHeightSpec)
     }
 
-    private fun render() {
+    private fun applyTheme() {
         setBackgroundColor(currentTheme.background)
         titleView.setTextColor(currentTheme.keyText)
         subtitleView.setTextColor(currentTheme.hintText)
         progressBar.indeterminateTintList = ColorStateList.valueOf(currentTheme.keyText)
+        backButton.setTextColor(currentTheme.keyText)
+        backButton.background = createButtonBackground(
+            normalColor = currentTheme.modifierKeyFill,
+            pressedColor = currentTheme.keyPressedFill,
+        )
+        downloadButton.setTextColor(currentTheme.keyText)
+        downloadButton.background = createButtonBackground(
+            normalColor = currentTheme.enterKeyFill,
+            pressedColor = currentTheme.keyPressedFill,
+        )
+    }
 
+    private fun renderContent() {
         val langName = context.getString(currentLanguage.displayNameRes)
         titleView.text = context.getString(R.string.handwriting_prompt_title, langName)
 
-        when (currentStatus) {
-            HandwritingModelStatus.Downloading -> {
-                subtitleView.text = context.getString(R.string.handwriting_prompt_downloading, langName)
+        val status = currentStatus
+        when (status) {
+            is HandwritingModelStatus.Downloading -> {
+                val baseText = context.getString(
+                    R.string.handwriting_downloading_progress,
+                    langName,
+                    status.elapsedSeconds,
+                )
+                subtitleView.text = if (status.isSlowConnection) {
+                    "$baseText\n${context.getString(R.string.handwriting_downloading_slow)}"
+                } else {
+                    baseText
+                }
                 progressBar.visibility = VISIBLE
                 downloadButton.text = context.getString(R.string.handwriting_action_download)
                 downloadButton.isEnabled = false
@@ -181,7 +211,11 @@ class HandwritingDownloadPromptView(context: Context) : FrameLayout(context) {
             }
 
             is HandwritingModelStatus.Error -> {
-                subtitleView.text = context.getString(R.string.handwriting_prompt_error)
+                subtitleView.text = when (status.kind) {
+                    HandwritingModelErrorKind.OFFLINE -> context.getString(R.string.handwriting_status_offline)
+                    HandwritingModelErrorKind.TIMEOUT -> context.getString(R.string.handwriting_status_timeout)
+                    else -> context.getString(R.string.handwriting_prompt_error)
+                }
                 progressBar.visibility = GONE
                 downloadButton.text = context.getString(R.string.handwriting_action_retry)
                 downloadButton.isEnabled = true
@@ -196,17 +230,6 @@ class HandwritingDownloadPromptView(context: Context) : FrameLayout(context) {
                 downloadButton.alpha = 1f
             }
         }
-
-        backButton.setTextColor(currentTheme.keyText)
-        backButton.background = createButtonBackground(
-            normalColor = currentTheme.modifierKeyFill,
-            pressedColor = currentTheme.keyPressedFill,
-        )
-        downloadButton.setTextColor(currentTheme.keyText)
-        downloadButton.background = createButtonBackground(
-            normalColor = currentTheme.enterKeyFill,
-            pressedColor = currentTheme.keyPressedFill,
-        )
     }
 
     private fun createButtonBackground(normalColor: Int, pressedColor: Int): StateListDrawable {

@@ -1,6 +1,20 @@
 package me.htetoowai.latkwat.settings
 
+import java.io.IOException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import me.htetoowai.latkwat.core.BurmeseTypingStyle
+import me.htetoowai.latkwat.prefs.CustomThemeColorSlot
+import me.htetoowai.latkwat.prefs.CustomThemeColors
+import me.htetoowai.latkwat.prefs.CustomThemeRepository
 import me.htetoowai.latkwat.prefs.ImePreferences
 import me.htetoowai.latkwat.prefs.KeyboardHeightPreset
 import me.htetoowai.latkwat.prefs.SharedPreferencesImePreferences
@@ -10,6 +24,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
+@OptIn(ExperimentalCoroutinesApi::class)
 class SettingsStateControllerTest {
 
     @Test
@@ -75,7 +90,7 @@ class SettingsStateControllerTest {
         val controller = SettingsStateController(prefs)
 
         assertFalse(controller.uiState.numberBarVisible)
-        assertEquals(KeyboardHeightPreset.BAGAN, controller.uiState.keyboardHeightPreset)
+        assertEquals(KeyboardHeightPreset.NORMAL, controller.uiState.keyboardHeightPreset)
         // Simulate Row 0 Col 4 number bar toggle originating from LatKwatImeService.
         prefs.numberBarVisible = true
         assertTrue(controller.uiState.numberBarVisible)
@@ -103,16 +118,108 @@ class SettingsStateControllerTest {
     }
 
     @Test
-    fun `resolveDarkTheme honors system dark mode and explicit overrides`() {
+    fun `resolveDarkTheme honors system dark mode, custom chrome fallback, and explicit overrides`() {
         assertFalse(resolveDarkTheme(ThemeMode.SYSTEM, isSystemDark = false))
         assertTrue(resolveDarkTheme(ThemeMode.SYSTEM, isSystemDark = true))
+        assertFalse(resolveDarkTheme(ThemeMode.CUSTOM, isSystemDark = false))
+        assertTrue(resolveDarkTheme(ThemeMode.CUSTOM, isSystemDark = true))
         assertTrue(resolveDarkTheme(ThemeMode.DARK, isSystemDark = false))
         assertFalse(resolveDarkTheme(ThemeMode.LIGHT, isSystemDark = true))
     }
 
+    @Test
+    fun `custom theme colors sync with repository updates and reset`() {
+        val prefs = FakeImePreferences(themeMode = ThemeMode.CUSTOM)
+        val repo = FakeCustomThemeRepository()
+        val controller = SettingsStateController(
+            preferences = prefs,
+            customThemeRepository = repo,
+            coroutineScope = CoroutineScope(UnconfinedTestDispatcher()),
+        )
+
+        assertEquals(CustomThemeColors.Default, controller.uiState.customThemeColors)
+
+        controller.updateCustomColor(CustomThemeColorSlot.ACCENT_COLOR, 0xFF10B981.toInt())
+        assertEquals(0xFF10B981.toInt(), controller.uiState.customThemeColors.accentColor)
+        assertEquals(0xFF10B981.toInt(), repo.current().accentColor)
+
+        controller.resetCustomTheme()
+        assertEquals(CustomThemeColors.Default, controller.uiState.customThemeColors)
+        assertEquals(CustomThemeColors.Default, repo.current())
+        controller.dispose()
+    }
+
+    @Test
+    fun `custom theme IOException does not crash and in-flight write completes across dispose`() = runBlocking {
+        val prefs = FakeImePreferences(themeMode = ThemeMode.CUSTOM)
+        val failingRepo = FakeCustomThemeRepository().apply {
+            throwOnWrite = true
+        }
+        val failingController = SettingsStateController(
+            preferences = prefs,
+            customThemeRepository = failingRepo,
+            coroutineScope = CoroutineScope(UnconfinedTestDispatcher()),
+        )
+        // Must swallow IOException gracefully while preserving in-memory UI state.
+        failingController.updateCustomColor(CustomThemeColorSlot.BACKGROUND, 0xFF112233.toInt())
+        assertEquals(0xFF112233.toInt(), failingController.uiState.customThemeColors.background)
+        failingController.resetCustomTheme()
+        assertEquals(CustomThemeColors.Default, failingController.uiState.customThemeColors)
+        failingController.dispose()
+
+        val writeStarted = CompletableDeferred<Unit>()
+        val allowWriteFinish = CompletableDeferred<Unit>()
+        val suspendedRepo = FakeCustomThemeRepository().apply {
+            onWriteSuspend = {
+                writeStarted.complete(Unit)
+                allowWriteFinish.await()
+            }
+        }
+        val cancellingScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val cancellingController = SettingsStateController(
+            preferences = prefs,
+            customThemeRepository = suspendedRepo,
+            coroutineScope = cancellingScope,
+        )
+        cancellingController.updateCustomColor(CustomThemeColorSlot.KEY_COLOR, 0xFF223344.toInt())
+        writeStarted.await()
+        // Cancelling the Activity/controller scope mid-write must not cancel the DataStore commit.
+        cancellingScope.cancel()
+        cancellingController.dispose()
+        allowWriteFinish.complete(Unit)
+
+        assertEquals(0xFF223344.toInt(), suspendedRepo.awaitLastWritten().keyColor)
+    }
+
+    private class FakeCustomThemeRepository : CustomThemeRepository {
+        private val flow = MutableStateFlow(CustomThemeColors.Default)
+        private var writeComplete = CompletableDeferred<CustomThemeColors>()
+        var throwOnWrite: Boolean = false
+        var onWriteSuspend: (suspend () -> Unit)? = null
+        override val customColorsFlow: Flow<CustomThemeColors> = flow
+
+        fun current(): CustomThemeColors = flow.value
+
+        suspend fun awaitLastWritten(): CustomThemeColors = writeComplete.await()
+
+        override suspend fun updateColor(slot: CustomThemeColorSlot, argb: Int) {
+            onWriteSuspend?.invoke()
+            if (throwOnWrite) throw IOException("Disk full")
+            val next = flow.value.withColor(slot, argb)
+            flow.value = next
+            writeComplete.complete(next)
+        }
+
+        override suspend fun resetToDefault() {
+            onWriteSuspend?.invoke()
+            if (throwOnWrite) throw IOException("Disk full")
+            flow.value = CustomThemeColors.Default
+        }
+    }
+
     private class FakeImePreferences(
         themeMode: ThemeMode = ThemeMode.SYSTEM,
-        keyboardHeightPreset: KeyboardHeightPreset = KeyboardHeightPreset.BAGAN,
+        keyboardHeightPreset: KeyboardHeightPreset = KeyboardHeightPreset.NORMAL,
         numberBarVisible: Boolean = false,
         hapticEnabled: Boolean = true,
         soundEnabled: Boolean = false,

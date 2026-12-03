@@ -1,5 +1,6 @@
 package me.htetoowai.latkwat.ui
 
+import android.animation.ValueAnimator
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Paint
@@ -10,6 +11,7 @@ import android.media.AudioManager
 import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
+import android.view.animation.DecelerateInterpolator
 import me.htetoowai.latkwat.R
 import me.htetoowai.latkwat.core.EditorContext
 import me.htetoowai.latkwat.handwriting.HandwritingLanguage
@@ -27,7 +29,8 @@ import kotlin.math.roundToInt
 class HandwritingPadView(context: Context) : View(context) {
 
     interface Callbacks {
-        fun onStrokeCompleted(stroke: InkStroke)
+        fun onStrokeStarted()
+        fun onStrokeCompleted(stroke: InkStroke, padWidthPx: Float)
         fun onKeyboardToggle()
         fun onSpaceTap()
         fun onSpaceSwipeSwitch()
@@ -63,6 +66,12 @@ class HandwritingPadView(context: Context) : View(context) {
     private var theme: KeyboardTheme = KeyboardTheme.Dark
 
     private val completedPaths = mutableListOf<Path>()
+    private val ghostPaths = mutableListOf<Path>()
+    private val ghostBounds = RectF()
+    private var ghostOffsetX: Float = 0f
+    private var ghostTargetOffsetX: Float = 0f
+    private var ghostAlpha: Int = GHOST_TARGET_ALPHA
+    private var ghostAnimator: ValueAnimator? = null
     private var activeInkPointerId: Int? = null
     private var activePath: Path? = null
     private var activePoints: MutableList<InkPoint>? = null
@@ -76,6 +85,12 @@ class HandwritingPadView(context: Context) : View(context) {
     private var spaceSwipeTriggered: Boolean = false
 
     private val inkPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+        strokeJoin = Paint.Join.ROUND
+        strokeWidth = INK_STROKE_WIDTH_DP * density
+    }
+    private val ghostPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeCap = Paint.Cap.ROUND
         strokeJoin = Paint.Join.ROUND
@@ -128,7 +143,51 @@ class HandwritingPadView(context: Context) : View(context) {
         invalidate()
     }
 
-    fun clearInk() {
+    /** Slides current completed strokes left into a faint trailing-edge ghost reference. */
+    fun slideActiveStrokesToGhost() {
+        ghostAnimator?.cancel()
+        ghostAnimator = null
+        if (completedPaths.isEmpty()) return
+
+        ghostPaths.clear()
+        ghostPaths.addAll(completedPaths)
+        completedPaths.clear()
+
+        var maxRightX = 0f
+        for (path in ghostPaths) {
+            @Suppress("DEPRECATION")
+            path.computeBounds(ghostBounds, true)
+            if (ghostBounds.right > maxRightX) {
+                maxRightX = ghostBounds.right
+            }
+        }
+        val targetShiftX = min(0f, width.toFloat() * GHOST_TRAILING_EDGE_FRACTION - maxRightX)
+        ghostTargetOffsetX = targetShiftX
+        ghostOffsetX = 0f
+        ghostAlpha = 255
+
+        if (width <= 0) {
+            ghostOffsetX = targetShiftX
+            ghostAlpha = GHOST_TARGET_ALPHA
+            invalidate()
+            return
+        }
+
+        ghostAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = GHOST_SLIDE_DURATION_MS
+            interpolator = DecelerateInterpolator()
+            addUpdateListener { anim ->
+                val frac = anim.animatedValue as Float
+                ghostOffsetX = targetShiftX * frac
+                ghostAlpha = (255f + (GHOST_TARGET_ALPHA - 255f) * frac).roundToInt().coerceIn(0, 255)
+                invalidate()
+            }
+            start()
+        }
+    }
+
+    /** Clears active uncommitted strokes while preserving any faint left-edge ghost. */
+    fun clearActiveInk() {
         completedPaths.clear()
         activeInkPointerId = null
         activePath = null
@@ -136,7 +195,26 @@ class HandwritingPadView(context: Context) : View(context) {
         invalidate()
     }
 
+    /** Clears both active strokes and the left-edge ghost reference. */
+    fun clearAllInk() {
+        ghostAnimator?.cancel()
+        ghostAnimator = null
+        ghostPaths.clear()
+        ghostOffsetX = 0f
+        ghostTargetOffsetX = 0f
+        ghostAlpha = GHOST_TARGET_ALPHA
+        clearActiveInk()
+    }
+
     fun cancelTransientInteractions() {
+        if (ghostAnimator != null) {
+            ghostAnimator?.cancel()
+            ghostAnimator = null
+            if (ghostPaths.isNotEmpty()) {
+                ghostOffsetX = ghostTargetOffsetX
+                ghostAlpha = GHOST_TARGET_ALPHA
+            }
+        }
         activeInkPointerId = null
         activePath = null
         activePoints = null
@@ -144,6 +222,12 @@ class HandwritingPadView(context: Context) : View(context) {
         pressedControl = null
         spaceSwipeTriggered = false
         invalidate()
+    }
+
+    override fun onDetachedFromWindow() {
+        ghostAnimator?.cancel()
+        ghostAnimator = null
+        super.onDetachedFromWindow()
     }
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
@@ -172,18 +256,33 @@ class HandwritingPadView(context: Context) : View(context) {
         val guideMargin = 16f * density
         canvas.drawLine(guideMargin, guideY, max(guideMargin, w - guideMargin), guideY, guidePaint)
 
-        if (completedPaths.isEmpty() && activePath == null) {
+        if (completedPaths.isEmpty() && activePath == null && ghostPaths.isEmpty()) {
             hintPaint.color = theme.hintText
             val textY = barTop * 0.44f - (hintPaint.descent() + hintPaint.ascent()) * 0.5f
             canvas.drawText(cachedPadHint, w * 0.5f, textY, hintPaint)
         }
 
-        // Ink strokes
+        // Ink & ghost strokes clipped above the bottom bar
+        val inkSave = canvas.save()
+        canvas.clipRect(0f, 0f, w, barTop)
+
+        if (ghostPaths.isNotEmpty()) {
+            ghostPaint.color = theme.keyText
+            ghostPaint.alpha = ghostAlpha
+            canvas.save()
+            canvas.translate(ghostOffsetX, 0f)
+            for (ghostPath in ghostPaths) {
+                canvas.drawPath(ghostPath, ghostPaint)
+            }
+            canvas.restore()
+        }
+
         inkPaint.color = theme.keyText
         for (strokePath in completedPaths) {
             canvas.drawPath(strokePath, inkPaint)
         }
         activePath?.let { canvas.drawPath(it, inkPaint) }
+        canvas.restoreToCount(inkSave)
 
         // Bottom bar top divider + 4 flat rounded controls
         canvas.drawLine(0f, barTop, w, barTop, guidePaint)
@@ -291,6 +390,7 @@ class HandwritingPadView(context: Context) : View(context) {
     }
 
     private fun startInkStroke(pointerId: Int, x: Float, y: Float, timestampMs: Long) {
+        callbacks?.onStrokeStarted()
         val path = Path().apply { moveTo(x, y) }
         activeInkPointerId = pointerId
         activePath = path
@@ -319,7 +419,7 @@ class HandwritingPadView(context: Context) : View(context) {
         if (path != null && points != null && points.isNotEmpty()) {
             path.lineTo(lastInkX, lastInkY)
             completedPaths.add(path)
-            callbacks?.onStrokeCompleted(InkStroke(points.toList()))
+            callbacks?.onStrokeCompleted(InkStroke(points.toList()), width.toFloat())
         }
     }
 
@@ -415,5 +515,8 @@ class HandwritingPadView(context: Context) : View(context) {
         const val INK_STROKE_WIDTH_DP = 3.5f
         const val GUIDE_LINE_Y_FRACTION = 0.70f
         const val SPACE_SWIPE_THRESHOLD_DP = 48f
+        const val GHOST_TRAILING_EDGE_FRACTION = 0.22f
+        const val GHOST_SLIDE_DURATION_MS = 240L
+        const val GHOST_TARGET_ALPHA = 72
     }
 }
