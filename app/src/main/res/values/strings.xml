@@ -4,4 +4,45 @@
     <string name="ime_name">LatKwat</string>
     <string name="subtype_en_us">English (LatKwat)</string>
     <string name="subtype_my_mm">Burmese Unicode (LatKwat)</string>
+
+    <string name="settings_subtitle">English &amp; Burmese Unicode</string>
+
+    <string name="setup_card_title">Set up LatKwat</string>
+    <string name="setup_step_1_title">1. Enable LatKwat</string>
+    <string name="setup_step_1_desc">Turn on LatKwat in Android Keyboard Settings.</string>
+    <string name="setup_step_1_done">Enabled</string>
+    <string name="setup_step_1_action">Enable</string>
+    <string name="setup_step_2_title">2. Select LatKwat</string>
+    <string name="setup_step_2_desc">Choose LatKwat as your active input method.</string>
+    <string name="setup_step_2_action">Select</string>
+    <string name="setup_active_title">LatKwat is active</string>
+    <string name="setup_switch_action">Switch</string>
+
+    <string name="section_burmese">Burmese</string>
+    <string name="typing_style_label">Typing Style</string>
+    <string name="typing_style_bagan_title">Bagan Style</string>
+    <string name="typing_style_bagan_desc">Type ေ and ြ before the consonant (default)</string>
+    <string name="typing_style_thin_bone_gyi_title">Thin Bone Gyi</string>
+    <string name="typing_style_thin_bone_gyi_desc">Type ေ before the consonant; ြ after</string>
+    <string name="typing_style_unicode_title">Standard Unicode</string>
+    <string name="typing_style_unicode_desc">Type strictly in phonetic Unicode order</string>
+    <string name="double_tap_title">Double-Tap Shortcuts</string>
+    <string name="double_tap_desc">Tap a Burmese key twice within 700 ms for its alternate character. Long-press popups stay enabled.</string>
+
+    <string name="section_keyboard_feedback">Keyboard &amp; Feedback</string>
+    <string name="number_bar_title">Show Number Bar</string>
+    <string name="number_bar_desc">Display 1–0 / ၁–၀ strip above the top row (also toggleable on the keyboard)</string>
+    <string name="haptic_title">Haptic Feedback</string>
+    <string name="haptic_desc">Vibrate lightly on key press</string>
+    <string name="sound_title">Key-Press Sound</string>
+    <string name="sound_desc">Play system click sound on key press</string>
+
+    <string name="section_appearance">Appearance</string>
+    <string name="theme_label">Theme</string>
+    <string name="theme_system">System</string>
+    <string name="theme_dark">Dark</string>
+    <string name="theme_light">Light</string>
+
+    <string name="test_input_placeholder">Try typing English or မြန်မာ here…</string>
+    <string name="test_input_clear">Clear test text</string>
 </resources>

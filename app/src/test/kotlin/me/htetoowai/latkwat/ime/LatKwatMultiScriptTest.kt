@@ -1,13 +1,18 @@
 package me.htetoowai.latkwat.ime
 
+import me.htetoowai.latkwat.core.BurmeseTypingStyle
 import me.htetoowai.latkwat.core.EngineRegistry
 import me.htetoowai.latkwat.core.InputAction
 import me.htetoowai.latkwat.core.KeyCodes
 import me.htetoowai.latkwat.core.KeySpec
+import me.htetoowai.latkwat.core.KeyboardState
 import me.htetoowai.latkwat.core.PopupItem
 import me.htetoowai.latkwat.core.ShiftState
 import me.htetoowai.latkwat.engine.en.EnglishEngine
 import me.htetoowai.latkwat.engine.my.BurmeseEngine
+import me.htetoowai.latkwat.prefs.ImePreferences
+import me.htetoowai.latkwat.prefs.SharedPreferencesImePreferences
+import me.htetoowai.latkwat.prefs.ThemeMode
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -157,5 +162,65 @@ class LatKwatMultiScriptTest {
         assertFalse(guard.shouldApplyCallback(callbackEngineId = "en", activeEngineId = "en", nowMs = 250L))
         // Genuine later user pick of my from IME picker -> accepted
         assertTrue(guard.shouldApplyCallback(callbackEngineId = "my", activeEngineId = "en", nowMs = 300L))
+    }
+
+    @Test
+    fun `preferenceSyncPolicy updates numberBar and triggers composing reset only for Burmese behavior keys`() {
+        assertTrue(
+            PreferenceSyncPolicy.shouldResetComposing(
+                SharedPreferencesImePreferences.KEY_BURMESE_TYPING_STYLE,
+            ),
+        )
+        assertTrue(
+            PreferenceSyncPolicy.shouldResetComposing(
+                SharedPreferencesImePreferences.KEY_DOUBLE_TAP_ENABLED,
+            ),
+        )
+        assertFalse(
+            PreferenceSyncPolicy.shouldResetComposing(
+                SharedPreferencesImePreferences.KEY_NUMBER_BAR_VISIBLE,
+            ),
+        )
+        assertFalse(
+            PreferenceSyncPolicy.shouldResetComposing(
+                SharedPreferencesImePreferences.KEY_THEME_MODE,
+            ),
+        )
+        assertFalse(
+            PreferenceSyncPolicy.shouldResetComposing(
+                SharedPreferencesImePreferences.KEY_HAPTIC_ENABLED,
+            ),
+        )
+        assertFalse(
+            PreferenceSyncPolicy.shouldResetComposing(
+                SharedPreferencesImePreferences.KEY_SOUND_ENABLED,
+            ),
+        )
+
+        val stubPrefs = object : ImePreferences {
+            override var themeMode: ThemeMode = ThemeMode.DARK
+            override var numberBarVisible: Boolean = true
+            override var hapticEnabled: Boolean = false
+            override var soundEnabled: Boolean = true
+            override var activeEngineId: String = "my"
+            override var burmeseTypingStyle: BurmeseTypingStyle = BurmeseTypingStyle.THIN_BONE_GYI
+            override var doubleTapEnabled: Boolean = false
+            override fun registerListener(listener: (key: String) -> Unit) = Unit
+            override fun unregisterListener(listener: (key: String) -> Unit) = Unit
+        }
+
+        val updated = PreferenceSyncPolicy.applyPreferences(
+            state = KeyboardState(
+                activeEngineId = "my",
+                numberBarVisible = false,
+                burmeseTypingStyle = BurmeseTypingStyle.BAGAN,
+                doubleTapEnabled = true,
+            ),
+            preferences = stubPrefs,
+        )
+
+        assertTrue(updated.numberBarVisible)
+        assertEquals(BurmeseTypingStyle.THIN_BONE_GYI, updated.burmeseTypingStyle)
+        assertFalse(updated.doubleTapEnabled)
     }
 }

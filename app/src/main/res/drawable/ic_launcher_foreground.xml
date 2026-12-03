@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Minimalist flat 3-row keyboard silhouette inside the adaptive safe zone [24..84] -->
+    <!-- Row 1: 4 keycaps -->
+    <path
+        android:fillColor="#2E333B"
+        android:pathData="M27,34 h10 a2,2 0 0 1 2,2 v7 a2,2 0 0 1 -2,2 h-10 a2,2 0 0 1 -2,-2 v-7 a2,2 0 0 1 2,-2 z" />
+    <path
+        android:fillColor="#2E333B"
+        android:pathData="M42,34 h10 a2,2 0 0 1 2,2 v7 a2,2 0 0 1 -2,2 h-10 a2,2 0 0 1 -2,-2 v-7 a2,2 0 0 1 2,-2 z" />
+    <path
+        android:fillColor="#2E333B"
+        android:pathData="M57,34 h10 a2,2 0 0 1 2,2 v7 a2,2 0 0 1 -2,2 h-10 a2,2 0 0 1 -2,-2 v-7 a2,2 0 0 1 2,-2 z" />
+    <path
+        android:fillColor="#2E333B"
+        android:pathData="M72,34 h9 a2,2 0 0 1 2,2 v7 a2,2 0 0 1 -2,2 h-9 a2,2 0 0 1 -2,-2 v-7 a2,2 0 0 1 2,-2 z" />
+
+    <!-- Row 2: 3 wider keycaps -->
+    <path
+        android:fillColor="#2E333B"
+        android:pathData="M27,48 h14 a2,2 0 0 1 2,2 v7 a2,2 0 0 1 -2,2 h-14 a2,2 0 0 1 -2,-2 v-7 a2,2 0 0 1 2,-2 z" />
+    <path
+        android:fillColor="#F5F7FA"
+        android:pathData="M47,48 h14 a2,2 0 0 1 2,2 v7 a2,2 0 0 1 -2,2 h-14 a2,2 0 0 1 -2,-2 v-7 a2,2 0 0 1 2,-2 z" />
+    <path
+        android:fillColor="#2E333B"
+        android:pathData="M67,48 h14 a2,2 0 0 1 2,2 v7 a2,2 0 0 1 -2,2 h-14 a2,2 0 0 1 -2,-2 v-7 a2,2 0 0 1 2,-2 z" />
+
+    <!-- Row 3: modifier + primary slate-blue spacebar + enter accent -->
+    <path
+        android:fillColor="#24282F"
+        android:pathData="M27,62 h10 a2,2 0 0 1 2,2 v7 a2,2 0 0 1 -2,2 h-10 a2,2 0 0 1 -2,-2 v-7 a2,2 0 0 1 2,-2 z" />
+    <path
+        android:fillColor="#5E81AC"
+        android:pathData="M42,62 h24 a2,2 0 0 1 2,2 v7 a2,2 0 0 1 -2,2 h-24 a2,2 0 0 1 -2,-2 v-7 a2,2 0 0 1 2,-2 z" />
+    <path
+        android:fillColor="#3A404A"
+        android:pathData="M71,62 h10 a2,2 0 0 1 2,2 v7 a2,2 0 0 1 -2,2 h-10 a2,2 0 0 1 -2,-2 v-7 a2,2 0 0 1 2,-2 z" />
+</vector>

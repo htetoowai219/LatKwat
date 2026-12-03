@@ -5,7 +5,7 @@ Modular, multi-script Android keyboard (IME) (`me.htetoowai.latkwat`) delivering
 - **Project Mode:** Prototype / MVP — Fast working v1; solid pluggable IME core, English + Burmese Unicode, and minimal settings without Play Store ceremony (Cap: 2–4 phases)
 - **Build Approach:** Tracer Bullet (Prove the full pluggable IME pipe end-to-end first, then plug in Burmese Unicode and the Settings app)
 - **Reference Spec:** `docs/bagan-spec.md`
-- **Tech Stack:** Kotlin 2.0.21 / AGP 8.5.2 / Gradle 8.7 Android (`minSdk 26`, `targetSdk 35`), 4-module split (`:app`, `:core-ime`, `:engine-en`, `:engine-my`), `InputMethodService`, custom Canvas `KeyboardView`, `SharedPreferences` (`ImePreferences`), JUnit 4, Jetpack Compose Settings app (Phase 03)
+- **Tech Stack:** Kotlin 2.0.21 / AGP 8.5.2 / Gradle 8.7 Android (`minSdk 26`, `targetSdk 35`), 4-module split (`:app`, `:core-ime`, `:engine-en`, `:engine-my`), `InputMethodService`, custom Canvas `KeyboardView`, `SharedPreferences` (`ImePreferences`), JUnit 4, Jetpack Compose Material 3 (BOM 2024.10.01, Kotlin 2.0.21 Compose plugin, `activity-compose`)
 
 ## Non-Goals & Deferred
 Out of scope for the current roadmap so phases stay focused (keep engine interfaces ready where noted):
@@ -22,7 +22,7 @@ Out of scope for the current roadmap so phases stay focused (keep engine interfa
 |---|---|---|---|
 | 01 | Core IME Shell, Canvas KeyboardView & English Engine | Verified | [01-core-ime-shell-and-english-engine.md](plans/01-core-ime-shell-and-english-engine.md) |
 | 02 | Burmese Unicode Engine & Multi-Script Switching | Verified | [02-burmese-unicode-engine-and-multi-script-switching.md](plans/02-burmese-unicode-engine-and-multi-script-switching.md) |
-| 03 | Minimal Settings App & Live Preferences | Planned | — |
+| 03 | Minimal Settings App & Live Preferences | Verified | [03-minimal-settings-app-and-live-preferences.md](plans/03-minimal-settings-app-and-live-preferences.md) |
 
 ---
 
@@ -54,7 +54,15 @@ Build the pure-Kotlin, zero-Android-dependency `engine-my` reordering state mach
 - [x] Verify phase: `/check verify Burmese Unicode Engine & Multi-Script Switching`
 Plan: [02-burmese-unicode-engine-and-multi-script-switching.md](plans/02-burmese-unicode-engine-and-multi-script-switching.md) · Code: core-ime/, engine-en/, engine-my/, app/
 
-### 03. Minimal Settings App & Live Preferences · Planned
+### 03. Minimal Settings App & Live Preferences · Verified
 Build the minimal Jetpack Compose Settings app and connect persisted preferences to the live IME: enable/switch IME setup guide, Burmese typing style toggle (Bagan Style / Thin Bone Gyi / Standard Unicode), Burmese double-tap shortcuts toggle (`pref_double_tap_enabled`), haptics and key-press sound toggles, flat light/dark/system theme selection, and an in-app test input box.
 **Done when:** A fresh install guides you through enabling and selecting LatKwat, and changing typing style, double-tap shortcuts, haptics, sound, or theme takes effect immediately in the active keyboard and persists across restarts.
-- [ ] Architect plan: `/architect Minimal Settings App & Live Preferences`
+- [x] Architect plan: `/architect Minimal Settings App & Live Preferences`
+- [x] Build phase: `/develop Minimal Settings App & Live Preferences`
+  - [x] Enable Compose Material 3 in `:app`, add adaptive launcher icon & themes, and register `SettingsActivity` + `method.xml` `settingsActivity`
+  - [x] Implement `ImeStatusChecker`, bidirectional `SettingsStateController`, and harden `LatKwatImeService` live preference sync
+  - [x] Build Tracer Bullet `SettingsActivity`, flat `LatKwatSettingsTheme`, sticky bottom `TestInputBar`, and live Theme selector
+  - [x] Complete `SettingsScreen` with auto-refreshing 2-step Setup Card and Burmese/Feedback/Number Bar controls
+  - [x] Add JUnit 4 tests for status/state/sync and pass `./gradlew test assembleDebug`
+- [x] Verify phase: `/check verify Minimal Settings App & Live Preferences`
+Plan: [03-minimal-settings-app-and-live-preferences.md](plans/03-minimal-settings-app-and-live-preferences.md) · Code: app/, build.gradle.kts, gradle/libs.versions.toml

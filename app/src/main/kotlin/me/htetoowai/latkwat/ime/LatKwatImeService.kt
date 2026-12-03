@@ -49,8 +49,18 @@ class LatKwatImeService : InputMethodService() {
     private val subtypeSyncGuard = SubtypeSyncGuard()
     private val selectionSyncTracker = SelectionSyncTracker()
 
-    private val preferenceListener: (String) -> Unit = {
+    private val preferenceListener: (String) -> Unit = { key ->
         if (!suppressPrefRender) {
+            if (PreferenceSyncPolicy.shouldResetComposing(key)) {
+                if (actionExecutor.composingText.isNotEmpty()) {
+                    currentInputConnection?.finishComposingText()
+                }
+                actionExecutor.resetComposingMirror()
+                if (::registry.isInitialized) {
+                    registry.activeEngine(keyboardState.activeEngineId).onCursorMoved()
+                }
+                keyboardView?.cancelTransientInteractions()
+            }
             applyPreferenceFlags()
             renderKeyboard()
         }
@@ -376,10 +386,7 @@ class LatKwatImeService : InputMethodService() {
     }
 
     private fun applyPreferenceFlags() {
-        keyboardState = keyboardState.copy(
-            burmeseTypingStyle = preferences.burmeseTypingStyle,
-            doubleTapEnabled = preferences.doubleTapEnabled,
-        )
+        keyboardState = PreferenceSyncPolicy.applyPreferences(keyboardState, preferences)
         keyboardView?.let { view ->
             view.hapticEnabled = preferences.hapticEnabled
             view.soundEnabled = preferences.soundEnabled
@@ -682,4 +689,21 @@ internal class SelectionSyncTracker {
     private companion object {
         const val MAX_PENDING_CURSORS = 16
     }
+}
+
+/** Pure policy rules governing live preference synchronization into [LatKwatImeService]. */
+internal object PreferenceSyncPolicy {
+
+    fun shouldResetComposing(key: String): Boolean =
+        key == SharedPreferencesImePreferences.KEY_BURMESE_TYPING_STYLE ||
+            key == SharedPreferencesImePreferences.KEY_DOUBLE_TAP_ENABLED
+
+    fun applyPreferences(
+        state: KeyboardState,
+        preferences: ImePreferences,
+    ): KeyboardState = state.copy(
+        numberBarVisible = preferences.numberBarVisible,
+        burmeseTypingStyle = preferences.burmeseTypingStyle,
+        doubleTapEnabled = preferences.doubleTapEnabled,
+    )
 }

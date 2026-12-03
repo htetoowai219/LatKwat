@@ -1,0 +1,151 @@
+package me.htetoowai.latkwat.settings
+
+import android.content.ActivityNotFoundException
+import android.content.Context
+import android.content.Intent
+import android.database.ContentObserver
+import android.graphics.Color as AndroidColor
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.provider.Settings
+import android.view.inputmethod.InputMethodManager
+import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import me.htetoowai.latkwat.prefs.SharedPreferencesImePreferences
+
+/** Single-screen Compose settings host with live IME status checks and bidirectional preference sync. */
+class SettingsActivity : ComponentActivity() {
+
+    private lateinit var preferences: SharedPreferencesImePreferences
+    private lateinit var controller: SettingsStateController
+    private var imeStatus by mutableStateOf(ImeStatus(isEnabled = false, isSelected = false))
+    private var observerRegistered = false
+
+    private val imeSettingsObserver = object : ContentObserver(Handler(Looper.getMainLooper())) {
+        override fun onChange(selfChange: Boolean) {
+            refreshImeStatus()
+        }
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        enableEdgeToEdge()
+        super.onCreate(savedInstanceState)
+
+        preferences = SharedPreferencesImePreferences(this)
+        controller = SettingsStateController(preferences)
+        refreshImeStatus()
+
+        setContent {
+            LatKwatSettingsTheme(themeMode = controller.uiState.themeMode) { isDarkTheme ->
+                DisposableEffect(isDarkTheme) {
+                    updateSystemBarStyles(isDarkTheme)
+                    onDispose {}
+                }
+
+                var testText by rememberSaveable { mutableStateOf("") }
+
+                SettingsScreen(
+                    uiState = controller.uiState,
+                    imeStatus = imeStatus,
+                    testText = testText,
+                    onTestTextChange = { testText = it },
+                    onEnableIme = ::openInputMethodSettings,
+                    onSelectIme = ::showInputMethodPicker,
+                    onTypingStyleSelected = controller::setBurmeseTypingStyle,
+                    onDoubleTapChanged = controller::setDoubleTapEnabled,
+                    onNumberBarChanged = controller::setNumberBarVisible,
+                    onHapticChanged = controller::setHapticEnabled,
+                    onSoundChanged = controller::setSoundEnabled,
+                    onThemeModeSelected = controller::setThemeMode,
+                )
+            }
+        }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        if (observerRegistered) return
+        var registeredAny = false
+        for (key in listOf(
+            Settings.Secure.DEFAULT_INPUT_METHOD,
+            Settings.Secure.ENABLED_INPUT_METHODS,
+        )) {
+            val uri = Settings.Secure.getUriFor(key) ?: continue
+            try {
+                contentResolver.registerContentObserver(uri, false, imeSettingsObserver)
+                registeredAny = true
+            } catch (_: SecurityException) {
+                // Ignore if device restricts observing secure input method settings.
+            }
+        }
+        observerRegistered = registeredAny
+    }
+
+    override fun onResume() {
+        super.onResume()
+        refreshImeStatus()
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) {
+            refreshImeStatus()
+        }
+    }
+
+    override fun onStop() {
+        if (observerRegistered) {
+            contentResolver.unregisterContentObserver(imeSettingsObserver)
+            observerRegistered = false
+        }
+        super.onStop()
+    }
+
+    override fun onDestroy() {
+        if (::controller.isInitialized) {
+            controller.dispose()
+        }
+        super.onDestroy()
+    }
+
+    private fun refreshImeStatus() {
+        imeStatus = ImeStatusChecker.check(this)
+    }
+
+    private fun updateSystemBarStyles(isDarkTheme: Boolean) {
+        val barStyle = if (isDarkTheme) {
+            SystemBarStyle.dark(AndroidColor.TRANSPARENT)
+        } else {
+            SystemBarStyle.light(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT)
+        }
+        enableEdgeToEdge(
+            statusBarStyle = barStyle,
+            navigationBarStyle = barStyle,
+        )
+    }
+
+    private fun openInputMethodSettings() {
+        try {
+            startActivity(Intent(Settings.ACTION_INPUT_METHOD_SETTINGS))
+        } catch (_: ActivityNotFoundException) {
+            try {
+                startActivity(Intent(Settings.ACTION_SETTINGS))
+            } catch (_: ActivityNotFoundException) {
+                // Ignore if device has no settings handler available.
+            }
+        }
+    }
+
+    private fun showInputMethodPicker() {
+        val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+        imm?.showInputMethodPicker()
+    }
+}
