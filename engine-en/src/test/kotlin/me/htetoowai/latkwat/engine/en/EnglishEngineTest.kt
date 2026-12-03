@@ -249,4 +249,111 @@ class EnglishEngineTest {
         )
         assertEquals(ShiftState.OFF, res.nextState.shiftState)
     }
+
+    @Test
+    fun `composing populates live candidates updates on backspace and commits with trailing space on selection`() {
+        val standard = EditorContext(fieldType = FieldType.STANDARD, supportsComposing = true)
+
+        // Typing 't' then 'h' returns prefix candidates
+        val r1 = engine.onKey(EngineKeyEvent('t'.code), KeyboardState(), standard, InputBufferContext())
+        assertTrue(r1.candidates.isNotEmpty())
+        assertTrue(r1.candidates.all { it.startsWith("t", ignoreCase = true) })
+
+        val r2 = engine.onKey(
+            EngineKeyEvent('h'.code),
+            r1.nextState,
+            standard,
+            InputBufferContext(composingText = "t"),
+        )
+        assertTrue(r2.candidates.contains("the"))
+
+        // Tapping Shift or Number Bar preserves active candidates
+        val shiftToggle = engine.onKey(
+            EngineKeyEvent(KeyCodes.SHIFT),
+            r2.nextState,
+            standard,
+            InputBufferContext(composingText = "th"),
+        )
+        assertEquals(r2.candidates, shiftToggle.candidates)
+
+        val numBarToggle = engine.onKey(
+            EngineKeyEvent(KeyCodes.NUM_BAR_EN),
+            r2.nextState,
+            standard,
+            InputBufferContext(composingText = "th"),
+        )
+        assertEquals(r2.candidates, numBarToggle.candidates)
+
+        // Backspace from "th" to "t" updates candidates live
+        val bs = engine.onBackspace(
+            isMultiTapReplace = false,
+            state = r2.nextState,
+            editor = standard,
+            buffer = InputBufferContext(composingText = "th"),
+        )
+        assertEquals(listOf(InputAction.SetComposingText("t", 1)), bs.actions)
+        assertEquals(r1.candidates, bs.candidates)
+
+        // Backspace to empty clears candidates
+        val bsEmpty = engine.onBackspace(
+            isMultiTapReplace = false,
+            state = bs.nextState,
+            editor = standard,
+            buffer = InputBufferContext(composingText = "t"),
+        )
+        assertTrue(bsEmpty.candidates.isEmpty())
+
+        // Candidate selection commits "$candidate ", resets one-shot shift, and clears candidates
+        val selected = engine.onCandidateSelected(
+            candidate = "there",
+            state = KeyboardState(shiftState = ShiftState.SHIFTED),
+            editor = standard,
+            buffer = InputBufferContext(composingText = "th"),
+        )
+        assertEquals(listOf(InputAction.CommitText("there ")), selected.actions)
+        assertEquals(ShiftState.OFF, selected.nextState.shiftState)
+        assertTrue(selected.candidates.isEmpty())
+
+        // Space clears candidates
+        val space = engine.onKey(
+            EngineKeyEvent(KeyCodes.SPACE),
+            r2.nextState,
+            standard,
+            InputBufferContext(composingText = "th"),
+        )
+        assertTrue(space.candidates.isEmpty())
+    }
+
+    @Test
+    fun `password fields suppress candidates and row 0 actions finish composing`() {
+        val password = EditorContext(fieldType = FieldType.PASSWORD_OR_RAW, supportsComposing = false)
+        val pw = engine.onKey(EngineKeyEvent('t'.code), KeyboardState(), password, InputBufferContext())
+        assertTrue(pw.candidates.isEmpty())
+
+        val standard = EditorContext()
+        val settings = engine.onKey(
+            EngineKeyEvent(KeyCodes.OPEN_SETTINGS),
+            KeyboardState(),
+            standard,
+            InputBufferContext(composingText = "th"),
+        )
+        assertEquals(listOf(InputAction.FinishComposingText, InputAction.OpenSettings), settings.actions)
+        assertTrue(settings.candidates.isEmpty())
+
+        val handwriting = engine.onKey(
+            EngineKeyEvent(KeyCodes.HANDWRITING_TOGGLE),
+            KeyboardState(),
+            standard,
+            InputBufferContext(composingText = "th"),
+        )
+        assertEquals(listOf(InputAction.FinishComposingText, InputAction.ToggleHandwriting), handwriting.actions)
+
+        val paste = engine.onKey(
+            EngineKeyEvent(KeyCodes.PASTE),
+            KeyboardState(),
+            standard,
+            InputBufferContext(composingText = "th"),
+        )
+        assertEquals(listOf(InputAction.FinishComposingText, InputAction.PasteClipboard), paste.actions)
+    }
 }

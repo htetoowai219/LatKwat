@@ -31,16 +31,23 @@ class BurmeseKeymapsTest {
             assertEquals(100f, rowTotalWeight(row), 0.01f)
         }
 
-        // Row 0: 40% gap + NUM_BAR_MY (-83) + 5 consonants
+        // Row 0: OPEN_SETTINGS (20%) + HANDWRITING_TOGGLE (10%) + PASTE (10%) + NUM_BAR_MY (-83) + 5 consonants
         val row0 = layout.rows[0]
-        assertEquals(6, row0.keys.size)
-        assertEquals(KeyCodes.NUM_BAR_MY, row0.keys[0].code)
-        assertEquals(40f, row0.keys[0].leftGapWeight, 0.01f)
-        assertEquals(listOf("ဏ", "ရ", "ဂ", "ဝ", "ဟ"), row0.keys.drop(1).map { it.label })
-        assertEquals("ဋ္ဌ", row0.keys[2].shiftedLabel)
-        assertEquals(KeyCodes.MACRO_TTA_TTHA, row0.keys[2].shiftedCode)
-        assertEquals("ဏ္ဍ", row0.keys[3].shiftedLabel)
-        assertEquals(KeyCodes.MACRO_NNA_DDA, row0.keys[3].shiftedCode)
+        assertEquals(9, row0.keys.size)
+        assertEquals(KeyCodes.OPEN_SETTINGS, row0.keys[0].code)
+        assertEquals(20f, row0.keys[0].widthWeight, 0.01f)
+        assertEquals("LatKwat", row0.keys[0].label)
+        assertEquals(KeyCodes.HANDWRITING_TOGGLE, row0.keys[1].code)
+        assertEquals(10f, row0.keys[1].widthWeight, 0.01f)
+        assertEquals(KeyCodes.PASTE, row0.keys[2].code)
+        assertEquals(10f, row0.keys[2].widthWeight, 0.01f)
+        assertEquals(KeyCodes.NUM_BAR_MY, row0.keys[3].code)
+        assertEquals(0f, row0.keys[3].leftGapWeight, 0.01f)
+        assertEquals(listOf("ဏ", "ရ", "ဂ", "ဝ", "ဟ"), row0.keys.drop(4).map { it.label })
+        assertEquals("ဋ္ဌ", row0.keys[5].shiftedLabel)
+        assertEquals(KeyCodes.MACRO_TTA_TTHA, row0.keys[5].shiftedCode)
+        assertEquals("ဏ္ဍ", row0.keys[6].shiftedLabel)
+        assertEquals(KeyCodes.MACRO_NNA_DDA, row0.keys[6].shiftedCode)
 
         // Row 1: Shift+မ macro 4502
         val mKey = layout.rows[1].keys[3]

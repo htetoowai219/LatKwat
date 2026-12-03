@@ -17,9 +17,23 @@ enum class ThemeMode {
     }
 }
 
+/** Portrait row height presets balancing compactness and Bagan proportions. */
+enum class KeyboardHeightPreset(val portraitRowHeightDp: Float) {
+    COMPACT(48f),
+    BAGAN(56f),
+    TALL(62f),
+    ;
+
+    companion object {
+        fun fromStored(value: String?): KeyboardHeightPreset =
+            entries.firstOrNull { it.name == value } ?: BAGAN
+    }
+}
+
 /** Reactive settings contract shared between the IME service and future Settings UI. */
 interface ImePreferences {
     var themeMode: ThemeMode
+    var keyboardHeightPreset: KeyboardHeightPreset
     var numberBarVisible: Boolean
     var hapticEnabled: Boolean
     var soundEnabled: Boolean
@@ -54,6 +68,14 @@ class SharedPreferencesImePreferences(context: Context) : ImePreferences {
         get() = ThemeMode.fromStored(prefs.getString(KEY_THEME_MODE, ThemeMode.SYSTEM.name))
         set(value) {
             prefs.edit().putString(KEY_THEME_MODE, value.name).apply()
+        }
+
+    override var keyboardHeightPreset: KeyboardHeightPreset
+        get() = KeyboardHeightPreset.fromStored(
+            prefs.getString(KEY_KEYBOARD_HEIGHT, KeyboardHeightPreset.BAGAN.name),
+        )
+        set(value) {
+            prefs.edit().putString(KEY_KEYBOARD_HEIGHT, value.name).apply()
         }
 
     override var numberBarVisible: Boolean
@@ -105,6 +127,7 @@ class SharedPreferencesImePreferences(context: Context) : ImePreferences {
     companion object {
         const val PREFS_NAME = "latkwat_prefs"
         const val KEY_THEME_MODE = "pref_theme_mode"
+        const val KEY_KEYBOARD_HEIGHT = "pref_keyboard_height"
         const val KEY_NUMBER_BAR_VISIBLE = "pref_number_bar_visible"
         const val KEY_HAPTIC_ENABLED = "pref_haptic_enabled"
         const val KEY_SOUND_ENABLED = "pref_sound_enabled"

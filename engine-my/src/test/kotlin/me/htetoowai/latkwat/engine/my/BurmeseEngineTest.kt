@@ -409,4 +409,80 @@ class BurmeseEngineTest {
             smartBs.actions,
         )
     }
+
+    @Test
+    fun `burmese composing emits zwsp-safe candidates updates on smart backspace and commits exact candidate`() {
+        assertTrue(BurmeseStarterWords.words.none { it.contains("\u200B") })
+
+        val engine = BurmeseEngine()
+        val standard = EditorContext(fieldType = FieldType.STANDARD, supportsComposing = true)
+        val state = KeyboardState(activeEngineId = "my", doubleTapEnabled = true)
+
+        // Preposed 'ေ' -> "\u200Bေ" emits empty candidates (no ZWSP leak or match)
+        val r1 = engine.onKey(EngineKeyEvent(code = 'ေ'.code), state, standard, InputBufferContext())
+        assertEquals(listOf(InputAction.SetComposingText("\u200Bေ", 1)), r1.actions)
+        assertTrue(r1.candidates.isEmpty())
+
+        // Adding 'န' reorders to "နေ" and yields canonical Unicode suggestions starting with "နေ"
+        val r2 = engine.onKey(
+            EngineKeyEvent(code = 'န'.code),
+            r1.nextState,
+            standard,
+            InputBufferContext(composingText = "\u200Bေ", textBeforeCursor = "\u200Bေ"),
+        )
+        assertEquals(listOf(InputAction.SetComposingText("နေ", 1)), r2.actions)
+        assertTrue(r2.candidates.contains("နေကောင်းလား"))
+        assertTrue(r2.candidates.none { it.contains("\u200B") })
+
+        // Smart Backspace strips 'န' back to "\u200Bေ" and clears candidates
+        val bs = engine.onBackspace(
+            isMultiTapReplace = false,
+            state = r2.nextState,
+            editor = standard,
+            buffer = InputBufferContext(composingText = "နေ", textBeforeCursor = "နေ"),
+        )
+        assertEquals(listOf(InputAction.SetComposingText("\u200Bေ", 1)), bs.actions)
+        assertTrue(bs.candidates.isEmpty())
+
+        // Candidate selection commits exact Burmese word (no trailing space) and resets multi-tap window
+        engine.onKey(
+            EngineKeyEvent(code = 'ခ'.code, doubleTapCode = 'ဃ'.code, eventTimeMs = 1_000L),
+            state,
+            standard,
+            InputBufferContext(),
+        )
+        val selected = engine.onCandidateSelected(
+            candidate = "နေကောင်းလား",
+            state = state,
+            editor = standard,
+            buffer = InputBufferContext(composingText = "နေ"),
+        )
+        assertEquals(listOf(InputAction.CommitText("နေကောင်းလား")), selected.actions)
+        assertTrue(selected.candidates.isEmpty())
+
+        val nextTap = engine.onKey(
+            EngineKeyEvent(code = 'ခ'.code, doubleTapCode = 'ဃ'.code, eventTimeMs = 1_100L),
+            selected.nextState,
+            standard,
+            InputBufferContext(),
+        )
+        assertEquals(listOf(InputAction.SetComposingText("ခ", 1)), nextTap.actions)
+
+        // Password field suppresses candidates and Row 0 actions finish composing
+        val pw = engine.onKey(
+            EngineKeyEvent(code = 'မ'.code),
+            state,
+            EditorContext(fieldType = FieldType.PASSWORD_OR_RAW, supportsComposing = false),
+            InputBufferContext(),
+        )
+        assertTrue(pw.candidates.isEmpty())
+
+        val paste = engine.onKey(
+            EngineKeyEvent(code = KeyCodes.PASTE),
+            state,
+            standard,
+            InputBufferContext(composingText = "နေ"),
+        )
+        assertEquals(listOf(InputAction.FinishComposingText, InputAction.PasteClipboard), paste.actions)
+    }
 }

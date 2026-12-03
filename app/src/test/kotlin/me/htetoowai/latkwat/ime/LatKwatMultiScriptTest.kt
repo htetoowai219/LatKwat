@@ -11,6 +11,7 @@ import me.htetoowai.latkwat.core.ShiftState
 import me.htetoowai.latkwat.engine.en.EnglishEngine
 import me.htetoowai.latkwat.engine.my.BurmeseEngine
 import me.htetoowai.latkwat.prefs.ImePreferences
+import me.htetoowai.latkwat.prefs.KeyboardHeightPreset
 import me.htetoowai.latkwat.prefs.SharedPreferencesImePreferences
 import me.htetoowai.latkwat.prefs.ThemeMode
 import org.junit.Assert.assertEquals
@@ -196,9 +197,15 @@ class LatKwatMultiScriptTest {
                 SharedPreferencesImePreferences.KEY_SOUND_ENABLED,
             ),
         )
+        assertFalse(
+            PreferenceSyncPolicy.shouldResetComposing(
+                SharedPreferencesImePreferences.KEY_KEYBOARD_HEIGHT,
+            ),
+        )
 
         val stubPrefs = object : ImePreferences {
             override var themeMode: ThemeMode = ThemeMode.DARK
+            override var keyboardHeightPreset: KeyboardHeightPreset = KeyboardHeightPreset.TALL
             override var numberBarVisible: Boolean = true
             override var hapticEnabled: Boolean = false
             override var soundEnabled: Boolean = true

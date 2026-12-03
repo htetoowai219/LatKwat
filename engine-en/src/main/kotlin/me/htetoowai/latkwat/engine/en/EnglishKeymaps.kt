@@ -39,12 +39,12 @@ object EnglishKeymaps {
     }
 
     private val alphabetRow0 = KeyRow(
-        keys = listOf(
+        keys = SymbolKeymaps.row0LeftActionKeys() + listOf(
             KeySpec(
                 code = KeyCodes.NUM_BAR_EN,
                 label = "123",
                 widthWeight = 10f,
-                leftGapWeight = 40f,
+                leftGapWeight = 0f,
                 keyType = KeyType.ACTION,
             ),
             charKey('?', popups = "½²¼¾^!", hint = "!", shifted = '!'),

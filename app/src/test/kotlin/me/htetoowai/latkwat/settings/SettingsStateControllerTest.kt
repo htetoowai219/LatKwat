@@ -2,6 +2,7 @@ package me.htetoowai.latkwat.settings
 
 import me.htetoowai.latkwat.core.BurmeseTypingStyle
 import me.htetoowai.latkwat.prefs.ImePreferences
+import me.htetoowai.latkwat.prefs.KeyboardHeightPreset
 import me.htetoowai.latkwat.prefs.SharedPreferencesImePreferences
 import me.htetoowai.latkwat.prefs.ThemeMode
 import org.junit.Assert.assertEquals
@@ -20,6 +21,7 @@ class SettingsStateControllerTest {
             hapticEnabled = false,
             soundEnabled = true,
             themeMode = ThemeMode.DARK,
+            keyboardHeightPreset = KeyboardHeightPreset.TALL,
         )
         val controller = SettingsStateController(prefs)
 
@@ -31,6 +33,7 @@ class SettingsStateControllerTest {
                 hapticEnabled = false,
                 soundEnabled = true,
                 themeMode = ThemeMode.DARK,
+                keyboardHeightPreset = KeyboardHeightPreset.TALL,
             ),
             controller.currentState(),
         )
@@ -41,6 +44,7 @@ class SettingsStateControllerTest {
         controller.setHapticEnabled(true)
         controller.setSoundEnabled(false)
         controller.setThemeMode(ThemeMode.LIGHT)
+        controller.setKeyboardHeightPreset(KeyboardHeightPreset.COMPACT)
 
         assertEquals(BurmeseTypingStyle.UNICODE, prefs.burmeseTypingStyle)
         assertTrue(prefs.doubleTapEnabled)
@@ -48,6 +52,7 @@ class SettingsStateControllerTest {
         assertTrue(prefs.hapticEnabled)
         assertFalse(prefs.soundEnabled)
         assertEquals(ThemeMode.LIGHT, prefs.themeMode)
+        assertEquals(KeyboardHeightPreset.COMPACT, prefs.keyboardHeightPreset)
 
         assertEquals(
             SettingsUiState(
@@ -57,6 +62,7 @@ class SettingsStateControllerTest {
                 hapticEnabled = true,
                 soundEnabled = false,
                 themeMode = ThemeMode.LIGHT,
+                keyboardHeightPreset = KeyboardHeightPreset.COMPACT,
             ),
             controller.uiState,
         )
@@ -69,9 +75,13 @@ class SettingsStateControllerTest {
         val controller = SettingsStateController(prefs)
 
         assertFalse(controller.uiState.numberBarVisible)
+        assertEquals(KeyboardHeightPreset.BAGAN, controller.uiState.keyboardHeightPreset)
         // Simulate Row 0 Col 4 number bar toggle originating from LatKwatImeService.
         prefs.numberBarVisible = true
         assertTrue(controller.uiState.numberBarVisible)
+
+        prefs.keyboardHeightPreset = KeyboardHeightPreset.TALL
+        assertEquals(KeyboardHeightPreset.TALL, controller.uiState.keyboardHeightPreset)
 
         controller.dispose()
         assertEquals(0, prefs.listenerCount)
@@ -102,6 +112,7 @@ class SettingsStateControllerTest {
 
     private class FakeImePreferences(
         themeMode: ThemeMode = ThemeMode.SYSTEM,
+        keyboardHeightPreset: KeyboardHeightPreset = KeyboardHeightPreset.BAGAN,
         numberBarVisible: Boolean = false,
         hapticEnabled: Boolean = true,
         soundEnabled: Boolean = false,
@@ -121,6 +132,12 @@ class SettingsStateControllerTest {
             set(value) {
                 field = value
                 notify(SharedPreferencesImePreferences.KEY_THEME_MODE)
+            }
+
+        override var keyboardHeightPreset: KeyboardHeightPreset = keyboardHeightPreset
+            set(value) {
+                field = value
+                notify(SharedPreferencesImePreferences.KEY_KEYBOARD_HEIGHT)
             }
 
         private var storedNumberBarVisible: Boolean = numberBarVisible

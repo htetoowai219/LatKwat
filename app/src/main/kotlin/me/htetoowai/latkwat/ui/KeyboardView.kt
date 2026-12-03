@@ -1,6 +1,7 @@
 package me.htetoowai.latkwat.ui
 
 import android.content.Context
+import android.content.res.Configuration
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.RectF
@@ -10,8 +11,6 @@ import android.os.SystemClock
 import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
-import androidx.core.view.ViewCompat
-import androidx.core.view.WindowInsetsCompat
 import java.util.Locale
 import me.htetoowai.latkwat.core.EditorContext
 import me.htetoowai.latkwat.core.KeyCodes
@@ -22,14 +21,17 @@ import me.htetoowai.latkwat.core.KeyboardLayout
 import me.htetoowai.latkwat.core.KeyboardState
 import me.htetoowai.latkwat.core.PopupItem
 import me.htetoowai.latkwat.core.ShiftState
+import me.htetoowai.latkwat.prefs.KeyboardHeightPreset
 import kotlin.math.abs
+import kotlin.math.hypot
+import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 
 /**
  * Single-surface Canvas keyboard view supporting multi-touch rollover, key previews,
- * clamped slide-to-select long-press popup strips, repeatable Backspace/arrows,
- * double-tap Shift detection, horizontal Spacebar swipe, and a collapsible top Number Bar.
+ * 2D anchored slide-to-select long-press popup grids, repeatable Backspace/arrows,
+ * double-tap Shift detection, horizontal Spacebar swipe, Row 0 quick actions, and height presets.
  */
 class KeyboardView(context: Context) : View(context) {
 
@@ -49,15 +51,19 @@ class KeyboardView(context: Context) : View(context) {
         val spec: KeySpec,
         val hitRect: RectF,
         val drawRect: RectF,
-        val isNumberBarKey: Boolean = false,
     )
 
     private data class PointerSession(
         val pointerId: Int,
         val keyBox: KeyBox,
         val downX: Float = 0f,
+        var lastX: Float = downX,
+        var lastY: Float = 0f,
         var ownsPreview: Boolean = false,
         var inPopupStrip: Boolean = false,
+        var popupOpenX: Float = 0f,
+        var popupOpenY: Float = 0f,
+        var popupDragEngaged: Boolean = false,
         var popupItems: List<PopupItem> = emptyList(),
         var selectedPopupIndex: Int = 0,
         var longPressConsumed: Boolean = false,
@@ -67,28 +73,6 @@ class KeyboardView(context: Context) : View(context) {
         var longPressRunnable: Runnable? = null,
         var repeatRunnable: Runnable? = null,
     )
-
-    init {
-        ViewCompat.setOnApplyWindowInsetsListener(this) { view, windowInsets ->
-            val insets = windowInsets.getInsets(
-                WindowInsetsCompat.Type.navigationBars() or WindowInsetsCompat.Type.displayCutout(),
-            )
-            if (view.paddingLeft != insets.left ||
-                view.paddingRight != insets.right ||
-                view.paddingBottom != insets.bottom
-            ) {
-                view.setPadding(insets.left, 0, insets.right, insets.bottom)
-                if (view.width > 0 && view.height > 0) {
-                    if (activePointers.isNotEmpty()) {
-                        cancelTransientInteractions()
-                    }
-                    recomputeKeyBoxes(view.width, view.height)
-                    view.invalidate()
-                }
-            }
-            windowInsets
-        }
-    }
 
     var callbacks: Callbacks? = null
     var hapticEnabled: Boolean = true
@@ -103,6 +87,8 @@ class KeyboardView(context: Context) : View(context) {
     private var state: KeyboardState = KeyboardState()
     private var editorContext: EditorContext = EditorContext()
     private var theme: KeyboardTheme = KeyboardTheme.Dark
+    private var heightPreset: KeyboardHeightPreset = KeyboardHeightPreset.BAGAN
+    private var lastEffectiveRowHeightDp: Float = -1f
 
     private val keyBoxes = mutableListOf<KeyBox>()
     private val activePointers = linkedMapOf<Int, PointerSession>()
@@ -112,6 +98,10 @@ class KeyboardView(context: Context) : View(context) {
     private val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         textAlign = Paint.Align.CENTER
         typeface = Typeface.DEFAULT
+    }
+    private val wordmarkPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        textAlign = Paint.Align.CENTER
+        typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
     }
     private val hintPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         textAlign = Paint.Align.RIGHT
@@ -123,19 +113,24 @@ class KeyboardView(context: Context) : View(context) {
         state: KeyboardState,
         editorContext: EditorContext,
         theme: KeyboardTheme,
+        heightPreset: KeyboardHeightPreset = KeyboardHeightPreset.BAGAN,
     ) {
         val layoutChanged = this.layout != layout
-        val numberBarChanged = this.state.numberBarVisible != state.numberBarVisible
         val rowCountChanged = this.layout?.rows?.size != layout.rows.size
+        val effectiveRowHeightDp = currentEffectiveRowHeightDp(heightPreset)
+        val rowHeightChanged = effectiveRowHeightDp != lastEffectiveRowHeightDp
+
         this.layout = layout
         this.state = state
         this.editorContext = editorContext
         this.theme = theme
+        this.heightPreset = heightPreset
+        this.lastEffectiveRowHeightDp = effectiveRowHeightDp
 
-        if (numberBarChanged || rowCountChanged) {
+        if (rowCountChanged || rowHeightChanged) {
             requestLayout()
         }
-        if (layoutChanged || numberBarChanged || rowCountChanged || keyBoxes.isEmpty()) {
+        if (layoutChanged || rowCountChanged || rowHeightChanged || keyBoxes.isEmpty()) {
             recomputeKeyBoxes(width, height)
         }
         invalidate()
@@ -152,18 +147,20 @@ class KeyboardView(context: Context) : View(context) {
         invalidate()
     }
 
-    override fun onAttachedToWindow() {
-        super.onAttachedToWindow()
-        ViewCompat.requestApplyInsets(this)
+    fun computePreferredHeightPx(
+        layout: KeyboardLayout? = this.layout,
+        heightPreset: KeyboardHeightPreset = this.heightPreset,
+    ): Int {
+        val rowCount = layout?.rows?.size ?: DEFAULT_ROW_COUNT
+        val effectiveRowHeightDp = currentEffectiveRowHeightDp(heightPreset)
+        val rowsPx = rowCount * effectiveRowHeightDp * density
+        val verticalPadPx = TOP_BOTTOM_PADDING_DP * 2f * density
+        return (rowsPx + verticalPadPx).roundToInt() + paddingTop + paddingBottom
     }
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val width = MeasureSpec.getSize(widthMeasureSpec)
-        val rowCount = layout?.rows?.size ?: DEFAULT_ROW_COUNT
-        val numberBarPx = if (state.numberBarVisible) theme.numberBarHeightDp * density else 0f
-        val rowsPx = rowCount * theme.rowHeightDp * density
-        val verticalPadPx = TOP_BOTTOM_PADDING_DP * 2f * density
-        val desiredHeight = (numberBarPx + rowsPx + verticalPadPx).roundToInt() + paddingTop + paddingBottom
+        val desiredHeight = computePreferredHeightPx(layout, heightPreset)
         setMeasuredDimension(width, resolveSize(desiredHeight, heightMeasureSpec))
     }
 
@@ -188,11 +185,13 @@ class KeyboardView(context: Context) : View(context) {
 
         for (box in keyBoxes) {
             val isPressed = isKeyPressed(box)
-            if (!box.isNumberBarKey) {
+            if (box.spec.code == KeyCodes.OPEN_SETTINGS) {
+                if (isPressed) {
+                    fillPaint.color = theme.keyPressedFill
+                    canvas.drawRoundRect(box.drawRect, corner, corner, fillPaint)
+                }
+            } else {
                 fillPaint.color = resolveKeyFillColor(box.spec, isPressed)
-                canvas.drawRoundRect(box.drawRect, corner, corner, fillPaint)
-            } else if (isPressed) {
-                fillPaint.color = theme.keyPressedFill
                 canvas.drawRoundRect(box.drawRect, corner, corner, fillPaint)
             }
 
@@ -217,6 +216,11 @@ class KeyboardView(context: Context) : View(context) {
         return true
     }
 
+    private fun currentEffectiveRowHeightDp(preset: KeyboardHeightPreset): Float {
+        val isLandscape = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+        return resolveEffectiveRowHeightDp(preset = preset, isLandscape = isLandscape)
+    }
+
     private fun handlePointerDown(event: MotionEvent) {
         if (hasActivePopupStrip()) return
 
@@ -232,7 +236,13 @@ class KeyboardView(context: Context) : View(context) {
         val hitBox = findKeyBoxAt(x, y) ?: return
         performKeyFeedback()
 
-        val session = PointerSession(pointerId = pointerId, keyBox = hitBox, downX = x)
+        val session = PointerSession(
+            pointerId = pointerId,
+            keyBox = hitBox,
+            downX = x,
+            lastX = x,
+            lastY = y,
+        )
         activePointers[pointerId] = session
 
         if (shouldShowPreview(hitBox)) {
@@ -273,11 +283,23 @@ class KeyboardView(context: Context) : View(context) {
 
     private fun handlePointerMove(event: MotionEvent) {
         val swipeThresholdPx = SPACE_SWIPE_THRESHOLD_DP * density
+        val popupSlopPx = POPUP_DRAG_SLOP_DP * density
         for (i in 0 until event.pointerCount) {
             val pointerId = event.getPointerId(i)
             val session = activePointers[pointerId] ?: continue
+            val x = event.getX(i)
+            val y = event.getY(i)
+            session.lastX = x
+            session.lastY = y
+
             if (session.inPopupStrip) {
-                val newIndex = popupOverlay.selectedIndexForViewX(event.getX(i))
+                if (!session.popupDragEngaged) {
+                    if (hypot(x - session.popupOpenX, y - session.popupOpenY) < popupSlopPx) {
+                        continue
+                    }
+                    session.popupDragEngaged = true
+                }
+                val newIndex = popupOverlay.selectedIndexForViewPoint(x, y)
                 if (newIndex != session.selectedPopupIndex) {
                     session.selectedPopupIndex = newIndex
                     popupOverlay.updateSelection(newIndex)
@@ -285,7 +307,7 @@ class KeyboardView(context: Context) : View(context) {
             } else if (session.keyBox.spec.keyType == KeyType.SPACE &&
                 !session.spaceSwipeTriggered &&
                 !session.longPressConsumed &&
-                abs(event.getX(i) - session.downX) >= swipeThresholdPx
+                abs(x - session.downX) >= swipeThresholdPx
             ) {
                 session.spaceSwipeTriggered = true
                 session.longPressRunnable?.let(::removeCallbacks)
@@ -382,7 +404,10 @@ class KeyboardView(context: Context) : View(context) {
                     session.inPopupStrip = true
                     session.popupItems = spec.popupItems
                     session.selectedPopupIndex = 0
-                    popupOverlay.showPopupStrip(
+                    session.popupOpenX = session.lastX
+                    session.popupOpenY = session.lastY
+                    session.popupDragEngaged = false
+                    popupOverlay.showPopupGrid(
                         anchor = this,
                         keyRect = session.keyBox.drawRect,
                         items = spec.popupItems,
@@ -427,10 +452,8 @@ class KeyboardView(context: Context) : View(context) {
         repeatTask.run()
     }
 
-    private fun shouldShowPreview(box: KeyBox): Boolean {
-        if (box.isNumberBarKey) return false
-        return box.spec.keyType == KeyType.CHARACTER
-    }
+    private fun shouldShowPreview(box: KeyBox): Boolean =
+        box.spec.keyType == KeyType.CHARACTER
 
     private fun performKeyFeedback() {
         if (hapticEnabled) {
@@ -450,7 +473,7 @@ class KeyboardView(context: Context) : View(context) {
     private fun recomputeKeyBoxes(viewWidth: Int, viewHeight: Int) {
         keyBoxes.clear()
         val currentLayout = layout ?: return
-        if (viewWidth <= 0 || viewHeight <= 0) return
+        if (viewWidth <= 0 || viewHeight <= 0 || currentLayout.rows.isEmpty()) return
 
         val outerHPad = OUTER_HORIZONTAL_PADDING_DP * density
         val outerVPad = TOP_BOTTOM_PADDING_DP * density
@@ -459,35 +482,13 @@ class KeyboardView(context: Context) : View(context) {
         val keyGapH = KEY_HORIZONTAL_GAP_DP * density
         val keyGapV = KEY_VERTICAL_GAP_DP * density
 
-        val hasNumberBar = state.numberBarVisible && currentLayout.numberBarDigits.isNotEmpty()
-        val preferredNumberBarH = if (hasNumberBar) theme.numberBarHeightDp * density else 0f
-        val preferredRowsH = currentLayout.rows.size * theme.rowHeightDp * density
-        val preferredTotalH = (preferredNumberBarH + preferredRowsH).coerceAtLeast(1f)
+        val effectiveRowHeightDp = currentEffectiveRowHeightDp(heightPreset)
+        val preferredRowsH = (currentLayout.rows.size * effectiveRowHeightDp * density).coerceAtLeast(1f)
         val availableHeight = (viewHeight - paddingTop - paddingBottom - outerVPad * 2f).coerceAtLeast(1f)
-        val heightScale = min(1f, availableHeight / preferredTotalH)
+        val heightScale = min(1f, availableHeight / preferredRowsH)
 
         var currentY = paddingTop + outerVPad
-
-        if (hasNumberBar) {
-            val barHeight = preferredNumberBarH * heightScale
-            val totalWeight = currentLayout.numberBarDigits.sumOf { it.widthWeight.toDouble() }.toFloat().coerceAtLeast(1f)
-            var currentX = leftEdge
-            for (digitKey in currentLayout.numberBarDigits) {
-                val slotWidth = contentWidth * (digitKey.widthWeight / totalWeight)
-                val hitRect = RectF(currentX, currentY, currentX + slotWidth, currentY + barHeight)
-                val drawRect = RectF(
-                    hitRect.left + keyGapH,
-                    hitRect.top + keyGapV * 0.5f,
-                    hitRect.right - keyGapH,
-                    hitRect.bottom - keyGapV * 0.5f,
-                )
-                keyBoxes.add(KeyBox(spec = digitKey, hitRect = hitRect, drawRect = drawRect, isNumberBarKey = true))
-                currentX += slotWidth
-            }
-            currentY += barHeight
-        }
-
-        val rowHeight = theme.rowHeightDp * density * heightScale
+        val rowHeight = effectiveRowHeightDp * density * heightScale
         for (row in currentLayout.rows) {
             var currentX = leftEdge
             for (key in row.keys) {
@@ -532,6 +533,21 @@ class KeyboardView(context: Context) : View(context) {
         val iconSize = min(rect.width(), rect.height()) * 0.44f
 
         when (spec.code) {
+            KeyCodes.OPEN_SETTINGS -> {
+                drawWordmark(canvas, rect, cx, cy, spec.label)
+                return
+            }
+
+            KeyCodes.HANDWRITING_TOGGLE -> {
+                KeyIconPainter.drawHandwriting(canvas, cx, cy, iconSize, theme.keyText)
+                return
+            }
+
+            KeyCodes.PASTE -> {
+                KeyIconPainter.drawPaste(canvas, cx, cy, iconSize, theme.keyText)
+                return
+            }
+
             KeyCodes.SHIFT -> {
                 KeyIconPainter.drawShift(canvas, cx, cy, iconSize, state.shiftState, theme.keyText)
                 return
@@ -580,9 +596,8 @@ class KeyboardView(context: Context) : View(context) {
         }
 
         val displayLabel = resolveDisplayLabel(spec)
-        labelPaint.color = if (box.isNumberBarKey) theme.numberBarText else theme.keyText
+        labelPaint.color = theme.keyText
         val baseTextSize = when {
-            box.isNumberBarKey -> 18f * density
             spec.keyType == KeyType.SPACE -> 14f * density
             spec.code == KeyCodes.DOMAIN || (spec.keyType != KeyType.CHARACTER && displayLabel.length >= 2) -> 13.5f * density
             else -> 20f * density
@@ -597,13 +612,26 @@ class KeyboardView(context: Context) : View(context) {
         canvas.drawText(displayLabel, cx, baseline, labelPaint)
 
         val hint = spec.hintLabel
-        if (!hint.isNullOrEmpty() && hint != displayLabel && !box.isNumberBarKey) {
+        if (!hint.isNullOrEmpty() && hint != displayLabel) {
             hintPaint.color = theme.hintText
             hintPaint.textSize = 9.5f * density
             val hintX = rect.right - 4.5f * density
             val hintY = rect.bottom - 4f * density
             canvas.drawText(hint, hintX, hintY, hintPaint)
         }
+    }
+
+    private fun drawWordmark(canvas: Canvas, rect: RectF, cx: Float, cy: Float, label: String) {
+        wordmarkPaint.color = theme.wordmarkText
+        val baseSize = 13f * density
+        val maxTextWidth = (rect.width() - 8f * density).coerceAtLeast(1f)
+        wordmarkPaint.textSize = baseSize
+        val measured = wordmarkPaint.measureText(label)
+        if (measured > maxTextWidth) {
+            wordmarkPaint.textSize = (baseSize * (maxTextWidth / measured)).coerceAtLeast(9.5f * density)
+        }
+        val baseline = cy - (wordmarkPaint.descent() + wordmarkPaint.ascent()) * 0.5f
+        canvas.drawText(label, cx, baseline, wordmarkPaint)
     }
 
     private fun resolveDisplayLabel(spec: KeySpec): String {
@@ -623,16 +651,28 @@ class KeyboardView(context: Context) : View(context) {
         return spec.label
     }
 
-    private companion object {
+    internal companion object {
         const val TOTAL_ROW_WEIGHT = 100f
         const val DEFAULT_ROW_COUNT = 5
         const val TOP_BOTTOM_PADDING_DP = 4f
         const val OUTER_HORIZONTAL_PADDING_DP = 2.5f
         const val KEY_HORIZONTAL_GAP_DP = 2.5f
-        const val KEY_VERTICAL_GAP_DP = 3.5f
+        const val KEY_VERTICAL_GAP_DP = 2.25f
+        const val LANDSCAPE_HEIGHT_SCALE = 0.78f
+        const val MIN_LANDSCAPE_ROW_HEIGHT_DP = 40f
+        const val POPUP_DRAG_SLOP_DP = 8f
         const val LONG_PRESS_TIMEOUT_MS = 400L
         const val REPEAT_INTERVAL_MS = 50L
         const val SHIFT_DOUBLE_TAP_TIMEOUT_MS = 400L
         const val SPACE_SWIPE_THRESHOLD_DP = 28f
+
+        internal fun resolveEffectiveRowHeightDp(
+            preset: KeyboardHeightPreset,
+            isLandscape: Boolean,
+        ): Float = if (isLandscape) {
+            max(MIN_LANDSCAPE_ROW_HEIGHT_DP, preset.portraitRowHeightDp * LANDSCAPE_HEIGHT_SCALE)
+        } else {
+            preset.portraitRowHeightDp
+        }
     }
 }

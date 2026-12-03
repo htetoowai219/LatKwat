@@ -15,6 +15,9 @@ class ImeActionExecutor {
         fun onHideKeyboard()
         fun onShowImePicker()
         fun onToggleNumberBar(visible: Boolean)
+        fun onOpenSettings()
+        fun onToggleHandwriting()
+        fun onPasteClipboard()
     }
 
     var composingText: String = ""
@@ -32,14 +35,22 @@ class ImeActionExecutor {
         if (actions.isEmpty()) return
 
         val ic = inputConnection
+        var pendingPaste = false
         if (ic != null) {
             ic.beginBatchEdit()
             try {
                 for (action in actions) {
-                    applyAction(action, ic, callbacks)
+                    if (action === InputAction.PasteClipboard) {
+                        pendingPaste = true
+                    } else {
+                        applyAction(action, ic, callbacks)
+                    }
                 }
             } finally {
                 ic.endBatchEdit()
+            }
+            if (pendingPaste) {
+                callbacks.onPasteClipboard()
             }
         } else {
             for (action in actions) {
@@ -89,6 +100,9 @@ class ImeActionExecutor {
             is InputAction.SwitchEngine -> callbacks.onSwitchEngine(action.targetEngineId)
             InputAction.HideKeyboard -> callbacks.onHideKeyboard()
             InputAction.ShowImePicker -> callbacks.onShowImePicker()
+            InputAction.OpenSettings -> callbacks.onOpenSettings()
+            InputAction.ToggleHandwriting -> callbacks.onToggleHandwriting()
+            InputAction.PasteClipboard -> callbacks.onPasteClipboard()
             is InputAction.ToggleNumberBar -> callbacks.onToggleNumberBar(action.visible)
             InputAction.NoOp -> Unit
         }
@@ -102,6 +116,9 @@ class ImeActionExecutor {
             is InputAction.SwitchEngine -> callbacks.onSwitchEngine(action.targetEngineId)
             InputAction.HideKeyboard -> callbacks.onHideKeyboard()
             InputAction.ShowImePicker -> callbacks.onShowImePicker()
+            InputAction.OpenSettings -> callbacks.onOpenSettings()
+            InputAction.ToggleHandwriting -> callbacks.onToggleHandwriting()
+            InputAction.PasteClipboard -> callbacks.onPasteClipboard()
             is InputAction.ToggleNumberBar -> callbacks.onToggleNumberBar(action.visible)
             else -> Unit
         }

@@ -50,6 +50,18 @@ interface InputEngine {
 
     fun onReset(state: KeyboardState, editor: EditorContext): KeyboardState
 
+    /** Commits or replaces active composing text when a candidate chip is tapped. */
+    fun onCandidateSelected(
+        candidate: String,
+        state: KeyboardState,
+        editor: EditorContext,
+        buffer: InputBufferContext,
+    ): EngineResult = EngineResult(
+        actions = if (candidate.isNotEmpty()) listOf(InputAction.CommitText(candidate)) else emptyList(),
+        nextState = state,
+        candidates = emptyList(),
+    )
+
     /** Notifies the engine of a cursor jump or selection change to clear transient state. */
     fun onCursorMoved() {}
 }

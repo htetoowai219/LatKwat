@@ -68,12 +68,12 @@ object BurmeseKeymaps {
     }
 
     private val alphabetRow0 = KeyRow(
-        keys = listOf(
+        keys = SymbolKeymaps.row0LeftActionKeys() + listOf(
             KeySpec(
                 code = KeyCodes.NUM_BAR_MY,
                 label = "၁၂၃",
                 widthWeight = 10f,
-                leftGapWeight = 40f,
+                leftGapWeight = 0f,
                 keyType = KeyType.ACTION,
             ),
             myKey(primary = 'ဏ', shifted = 'ဩ', doubleTap = 'ဪ'),

@@ -8,21 +8,17 @@ import android.graphics.Typeface
 import android.view.Gravity
 import android.view.View
 import android.widget.PopupWindow
+import me.htetoowai.latkwat.core.PopupGridCalculator
+import me.htetoowai.latkwat.core.PopupGridLayout
 import me.htetoowai.latkwat.core.PopupItem
 import kotlin.math.min
 import kotlin.math.roundToInt
 
 /**
  * Non-focusable [PopupWindow] rendering either an enlarged single-key preview
- * or a clamped horizontal slide-to-select long-press popup strip.
+ * or a clamped 2D anchored long-press popup grid (`maxCols = 6`, bottom-to-top outward fill).
  */
 class PopupOverlayController(private val context: Context) {
-
-    internal data class StripLayout(
-        val left: Float,
-        val totalWidth: Int,
-        val itemWidth: Float,
-    )
 
     private val density: Float = context.resources.displayMetrics.density
     private val overlayView = OverlayCanvasView(context)
@@ -34,8 +30,7 @@ class PopupOverlayController(private val context: Context) {
         setBackgroundDrawable(null)
     }
 
-    private var stripLeftInAnchorPx: Float = 0f
-    private var stripItemWidthPx: Float = 0f
+    private var activeGridLayout: PopupGridLayout? = null
     private var stripItemCount: Int = 0
 
     fun showPreview(
@@ -50,13 +45,14 @@ class PopupOverlayController(private val context: Context) {
         val height = (keyRect.height() * 1.25f).coerceAtLeast(52f * density).roundToInt()
 
         overlayView.configurePreview(label = label, theme = theme, density = density)
+        activeGridLayout = null
         stripItemCount = 0
 
         val desiredLeft = keyRect.centerX() - width * 0.5f
-        showAtClampedPosition(anchor, keyRect, desiredLeft, width, height)
+        showPreviewAtClampedPosition(anchor, keyRect, desiredLeft, width, height)
     }
 
-    fun showPopupStrip(
+    fun showPopupGrid(
         anchor: View,
         keyRect: RectF,
         items: List<PopupItem>,
@@ -65,38 +61,40 @@ class PopupOverlayController(private val context: Context) {
     ) {
         if (items.isEmpty() || !isAnchorReady(anchor)) return
 
-        val preferredItemWidth = (42f * density).coerceAtLeast(keyRect.width() * 0.9f)
-        val horizontalPad = HORIZONTAL_PAD_DP * density
-        val stripLayout = computeStripLayout(
+        val preferredCellWidth = (PREFERRED_CELL_WIDTH_DP * density).coerceAtLeast(keyRect.width() * 0.9f)
+        val gridLayout = computePopupGrid(
             anchorWidth = anchor.width,
             keyCenterX = keyRect.centerX(),
-            preferredItemWidth = preferredItemWidth,
-            horizontalPad = horizontalPad,
+            keyTopY = keyRect.top,
+            preferredCellWidth = preferredCellWidth,
+            cellHeight = CELL_HEIGHT_DP * density,
+            horizontalPad = HORIZONTAL_PAD_DP * density,
+            verticalPad = VERTICAL_PAD_DP * density,
+            verticalGapFromKey = VERTICAL_GAP_FROM_KEY_DP * density,
             edgePad = EDGE_PAD_DP * density,
             itemCount = items.size,
             paddingLeft = anchor.paddingLeft,
             paddingRight = anchor.paddingRight,
         )
-        val totalHeight = (50f * density).roundToInt()
 
-        stripItemWidthPx = stripLayout.itemWidth
+        activeGridLayout = gridLayout
         stripItemCount = items.size
 
-        overlayView.configureStrip(
+        val safeSelected = selectedIndex.coerceIn(0, items.lastIndex)
+        overlayView.configureGrid(
             items = items,
-            selectedIndex = selectedIndex.coerceIn(0, items.lastIndex),
-            itemWidth = stripLayout.itemWidth,
-            horizontalPad = horizontalPad,
+            gridLayout = gridLayout,
+            selectedIndex = safeSelected,
             theme = theme,
             density = density,
         )
 
-        stripLeftInAnchorPx = showAtClampedPosition(
+        showPopupWindowAtAnchorOffset(
             anchor = anchor,
-            keyRect = keyRect,
-            desiredLeftInAnchor = stripLayout.left,
-            popupWidth = stripLayout.totalWidth,
-            popupHeight = totalHeight,
+            leftInAnchor = gridLayout.left,
+            topInAnchor = gridLayout.top,
+            popupWidth = gridLayout.width,
+            popupHeight = gridLayout.height,
         )
     }
 
@@ -106,15 +104,11 @@ class PopupOverlayController(private val context: Context) {
         overlayView.updateSelectedIndex(clamped)
     }
 
-    fun selectedIndexForViewX(viewX: Float): Int {
-        if (stripItemCount <= 0 || stripItemWidthPx <= 0f) return 0
-        val pad = HORIZONTAL_PAD_DP * density
-        val relative = viewX - stripLeftInAnchorPx - pad
-        val index = (relative / stripItemWidthPx).toInt()
-        return index.coerceIn(0, stripItemCount - 1)
-    }
+    fun selectedIndexForViewPoint(viewX: Float, viewY: Float): Int =
+        activeGridLayout?.hitTest(viewX, viewY) ?: 0
 
     fun dismiss() {
+        activeGridLayout = null
         stripItemCount = 0
         try {
             if (popupWindow.isShowing) {
@@ -128,24 +122,33 @@ class PopupOverlayController(private val context: Context) {
     private fun isAnchorReady(anchor: View): Boolean =
         anchor.windowToken != null && anchor.isAttachedToWindow && anchor.width > 0
 
-    private fun showAtClampedPosition(
+    private fun showPreviewAtClampedPosition(
         anchor: View,
         keyRect: RectF,
         desiredLeftInAnchor: Float,
         popupWidth: Int,
         popupHeight: Int,
-    ): Float {
+    ) {
         val edgePad = EDGE_PAD_DP * density
         val minLeft = anchor.paddingLeft + edgePad
         val maxLeft = (anchor.width - anchor.paddingRight - popupWidth - edgePad).coerceAtLeast(minLeft)
         val clampedLeft = desiredLeftInAnchor.coerceIn(minLeft, maxLeft)
+        val topInAnchor = keyRect.top - popupHeight - VERTICAL_GAP_FROM_KEY_DP * density
+        showPopupWindowAtAnchorOffset(anchor, clampedLeft, topInAnchor, popupWidth, popupHeight)
+    }
 
+    private fun showPopupWindowAtAnchorOffset(
+        anchor: View,
+        leftInAnchor: Float,
+        topInAnchor: Float,
+        popupWidth: Int,
+        popupHeight: Int,
+    ) {
         val windowLocation = IntArray(2)
         anchor.getLocationInWindow(windowLocation)
 
-        val verticalGap = 6f * density
-        val screenX = (windowLocation[0] + clampedLeft).roundToInt()
-        val screenY = (windowLocation[1] + keyRect.top - popupHeight - verticalGap).roundToInt()
+        val screenX = (windowLocation[0] + leftInAnchor).roundToInt()
+        val screenY = (windowLocation[1] + topInAnchor).roundToInt()
 
         if (popupWindow.isShowing) {
             popupWindow.update(screenX, screenY, popupWidth, popupHeight)
@@ -154,16 +157,14 @@ class PopupOverlayController(private val context: Context) {
             popupWindow.height = popupHeight
             popupWindow.showAtLocation(anchor, Gravity.NO_GRAVITY, screenX, screenY)
         }
-        return clampedLeft
     }
 
     private class OverlayCanvasView(context: Context) : View(context) {
         private var modePreview: Boolean = true
         private var previewLabel: String = ""
-        private var stripItems: List<PopupItem> = emptyList()
+        private var gridItems: List<PopupItem> = emptyList()
+        private var gridLayout: PopupGridLayout? = null
         private var selectedIndex: Int = 0
-        private var itemWidth: Float = 0f
-        private var horizontalPad: Float = 0f
         private var theme: KeyboardTheme = KeyboardTheme.Dark
         private var density: Float = 1f
 
@@ -180,24 +181,23 @@ class PopupOverlayController(private val context: Context) {
         fun configurePreview(label: String, theme: KeyboardTheme, density: Float) {
             this.modePreview = true
             this.previewLabel = label
+            this.gridLayout = null
             this.theme = theme
             this.density = density
             invalidate()
         }
 
-        fun configureStrip(
+        fun configureGrid(
             items: List<PopupItem>,
+            gridLayout: PopupGridLayout,
             selectedIndex: Int,
-            itemWidth: Float,
-            horizontalPad: Float,
             theme: KeyboardTheme,
             density: Float,
         ) {
             this.modePreview = false
-            this.stripItems = items
+            this.gridItems = items
+            this.gridLayout = gridLayout
             this.selectedIndex = selectedIndex
-            this.itemWidth = itemWidth
-            this.horizontalPad = horizontalPad
             this.theme = theme
             this.density = density
             invalidate()
@@ -232,19 +232,25 @@ class PopupOverlayController(private val context: Context) {
                 val baseline = h * 0.5f - (textPaint.descent() + textPaint.ascent()) * 0.5f
                 canvas.drawText(previewLabel, w * 0.5f, baseline, textPaint)
             } else {
-                val padY = 5f * density
-                stripItems.forEachIndexed { index, item ->
-                    val left = horizontalPad + index * itemWidth
-                    val right = left + itemWidth
-                    if (index == selectedIndex) {
+                val activeGrid = gridLayout ?: return
+                val cellInset = 2f * density
+                for (cell in activeGrid.cells) {
+                    val item = gridItems.getOrNull(cell.itemIndex) ?: continue
+                    if (cell.itemIndex == selectedIndex) {
                         highlightPaint.color = theme.popupHighlight
-                        itemRect.set(left + 2f * density, padY, right - 2f * density, h - padY)
+                        itemRect.set(
+                            cell.left + cellInset,
+                            cell.top + cellInset,
+                            cell.right - cellInset,
+                            cell.bottom - cellInset,
+                        )
                         canvas.drawRoundRect(itemRect, 6f * density, 6f * density, highlightPaint)
                     }
-                    val cx = (left + right) * 0.5f
+                    val cx = (cell.left + cell.right) * 0.5f
+                    val cy = (cell.top + cell.bottom) * 0.5f
                     val baseTextSize = if (item.label.length > 2) 14f * density else 19f * density
-                    textPaint.textSize = min(baseTextSize, itemWidth * 0.62f).coerceAtLeast(10f * density)
-                    val itemBaseline = h * 0.5f - (textPaint.descent() + textPaint.ascent()) * 0.5f
+                    textPaint.textSize = min(baseTextSize, activeGrid.cellWidth * 0.62f).coerceAtLeast(10f * density)
+                    val itemBaseline = cy - (textPaint.descent() + textPaint.ascent()) * 0.5f
                     canvas.drawText(item.label, cx, itemBaseline, textPaint)
                 }
             }
@@ -254,34 +260,38 @@ class PopupOverlayController(private val context: Context) {
     internal companion object {
         private const val EDGE_PAD_DP = 4f
         private const val HORIZONTAL_PAD_DP = 6f
+        private const val VERTICAL_PAD_DP = 5f
+        private const val PREFERRED_CELL_WIDTH_DP = 42f
+        private const val CELL_HEIGHT_DP = 46f
+        private const val VERTICAL_GAP_FROM_KEY_DP = 6f
 
-        /** Computes clamped popup strip width, per-item width, and left offset within the anchor bounds. */
-        internal fun computeStripLayout(
+        /** Delegates popup geometry computation to pure-Kotlin [PopupGridCalculator]. */
+        internal fun computePopupGrid(
             anchorWidth: Int,
             keyCenterX: Float,
-            preferredItemWidth: Float,
+            keyTopY: Float,
+            preferredCellWidth: Float,
+            cellHeight: Float,
             horizontalPad: Float,
+            verticalPad: Float,
+            verticalGapFromKey: Float,
             edgePad: Float,
             itemCount: Int,
             paddingLeft: Int = 0,
             paddingRight: Int = 0,
-        ): StripLayout {
-            val minLeft = paddingLeft + edgePad
-            val maxStripWidth = (anchorWidth - paddingLeft - paddingRight - edgePad * 2f).coerceAtLeast(1f)
-            val rawWidth = itemCount * preferredItemWidth + horizontalPad * 2f
-            val totalWidth: Int
-            val itemWidth: Float
-            if (rawWidth <= maxStripWidth) {
-                totalWidth = rawWidth.roundToInt().coerceAtLeast(1)
-                itemWidth = preferredItemWidth
-            } else {
-                totalWidth = maxStripWidth.toInt().coerceAtLeast(1)
-                itemWidth = ((totalWidth - horizontalPad * 2f) / itemCount).coerceAtLeast(1f)
-            }
-            val desiredLeft = keyCenterX - totalWidth * 0.5f
-            val maxLeft = (anchorWidth - paddingRight - totalWidth - edgePad).coerceAtLeast(minLeft)
-            val clampedLeft = desiredLeft.coerceIn(minLeft, maxLeft)
-            return StripLayout(left = clampedLeft, totalWidth = totalWidth, itemWidth = itemWidth)
-        }
+        ): PopupGridLayout = PopupGridCalculator.compute(
+            itemCount = itemCount,
+            anchorWidth = anchorWidth,
+            keyCenterX = keyCenterX,
+            keyTopY = keyTopY,
+            preferredCellWidth = preferredCellWidth,
+            cellHeight = cellHeight,
+            horizontalPad = horizontalPad,
+            verticalPad = verticalPad,
+            verticalGapFromKey = verticalGapFromKey,
+            edgePad = edgePad,
+            paddingLeft = paddingLeft,
+            paddingRight = paddingRight,
+        )
     }
 }

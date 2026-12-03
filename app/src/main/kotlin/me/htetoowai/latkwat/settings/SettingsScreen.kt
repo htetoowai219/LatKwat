@@ -31,6 +31,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -60,6 +61,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import me.htetoowai.latkwat.R
 import me.htetoowai.latkwat.core.BurmeseTypingStyle
+import me.htetoowai.latkwat.handwriting.HandwritingLanguage
+import me.htetoowai.latkwat.handwriting.HandwritingModelErrorKind
+import me.htetoowai.latkwat.handwriting.HandwritingModelStatus
+import me.htetoowai.latkwat.prefs.KeyboardHeightPreset
 import me.htetoowai.latkwat.prefs.ThemeMode
 
 private data class TypingStyleOption(
@@ -92,6 +97,12 @@ private val ThemeModeOptions = listOf(
     ThemeMode.LIGHT to R.string.theme_light,
 )
 
+private val KeyboardHeightOptions = listOf(
+    KeyboardHeightPreset.COMPACT to R.string.keyboard_height_compact,
+    KeyboardHeightPreset.BAGAN to R.string.keyboard_height_bagan,
+    KeyboardHeightPreset.TALL to R.string.keyboard_height_tall,
+)
+
 /** Single-screen LatKwat preferences layout with live IME setup banner and sticky test input bar. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -108,6 +119,10 @@ fun SettingsScreen(
     onHapticChanged: (Boolean) -> Unit,
     onSoundChanged: (Boolean) -> Unit,
     onThemeModeSelected: (ThemeMode) -> Unit,
+    onKeyboardHeightSelected: (KeyboardHeightPreset) -> Unit,
+    handwritingModels: Map<HandwritingLanguage, HandwritingModelStatus> = emptyMap(),
+    onDownloadHandwritingModel: (HandwritingLanguage) -> Unit = {},
+    onDeleteHandwritingModel: (HandwritingLanguage) -> Unit = {},
 ) {
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -178,7 +193,15 @@ fun SettingsScreen(
 
             AppearanceSection(
                 themeMode = uiState.themeMode,
+                keyboardHeightPreset = uiState.keyboardHeightPreset,
                 onThemeModeSelected = onThemeModeSelected,
+                onKeyboardHeightSelected = onKeyboardHeightSelected,
+            )
+
+            HandwritingModelsSection(
+                handwritingModels = handwritingModels,
+                onDownload = onDownloadHandwritingModel,
+                onDelete = onDeleteHandwritingModel,
             )
 
             Spacer(modifier = Modifier.height(4.dp))
@@ -428,50 +451,215 @@ private fun KeyboardFeedbackSection(
 @Composable
 private fun AppearanceSection(
     themeMode: ThemeMode,
+    keyboardHeightPreset: KeyboardHeightPreset,
     onThemeModeSelected: (ThemeMode) -> Unit,
+    onKeyboardHeightSelected: (KeyboardHeightPreset) -> Unit,
 ) {
     SettingsSection(title = stringResource(R.string.section_appearance)) {
         SettingsCard {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                Text(
-                    text = stringResource(R.string.theme_label),
-                    style = MaterialTheme.typography.bodyLarge,
-                    fontWeight = FontWeight.Medium,
-                    color = MaterialTheme.colorScheme.onSurface,
+            SegmentedOptionGroup(
+                label = stringResource(R.string.theme_label),
+                options = ThemeModeOptions,
+                selectedOption = themeMode,
+                onOptionSelected = onThemeModeSelected,
+            )
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            SegmentedOptionGroup(
+                label = stringResource(R.string.keyboard_height_label),
+                options = KeyboardHeightOptions,
+                selectedOption = keyboardHeightPreset,
+                onOptionSelected = onKeyboardHeightSelected,
+            )
+        }
+    }
+}
+
+@Composable
+private fun HandwritingModelsSection(
+    handwritingModels: Map<HandwritingLanguage, HandwritingModelStatus>,
+    onDownload: (HandwritingLanguage) -> Unit,
+    onDelete: (HandwritingLanguage) -> Unit,
+) {
+    SettingsSection(title = stringResource(R.string.section_handwriting_models)) {
+        SettingsCard {
+            HandwritingLanguage.entries.forEachIndexed { index, language ->
+                if (index > 0) {
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                }
+                val status = handwritingModels[language] ?: HandwritingModelStatus.Unknown
+                HandwritingModelRow(
+                    language = language,
+                    status = status,
+                    onDownload = { onDownload(language) },
+                    onDelete = { onDelete(language) },
                 )
-                SingleChoiceSegmentedButtonRow(
-                    modifier = Modifier.fillMaxWidth(),
+            }
+        }
+    }
+}
+
+@Composable
+private fun HandwritingModelRow(
+    language: HandwritingLanguage,
+    status: HandwritingModelStatus,
+    onDownload: () -> Unit,
+    onDelete: () -> Unit,
+) {
+    val statusText = when (status) {
+        HandwritingModelStatus.Unknown -> stringResource(R.string.handwriting_status_checking)
+        HandwritingModelStatus.NotInstalled -> stringResource(R.string.handwriting_status_not_installed)
+        HandwritingModelStatus.Downloading -> stringResource(R.string.handwriting_status_downloading)
+        HandwritingModelStatus.Installed -> stringResource(R.string.handwriting_status_installed)
+        is HandwritingModelStatus.Error -> when (status.kind) {
+            HandwritingModelErrorKind.DELETE -> stringResource(R.string.handwriting_status_delete_error)
+            HandwritingModelErrorKind.CHECK -> stringResource(R.string.handwriting_status_check_error)
+            HandwritingModelErrorKind.DOWNLOAD -> stringResource(R.string.handwriting_status_error)
+        }
+    }
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            Text(
+                text = stringResource(language.displayNameRes),
+                style = MaterialTheme.typography.bodyLarge,
+                fontWeight = FontWeight.Medium,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            Text(
+                text = statusText,
+                style = MaterialTheme.typography.bodySmall,
+                color = if (status is HandwritingModelStatus.Error) {
+                    MaterialTheme.colorScheme.error
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                },
+            )
+        }
+
+        when (status) {
+            HandwritingModelStatus.Downloading -> {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(22.dp),
+                    strokeWidth = 2.5.dp,
+                )
+            }
+
+            HandwritingModelStatus.Installed -> {
+                TextButton(
+                    onClick = onDelete,
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
                 ) {
-                    ThemeModeOptions.forEachIndexed { index, (mode, labelRes) ->
-                        val selected = themeMode == mode
-                        SegmentedButton(
-                            selected = selected,
-                            onClick = { onThemeModeSelected(mode) },
-                            shape = SegmentedButtonDefaults.itemShape(
-                                index = index,
-                                count = ThemeModeOptions.size,
-                            ),
-                            colors = SegmentedButtonDefaults.colors(
-                                activeContainerColor = MaterialTheme.colorScheme.secondaryContainer,
-                                activeContentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                                inactiveContainerColor = MaterialTheme.colorScheme.surfaceVariant,
-                                inactiveContentColor = MaterialTheme.colorScheme.onSurface,
-                                activeBorderColor = MaterialTheme.colorScheme.outline,
-                                inactiveBorderColor = MaterialTheme.colorScheme.outline,
-                            ),
-                        ) {
-                            Text(
-                                text = stringResource(labelRes),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
+                    Text(
+                        text = stringResource(R.string.handwriting_action_delete),
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
+            }
+
+            is HandwritingModelStatus.Error -> when (status.kind) {
+                HandwritingModelErrorKind.DELETE -> {
+                    TextButton(
+                        onClick = onDelete,
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                    ) {
+                        Text(
+                            text = stringResource(R.string.handwriting_action_delete),
+                            color = MaterialTheme.colorScheme.error,
+                        )
                     }
+                }
+
+                HandwritingModelErrorKind.CHECK -> {
+                    Button(
+                        onClick = onDownload,
+                        shape = RoundedCornerShape(8.dp),
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                    ) {
+                        Text(text = stringResource(R.string.handwriting_action_download))
+                    }
+                }
+
+                HandwritingModelErrorKind.DOWNLOAD -> {
+                    Button(
+                        onClick = onDownload,
+                        shape = RoundedCornerShape(8.dp),
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                    ) {
+                        Text(text = stringResource(R.string.handwriting_action_retry))
+                    }
+                }
+            }
+
+            HandwritingModelStatus.NotInstalled,
+            HandwritingModelStatus.Unknown,
+            -> {
+                Button(
+                    onClick = onDownload,
+                    shape = RoundedCornerShape(8.dp),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                ) {
+                    Text(text = stringResource(R.string.handwriting_action_download))
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun <T> SegmentedOptionGroup(
+    label: String,
+    options: List<Pair<T, Int>>,
+    selectedOption: T,
+    onOptionSelected: (T) -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodyLarge,
+            fontWeight = FontWeight.Medium,
+            color = MaterialTheme.colorScheme.onSurface,
+        )
+        SingleChoiceSegmentedButtonRow(
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            options.forEachIndexed { index, (option, labelRes) ->
+                val selected = selectedOption == option
+                SegmentedButton(
+                    selected = selected,
+                    onClick = { onOptionSelected(option) },
+                    shape = SegmentedButtonDefaults.itemShape(
+                        index = index,
+                        count = options.size,
+                    ),
+                    colors = SegmentedButtonDefaults.colors(
+                        activeContainerColor = MaterialTheme.colorScheme.secondaryContainer,
+                        activeContentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                        inactiveContainerColor = MaterialTheme.colorScheme.surfaceVariant,
+                        inactiveContentColor = MaterialTheme.colorScheme.onSurface,
+                        activeBorderColor = MaterialTheme.colorScheme.outline,
+                        inactiveBorderColor = MaterialTheme.colorScheme.outline,
+                    ),
+                ) {
+                    Text(
+                        text = stringResource(labelRes),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 }
             }
         }

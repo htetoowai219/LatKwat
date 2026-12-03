@@ -14,15 +14,22 @@ import me.htetoowai.latkwat.core.KeyboardLayer
 import me.htetoowai.latkwat.core.KeyboardLayout
 import me.htetoowai.latkwat.core.KeyboardState
 import me.htetoowai.latkwat.core.LogicalKeyCode
+import me.htetoowai.latkwat.core.PrefixTrieSuggestionProvider
 import me.htetoowai.latkwat.core.ShiftState
+import me.htetoowai.latkwat.core.SuggestionProvider
 
 /**
  * Pure-Kotlin Burmese Unicode [InputEngine] implementing Bagan Style, Thin Bone Gyi,
  * and Standard Unicode ordering, toggleable 700 ms double-tap shortcuts, Smart Backspace,
- * symbol cycling, and composing + non-composing pipelines.
+ * symbol cycling, composing prefix suggestions, and non-composing pipelines.
  */
 class BurmeseEngine(
     private val multiTapTracker: MultiTapTracker = MultiTapTracker(),
+    private val suggestionProvider: SuggestionProvider = PrefixTrieSuggestionProvider(
+        words = BurmeseStarterWords.words,
+        ignoreCase = false,
+        stripZwsp = true,
+    ),
 ) : InputEngine {
 
     override val id: String = "my"
@@ -71,7 +78,11 @@ class BurmeseEngine(
                 ShiftState.CAPS_LOCK,
                 -> ShiftState.OFF
             }
-            EngineResult(actions = emptyList(), nextState = state.copy(shiftState = nextShift))
+            EngineResult(
+                actions = emptyList(),
+                nextState = state.copy(shiftState = nextShift),
+                candidates = suggestFor(buffer.composingText, editor),
+            )
         }
 
         KeyCodes.SHIFT_LOCK -> {
@@ -81,7 +92,11 @@ class BurmeseEngine(
             } else {
                 ShiftState.CAPS_LOCK
             }
-            EngineResult(actions = emptyList(), nextState = state.copy(shiftState = nextShift))
+            EngineResult(
+                actions = emptyList(),
+                nextState = state.copy(shiftState = nextShift),
+                candidates = suggestFor(buffer.composingText, editor),
+            )
         }
 
         KeyCodes.SYMBOLS -> {
@@ -120,6 +135,7 @@ class BurmeseEngine(
             EngineResult(
                 actions = listOf(InputAction.ToggleNumberBar(nextVisible)),
                 nextState = state.copy(numberBarVisible = nextVisible),
+                candidates = suggestFor(buffer.composingText, editor),
             )
         }
 
@@ -148,12 +164,44 @@ class BurmeseEngine(
 
         KeyCodes.CANCEL -> {
             multiTapTracker.reset()
-            EngineResult(actions = listOf(InputAction.HideKeyboard), nextState = state)
+            EngineResult(
+                actions = listOf(InputAction.HideKeyboard),
+                nextState = state,
+                candidates = suggestFor(buffer.composingText, editor),
+            )
         }
 
         KeyCodes.SETTINGS -> {
             multiTapTracker.reset()
-            EngineResult(actions = listOf(InputAction.ShowImePicker), nextState = state)
+            EngineResult(
+                actions = listOf(InputAction.ShowImePicker),
+                nextState = state,
+                candidates = suggestFor(buffer.composingText, editor),
+            )
+        }
+
+        KeyCodes.OPEN_SETTINGS -> {
+            multiTapTracker.reset()
+            EngineResult(
+                actions = finishComposingIfActive(buffer) + InputAction.OpenSettings,
+                nextState = state,
+            )
+        }
+
+        KeyCodes.HANDWRITING_TOGGLE -> {
+            multiTapTracker.reset()
+            EngineResult(
+                actions = finishComposingIfActive(buffer) + InputAction.ToggleHandwriting,
+                nextState = state,
+            )
+        }
+
+        KeyCodes.PASTE -> {
+            multiTapTracker.reset()
+            EngineResult(
+                actions = finishComposingIfActive(buffer) + InputAction.PasteClipboard,
+                nextState = state,
+            )
         }
 
         KeyCodes.DELETE,
@@ -177,6 +225,23 @@ class BurmeseEngine(
         else -> handleCharacterKey(event, state, editor, buffer)
     }
 
+    override fun onCandidateSelected(
+        candidate: String,
+        state: KeyboardState,
+        editor: EditorContext,
+        buffer: InputBufferContext,
+    ): EngineResult {
+        multiTapTracker.reset()
+        if (candidate.isEmpty()) {
+            return EngineResult(actions = emptyList(), nextState = state, candidates = emptyList())
+        }
+        return EngineResult(
+            actions = listOf(InputAction.CommitText(candidate)),
+            nextState = resetOneShotShift(state),
+            candidates = emptyList(),
+        )
+    }
+
     override fun onBackspace(
         isMultiTapReplace: Boolean,
         state: KeyboardState,
@@ -191,6 +256,7 @@ class BurmeseEngine(
             )
         }
 
+        var nextCandidates = emptyList<String>()
         val actions = if (editor.supportsComposing && buffer.composingText.isNotEmpty()) {
             val edit = if (state.burmeseTypingStyle.swapThaway) {
                 BurmeseReorderingEngine.computeSmartBackspaceEdit(
@@ -202,6 +268,7 @@ class BurmeseEngine(
             }
             val remaining = BurmeseReorderingEngine.applyEdit(buffer.composingText, edit)
             if (remaining.isNotEmpty()) {
+                nextCandidates = suggestFor(remaining, editor)
                 listOf(InputAction.SetComposingText(remaining, cursorPosition = 1))
             } else {
                 listOf(
@@ -224,7 +291,11 @@ class BurmeseEngine(
         } else {
             listOf(InputAction.SendKeyEvent(LogicalKeyCode.DEL))
         }
-        return EngineResult(actions = actions, nextState = state)
+        return EngineResult(
+            actions = actions,
+            nextState = state,
+            candidates = nextCandidates,
+        )
     }
 
     private fun handleCharacterKey(
@@ -267,14 +338,17 @@ class BurmeseEngine(
             multiTapTracker.reset()
         }
 
+        var nextCandidates = emptyList<String>()
         val actions = if (inAlphabet && isComposingBurmeseCode(event.code)) {
             if (editor.supportsComposing) {
                 if (buffer.composingText.isNotEmpty()) {
                     val edit = BurmeseReorderingEngine.computeInsertEdit(buffer.composingText, event.code, style)
                     val updated = BurmeseReorderingEngine.applyEdit(buffer.composingText, edit)
+                    nextCandidates = suggestFor(updated, editor)
                     listOf(InputAction.SetComposingText(updated, cursorPosition = 1))
                 } else {
                     val edit = BurmeseReorderingEngine.computeInsertEdit(buffer.textBeforeCursor, event.code, style)
+                    nextCandidates = suggestFor(edit.insertText, editor)
                     buildList<InputAction> {
                         if (edit.deleteBefore > 0) {
                             add(InputAction.DeleteSurroundingText(beforeLength = edit.deleteBefore, afterLength = 0))
@@ -298,6 +372,7 @@ class BurmeseEngine(
         return EngineResult(
             actions = actions,
             nextState = resetOneShotShift(state),
+            candidates = nextCandidates,
         )
     }
 
@@ -308,12 +383,14 @@ class BurmeseEngine(
         buffer: InputBufferContext,
     ): EngineResult {
         val style = state.burmeseTypingStyle
+        var nextCandidates = emptyList<String>()
         val actions = if (editor.supportsComposing && buffer.composingText.isNotEmpty()) {
             val bsEdit = BurmeseReorderingEngine.computeSmartBackspaceEdit(buffer.composingText, style)
             val afterBs = BurmeseReorderingEngine.applyEdit(buffer.composingText, bsEdit)
             if (isComposingBurmeseCode(doubleTapCode)) {
                 val insertEdit = BurmeseReorderingEngine.computeInsertEdit(afterBs, doubleTapCode, style)
                 val finalComposing = BurmeseReorderingEngine.applyEdit(afterBs, insertEdit)
+                nextCandidates = suggestFor(finalComposing, editor)
                 listOf(InputAction.SetComposingText(finalComposing, cursorPosition = 1))
             } else {
                 buildList<InputAction> {
@@ -339,8 +416,16 @@ class BurmeseEngine(
         return EngineResult(
             actions = actions,
             nextState = resetOneShotShift(state),
+            candidates = nextCandidates,
         )
     }
+
+    private fun suggestFor(composing: String, editor: EditorContext): List<String> =
+        if (editor.supportsComposing && composing.isNotEmpty()) {
+            suggestionProvider.suggest(composing)
+        } else {
+            emptyList()
+        }
 
     private fun editToNonComposingActions(edit: BufferEdit): List<InputAction> = buildList {
         if (edit.deleteBefore > 0) {

@@ -248,6 +248,28 @@ object SymbolKeymaps {
         keyType = KeyType.MODIFIER,
     )
 
+    /** Row 0 left-slot action keys (Cols 0-3): LatKwat wordmark (20%), Handwriting (10%), Paste (10%). */
+    fun row0LeftActionKeys(): List<KeySpec> = listOf(
+        KeySpec(
+            code = KeyCodes.OPEN_SETTINGS,
+            label = "LatKwat",
+            widthWeight = 20f,
+            keyType = KeyType.ACTION,
+        ),
+        KeySpec(
+            code = KeyCodes.HANDWRITING_TOGGLE,
+            label = "Draw",
+            widthWeight = 10f,
+            keyType = KeyType.ACTION,
+        ),
+        KeySpec(
+            code = KeyCodes.PASTE,
+            label = "Paste",
+            widthWeight = 10f,
+            keyType = KeyType.ACTION,
+        ),
+    )
+
     fun periodKey(): KeySpec = KeySpec(
         code = '.'.code,
         label = ".",

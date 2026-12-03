@@ -14,13 +14,21 @@ import me.htetoowai.latkwat.core.KeyboardLayer
 import me.htetoowai.latkwat.core.KeyboardLayout
 import me.htetoowai.latkwat.core.KeyboardState
 import me.htetoowai.latkwat.core.LogicalKeyCode
+import me.htetoowai.latkwat.core.PrefixTrieSuggestionProvider
 import me.htetoowai.latkwat.core.ShiftState
+import me.htetoowai.latkwat.core.SuggestionProvider
 
 /**
  * Pure-Kotlin English QWERTY and symbol engine implementing Shift/Caps Lock,
- * `#12 -> {}_ -> 123` cycling, word-delete, and composing/non-composing output.
+ * `#12 -> {}_ -> 123` cycling, word-delete, composing prefix suggestions, and non-composing output.
  */
-class EnglishEngine : InputEngine {
+class EnglishEngine(
+    private val suggestionProvider: SuggestionProvider = PrefixTrieSuggestionProvider(
+        words = EnglishStarterWords.words,
+        ignoreCase = true,
+        stripZwsp = false,
+    ),
+) : InputEngine {
     override val id: String = "en"
     override val displayName: String = "English"
     override val localeTag: String = "en_US"
@@ -59,8 +67,8 @@ class EnglishEngine : InputEngine {
         editor: EditorContext,
         buffer: InputBufferContext,
     ): EngineResult = when (event.code) {
-        KeyCodes.SHIFT -> handleShift(state)
-        KeyCodes.SHIFT_LOCK -> handleShiftLock(state)
+        KeyCodes.SHIFT -> handleShift(state, editor, buffer)
+        KeyCodes.SHIFT_LOCK -> handleShiftLock(state, editor, buffer)
         KeyCodes.SYMBOLS -> handleSymbolsCycle(state, buffer)
         KeyCodes.ALT_SYMBOLS -> handleAltSymbolsToggle(state, buffer)
         KeyCodes.NUM_BAR_EN,
@@ -70,6 +78,7 @@ class EnglishEngine : InputEngine {
             EngineResult(
                 actions = listOf(InputAction.ToggleNumberBar(nextVisible)),
                 nextState = state.copy(numberBarVisible = nextVisible),
+                candidates = suggestFor(buffer.composingText, editor),
             )
         }
 
@@ -81,10 +90,27 @@ class EnglishEngine : InputEngine {
         KeyCodes.CANCEL -> EngineResult(
             actions = listOf(InputAction.HideKeyboard),
             nextState = state,
+            candidates = suggestFor(buffer.composingText, editor),
         )
 
         KeyCodes.SETTINGS -> EngineResult(
             actions = listOf(InputAction.ShowImePicker),
+            nextState = state,
+            candidates = suggestFor(buffer.composingText, editor),
+        )
+
+        KeyCodes.OPEN_SETTINGS -> EngineResult(
+            actions = finishComposingIfActive(buffer) + InputAction.OpenSettings,
+            nextState = state,
+        )
+
+        KeyCodes.HANDWRITING_TOGGLE -> EngineResult(
+            actions = finishComposingIfActive(buffer) + InputAction.ToggleHandwriting,
+            nextState = state,
+        )
+
+        KeyCodes.PASTE -> EngineResult(
+            actions = finishComposingIfActive(buffer) + InputAction.PasteClipboard,
             nextState = state,
         )
 
@@ -108,15 +134,33 @@ class EnglishEngine : InputEngine {
         else -> handleCharacterKey(event, state, editor, buffer)
     }
 
+    override fun onCandidateSelected(
+        candidate: String,
+        state: KeyboardState,
+        editor: EditorContext,
+        buffer: InputBufferContext,
+    ): EngineResult {
+        if (candidate.isEmpty()) {
+            return EngineResult(actions = emptyList(), nextState = state, candidates = emptyList())
+        }
+        return EngineResult(
+            actions = listOf(InputAction.CommitText("$candidate ")),
+            nextState = resetOneShotShift(state),
+            candidates = emptyList(),
+        )
+    }
+
     override fun onBackspace(
         isMultiTapReplace: Boolean,
         state: KeyboardState,
         editor: EditorContext,
         buffer: InputBufferContext,
     ): EngineResult {
+        var nextCandidates = emptyList<String>()
         val actions = if (buffer.composingText.isNotEmpty()) {
             val remaining = buffer.composingText.dropLast(1)
             if (remaining.isNotEmpty()) {
+                nextCandidates = suggestFor(remaining, editor)
                 listOf(InputAction.SetComposingText(remaining, cursorPosition = 1))
             } else {
                 listOf(
@@ -127,10 +171,18 @@ class EnglishEngine : InputEngine {
         } else {
             listOf(InputAction.SendKeyEvent(LogicalKeyCode.DEL))
         }
-        return EngineResult(actions = actions, nextState = state)
+        return EngineResult(
+            actions = actions,
+            nextState = state,
+            candidates = nextCandidates,
+        )
     }
 
-    private fun handleShift(state: KeyboardState): EngineResult {
+    private fun handleShift(
+        state: KeyboardState,
+        editor: EditorContext,
+        buffer: InputBufferContext,
+    ): EngineResult {
         val nextShift = when (state.shiftState) {
             ShiftState.OFF -> ShiftState.SHIFTED
             ShiftState.SHIFTED,
@@ -140,10 +192,15 @@ class EnglishEngine : InputEngine {
         return EngineResult(
             actions = emptyList(),
             nextState = state.copy(shiftState = nextShift),
+            candidates = suggestFor(buffer.composingText, editor),
         )
     }
 
-    private fun handleShiftLock(state: KeyboardState): EngineResult {
+    private fun handleShiftLock(
+        state: KeyboardState,
+        editor: EditorContext,
+        buffer: InputBufferContext,
+    ): EngineResult {
         val nextShift = if (state.shiftState == ShiftState.CAPS_LOCK) {
             ShiftState.OFF
         } else {
@@ -152,6 +209,7 @@ class EnglishEngine : InputEngine {
         return EngineResult(
             actions = emptyList(),
             nextState = state.copy(shiftState = nextShift),
+            candidates = suggestFor(buffer.composingText, editor),
         )
     }
 
@@ -316,8 +374,11 @@ class EnglishEngine : InputEngine {
             resolvedChar.isLetter() &&
             !event.isLongPressSelection
 
+        var nextCandidates = emptyList<String>()
         val actions = if (shouldCompose) {
-            listOf(InputAction.SetComposingText(buffer.composingText + textToEmit, cursorPosition = 1))
+            val nextComposing = buffer.composingText + textToEmit
+            nextCandidates = suggestFor(nextComposing, editor)
+            listOf(InputAction.SetComposingText(nextComposing, cursorPosition = 1))
         } else {
             finishComposingIfActive(buffer) + InputAction.CommitText(textToEmit)
         }
@@ -325,8 +386,16 @@ class EnglishEngine : InputEngine {
         return EngineResult(
             actions = actions,
             nextState = resetOneShotShift(state),
+            candidates = nextCandidates,
         )
     }
+
+    private fun suggestFor(composing: String, editor: EditorContext): List<String> =
+        if (editor.supportsComposing && composing.isNotEmpty()) {
+            suggestionProvider.suggest(composing)
+        } else {
+            emptyList()
+        }
 
     private fun finishComposingIfActive(buffer: InputBufferContext): List<InputAction> =
         if (buffer.composingText.isNotEmpty()) {

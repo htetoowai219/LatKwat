@@ -5,6 +5,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import me.htetoowai.latkwat.core.BurmeseTypingStyle
 import me.htetoowai.latkwat.prefs.ImePreferences
+import me.htetoowai.latkwat.prefs.KeyboardHeightPreset
 import me.htetoowai.latkwat.prefs.SharedPreferencesImePreferences
 import me.htetoowai.latkwat.prefs.ThemeMode
 
@@ -16,6 +17,7 @@ data class SettingsUiState(
     val hapticEnabled: Boolean = true,
     val soundEnabled: Boolean = false,
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
+    val keyboardHeightPreset: KeyboardHeightPreset = KeyboardHeightPreset.BAGAN,
 )
 
 /** Plain state bridge keeping [SettingsUiState] and [ImePreferences] bidirectionally synchronized. */
@@ -67,6 +69,11 @@ class SettingsStateController(
         uiState = readSnapshot()
     }
 
+    fun setKeyboardHeightPreset(preset: KeyboardHeightPreset) {
+        preferences.keyboardHeightPreset = preset
+        uiState = readSnapshot()
+    }
+
     fun dispose() {
         preferences.unregisterListener(listener)
     }
@@ -78,5 +85,6 @@ class SettingsStateController(
         hapticEnabled = preferences.hapticEnabled,
         soundEnabled = preferences.soundEnabled,
         themeMode = preferences.themeMode,
+        keyboardHeightPreset = preferences.keyboardHeightPreset,
     )
 }

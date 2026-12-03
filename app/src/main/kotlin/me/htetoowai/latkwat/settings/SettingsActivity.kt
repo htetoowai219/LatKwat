@@ -19,6 +19,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import me.htetoowai.latkwat.handwriting.HandwritingLanguage
+import me.htetoowai.latkwat.handwriting.HandwritingModelRegistry
+import me.htetoowai.latkwat.handwriting.HandwritingModelStatus
 import me.htetoowai.latkwat.prefs.SharedPreferencesImePreferences
 
 /** Single-screen Compose settings host with live IME status checks and bidirectional preference sync. */
@@ -26,8 +29,17 @@ class SettingsActivity : ComponentActivity() {
 
     private lateinit var preferences: SharedPreferencesImePreferences
     private lateinit var controller: SettingsStateController
+    private val handwritingModelManager = HandwritingModelRegistry.instance
     private var imeStatus by mutableStateOf(ImeStatus(isEnabled = false, isSelected = false))
+    private var handwritingModels by mutableStateOf(
+        HandwritingLanguage.entries.associateWith { handwritingModelManager.getCachedStatus(it) },
+    )
     private var observerRegistered = false
+
+    private val handwritingModelListener: (HandwritingLanguage, HandwritingModelStatus) -> Unit =
+        { language, status ->
+            handwritingModels = handwritingModels.toMutableMap().apply { put(language, status) }
+        }
 
     private val imeSettingsObserver = object : ContentObserver(Handler(Looper.getMainLooper())) {
         override fun onChange(selfChange: Boolean) {
@@ -41,6 +53,7 @@ class SettingsActivity : ComponentActivity() {
 
         preferences = SharedPreferencesImePreferences(this)
         controller = SettingsStateController(preferences)
+        handwritingModelManager.addListener(handwritingModelListener)
         refreshImeStatus()
 
         setContent {
@@ -65,6 +78,10 @@ class SettingsActivity : ComponentActivity() {
                     onHapticChanged = controller::setHapticEnabled,
                     onSoundChanged = controller::setSoundEnabled,
                     onThemeModeSelected = controller::setThemeMode,
+                    onKeyboardHeightSelected = controller::setKeyboardHeightPreset,
+                    handwritingModels = handwritingModels,
+                    onDownloadHandwritingModel = { handwritingModelManager.download(it) },
+                    onDeleteHandwritingModel = { handwritingModelManager.delete(it) },
                 )
             }
         }
@@ -92,6 +109,7 @@ class SettingsActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         refreshImeStatus()
+        refreshHandwritingModels()
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
@@ -110,6 +128,7 @@ class SettingsActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        handwritingModelManager.removeListener(handwritingModelListener)
         if (::controller.isInitialized) {
             controller.dispose()
         }
@@ -118,6 +137,12 @@ class SettingsActivity : ComponentActivity() {
 
     private fun refreshImeStatus() {
         imeStatus = ImeStatusChecker.check(this)
+    }
+
+    private fun refreshHandwritingModels() {
+        for (language in HandwritingLanguage.entries) {
+            handwritingModelManager.checkStatus(language)
+        }
     }
 
     private fun updateSystemBarStyles(isDarkTheme: Boolean) {

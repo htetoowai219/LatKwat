@@ -1,0 +1,31 @@
+# Code Review: Opt-In Offline Handwriting Pad & Model Management (`2026-12-03`)
+
+- **Project Mode:** Prototype / MVP
+- **Scope:** 17 Phase 05 files (uncommitted on `main`)
+- **Reviewer:** Fresh read-only Staff Code Reviewer subagent (`research`, `pro`)
+- **Verdict:** Changes requested
+
+## Summary
+Phase 05 cleanly delivers opt-in offline EN/MY handwriting behind well-isolated test seams (`HandwritingModelManager`, `HandwritingRecognizerClient`, `HandwritingSessionController`), strictly upholds the **zero automatic model downloads** invariant (`RemoteModelManager.download(...)` is reachable solely from explicit Download/Retry clicks in `HandwritingDownloadPromptView` and `SettingsScreen`), and keeps `:core-ime`, `:engine-en`, and `:engine-my` free of `android.*` imports. Two major state/lifecycle sync issues in `LatKwatImeService` (system subtype switches while handwriting is active, and failing to close/invalidate the cached `DigitalInkRecognizer` when a model is deleted) should be addressed before merge, along with five minor edge cases and polish items.
+
+## Major
+### 🟠 System subtype switch while handwriting is open desyncs recognizer language and model-installed state — `app/src/main/kotlin/me/htetoowai/latkwat/ime/LatKwatImeService.kt:488-525`
+- **Problem:** `onCurrentInputMethodSubtypeChanged` switches `keyboardState.activeEngineId` and calls `renderKeyboard()`, which updates `HandwritingPadView`'s visual language hint/Space label (e.g., `"Write Burmese here"` / `"◄  မြန်မာ  ►"`), but never updates `handwritingSession.setLanguage(...)`, never clears ink/candidates, and never calls `openHandwritingSurface()` to verify `isModelDownloaded` for the new language (unlike `handwritingPadCallbacks.onSpaceSwipeSwitch()`).
+- **Impact:** If a user opens `HandwritingPadView` (e.g., with English installed) and switches to Burmese via the Android system IME switcher button, the pad stays open even if the Burmese pack is missing, retains English strokes, and sends new strokes to the English recognizer while displaying Burmese.
+- **Suggested Fix:** In `onCurrentInputMethodSubtypeChanged`, if `surfaceMode != ImeSurfaceMode.KEYBOARD`, clear ink/candidates, call `handwritingSession.setLanguage(activeHandwritingLanguage())`, and re-run `openHandwritingSurface()` (or call `exitHandwritingToKeyboard()`).
+
+### 🟠 Cached `DigitalInkRecognizer` is not closed/invalidated when its model is deleted — `app/src/main/kotlin/me/htetoowai/latkwat/ime/LatKwatImeService.kt:76-98`
+- **Problem:** `LatKwatImeService.handwritingModelListener` ignores `HandwritingModelStatus.NotInstalled` when `surfaceMode == ImeSurfaceMode.KEYBOARD` (or `HANDWRITING_PROMPT`), and never closes or invalidates `handwritingRecognizer` (`app/src/main/kotlin/me/htetoowai/latkwat/handwriting/HandwritingRecognizerClient.kt:81-96`). Meanwhile, `MlKitHandwritingRecognizerClient.getOrCreateRecognizer` returns `cachedRecognizer` whenever `cachedLanguage == language`, keeping `DigitalInkRecognizerImpl` open in memory until `close()` is called.
+- **Impact:** After using handwriting for a language and deleting that pack in Settings, the native recognizer remains pinned in memory for the deleted model, and re-downloading the pack in the same IME process reuses the stale pre-deletion `DigitalInkRecognizer` instance.
+- **Suggested Fix:** Add an `invalidate(language: HandwritingLanguage)` method on `HandwritingRecognizerClient` (or close the cached recognizer) and invoke it in `handwritingModelListener` whenever any language transitions to `HandwritingModelStatus.NotInstalled`.
+
+## Minor & Nits
+- 🟡 `app/src/main/kotlin/me/htetoowai/latkwat/handwriting/HandwritingModelManager.kt:155-159` & `app/src/main/kotlin/me/htetoowai/latkwat/settings/SettingsScreen.kt:512,563-570` — `delete()` and `checkStatus()` failures both map to `HandwritingModelStatus.Error`, which `SettingsScreen` unconditionally renders as `"Download failed"` (`R.string.handwriting_status_error`) with a `"Retry"` button wired to `onDownload`.
+- 🟡 `app/src/main/kotlin/me/htetoowai/latkwat/handwriting/HandwritingModelManager.kt:83-107,141-161` — `checkStatus()` guards against overwriting `Downloading`, but has no per-language sequence/generation guard against an intervening `delete()`: a slower in-flight `isModelDownloaded(true)` callback completing right after `delete()` could overwrite `NotInstalled` back to `Installed`.
+- 🟡 `app/src/main/kotlin/me/htetoowai/latkwat/ui/HandwritingDownloadPromptView.kt:142-160` & `app/src/main/kotlin/me/htetoowai/latkwat/ui/HandwritingPadView.kt:107-118` — `HandwritingDownloadPromptView.onMeasure` uses `MeasureSpec.makeMeasureSpec(preferredHeightPx, MeasureSpec.EXACTLY)` directly instead of `resolveSize(preferredHeightPx, heightMeasureSpec)` (ignoring tighter `AT_MOST` constraints), and both views unconditionally rebuild drawables / call `invalidate()` in `updateState()` even when state is unchanged or `GONE`.
+- ⚪ `app/src/main/kotlin/me/htetoowai/latkwat/ui/HandwritingPadView.kt:166-167,376` — `context.getString(R.string.handwriting_pad_hint, ...)` and `"◄  ${language.shortLabel}  ►"` are allocated inside `onDraw`; caching both formatted strings in `updateState()` avoids per-frame allocations.
+- ⚪ `app/src/main/res/values/strings.xml:62,68-71` — Five unused handwriting string resources (`handwriting_space_label`, `handwriting_cd_keyboard`, `handwriting_cd_space`, `handwriting_cd_backspace`, `handwriting_cd_enter`) are not referenced anywhere.
+
+## Strengths
+- **Strict, auditable opt-in download boundary:** `RemoteModelManager.download(...)` is isolated behind `RemoteModelGateway`/`HandwritingModelManager` and triggered exclusively from the two explicit user clicks (`LatKwatImeService.kt:295`, `SettingsActivity.kt:83`), while `HandwritingModelRegistry.instance` keeps Settings and IME state synchronized across `onResume` checks, downloads, and deletions.
+- **Solid async recognition & touch ergonomics:** `HandwritingSessionController` handles 600 ms post-stroke debounce, monotonic generation filtering for out-of-order ML Kit results, candidate deduplication/capping, and EN/MY commit formatting—paired with primary-pointer stroke isolation, historical point sampling, and y-clamping above the 48 dp bottom bar in `HandwritingPadView`.

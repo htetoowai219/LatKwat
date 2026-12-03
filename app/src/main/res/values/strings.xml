@@ -42,6 +42,30 @@
     <string name="theme_system">System</string>
     <string name="theme_dark">Dark</string>
     <string name="theme_light">Light</string>
+    <string name="keyboard_height_label">Keyboard Height</string>
+    <string name="keyboard_height_compact">Compact</string>
+    <string name="keyboard_height_bagan">Bagan</string>
+    <string name="keyboard_height_tall">Tall</string>
+
+    <string name="section_handwriting_models">Handwriting Models</string>
+    <string name="handwriting_lang_english">English</string>
+    <string name="handwriting_lang_burmese">Burmese</string>
+    <string name="handwriting_prompt_title">Download %1$s handwriting pack (~20 MB)?</string>
+    <string name="handwriting_prompt_subtitle">Works completely offline after download.</string>
+    <string name="handwriting_prompt_downloading">Downloading %1$s handwriting pack…</string>
+    <string name="handwriting_prompt_error">Download failed. Check your connection and try again.</string>
+    <string name="handwriting_action_download">Download</string>
+    <string name="handwriting_action_retry">Retry</string>
+    <string name="handwriting_action_delete">Delete</string>
+    <string name="handwriting_action_back_to_keyboard">Back to Keyboard</string>
+    <string name="handwriting_pad_hint">Write %1$s here</string>
+    <string name="handwriting_status_not_installed">Not installed (~20 MB)</string>
+    <string name="handwriting_status_downloading">Downloading…</string>
+    <string name="handwriting_status_installed">Installed</string>
+    <string name="handwriting_status_error">Download failed</string>
+    <string name="handwriting_status_delete_error">Delete failed</string>
+    <string name="handwriting_status_check_error">Status check failed</string>
+    <string name="handwriting_status_checking">Checking…</string>
 
     <string name="test_input_placeholder">Try typing English or မြန်မာ here…</string>
     <string name="test_input_clear">Clear test text</string>

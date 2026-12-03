@@ -38,6 +38,12 @@ sealed interface InputAction {
 
     data object ShowImePicker : InputAction
 
+    data object OpenSettings : InputAction
+
+    data object ToggleHandwriting : InputAction
+
+    data object PasteClipboard : InputAction
+
     data class ToggleNumberBar(val visible: Boolean) : InputAction
 
     data object NoOp : InputAction

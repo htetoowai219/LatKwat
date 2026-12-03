@@ -26,6 +26,7 @@ object KeyIconPainter {
     }
 
     private val path = Path()
+    private val tempRect = RectF()
 
     fun drawShift(
         canvas: Canvas,
@@ -314,6 +315,102 @@ object KeyIconPainter {
         strokePaint.strokeWidth = maxStroke(size) * 0.85f
         canvas.drawLine(cx - plusArm, plusCy, cx + plusArm, plusCy, strokePaint)
         canvas.drawLine(cx, plusCy - plusArm, cx, plusCy + plusArm, strokePaint)
+    }
+
+    /** Draws a crisp angled stylus pen with an ink stroke for Row 0 Handwriting Toggle. */
+    fun drawHandwriting(
+        canvas: Canvas,
+        cx: Float,
+        cy: Float,
+        size: Float,
+        color: Int,
+    ) {
+        val sw = maxStroke(size) * 0.92f
+        strokePaint.color = color
+        strokePaint.strokeWidth = sw
+
+        // Angled stylus body pointing toward bottom-left tip
+        val tipX = cx - size * 0.34f
+        val tipY = cy + size * 0.32f
+        val topRightX = cx + size * 0.28f
+        val topRightY = cy - size * 0.34f
+        val bodyHalf = size * 0.11f
+
+        path.reset()
+        path.moveTo(tipX, tipY)
+        path.lineTo(tipX + size * 0.08f, tipY - size * 0.22f)
+        path.lineTo(topRightX - bodyHalf, topRightY - bodyHalf)
+        path.lineTo(topRightX + bodyHalf, topRightY + bodyHalf)
+        path.lineTo(tipX + size * 0.22f, tipY - size * 0.08f)
+        path.close()
+        canvas.drawPath(path, strokePaint)
+
+        // Small horizontal ink baseline beside the nib
+        canvas.drawLine(tipX + size * 0.18f, tipY + size * 0.06f, cx + size * 0.42f, tipY + size * 0.06f, strokePaint)
+    }
+
+    /** Draws a minimal keyboard icon for switching back from handwriting pad to the keyboard. */
+    fun drawKeyboard(
+        canvas: Canvas,
+        cx: Float,
+        cy: Float,
+        size: Float,
+        color: Int,
+    ) {
+        val sw = maxStroke(size) * 0.88f
+        strokePaint.color = color
+        strokePaint.strokeWidth = sw
+        fillPaint.color = color
+
+        val halfW = size * 0.44f
+        val halfH = size * 0.30f
+        tempRect.set(cx - halfW, cy - halfH, cx + halfW, cy + halfH)
+        canvas.drawRoundRect(tempRect, size * 0.08f, size * 0.08f, strokePaint)
+
+        val dotR = (size * 0.055f).coerceAtLeast(1.4f)
+        val row1Y = cy - halfH * 0.38f
+        val row2Y = cy + halfH * 0.06f
+        val cols = 4
+        val stepX = (halfW * 1.44f) / (cols - 1)
+        val startX = cx - halfW * 0.72f
+        for (c in 0 until cols) {
+            val dx = startX + c * stepX
+            canvas.drawCircle(dx, row1Y, dotR, fillPaint)
+            canvas.drawCircle(dx, row2Y, dotR, fillPaint)
+        }
+        val spaceY = cy + halfH * 0.48f
+        canvas.drawLine(cx - halfW * 0.45f, spaceY, cx + halfW * 0.45f, spaceY, strokePaint)
+    }
+
+    /** Draws a minimal clipboard outline for Row 0 Paste. */
+    fun drawPaste(
+        canvas: Canvas,
+        cx: Float,
+        cy: Float,
+        size: Float,
+        color: Int,
+    ) {
+        val sw = maxStroke(size) * 0.92f
+        strokePaint.color = color
+        strokePaint.strokeWidth = sw
+
+        val halfW = size * 0.32f
+        val halfH = size * 0.40f
+        val boardTop = cy - halfH + size * 0.08f
+        val boardBottom = cy + halfH
+        tempRect.set(cx - halfW, boardTop, cx + halfW, boardBottom)
+        canvas.drawRoundRect(tempRect, size * 0.08f, size * 0.08f, strokePaint)
+
+        // Top clipboard clip tab
+        val clipW = size * 0.30f
+        val clipH = size * 0.16f
+        tempRect.set(
+            cx - clipW * 0.5f,
+            boardTop - clipH * 0.55f,
+            cx + clipW * 0.5f,
+            boardTop + clipH * 0.45f,
+        )
+        canvas.drawRoundRect(tempRect, size * 0.04f, size * 0.04f, strokePaint)
     }
 
     private fun drawHorizontalArrow(

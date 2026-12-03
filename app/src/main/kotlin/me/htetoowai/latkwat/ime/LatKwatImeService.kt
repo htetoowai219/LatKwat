@@ -1,6 +1,8 @@
 package me.htetoowai.latkwat.ime
 
+import android.content.ClipboardManager
 import android.content.Context
+import android.content.Intent
 import android.content.res.Configuration
 import android.inputmethodservice.InputMethodService
 import android.os.Build
@@ -11,6 +13,7 @@ import android.view.inputmethod.InputMethodManager
 import android.view.inputmethod.InputMethodSubtype
 import androidx.core.view.WindowCompat
 import java.util.Locale
+import me.htetoowai.latkwat.R
 import me.htetoowai.latkwat.core.EditorContext
 import me.htetoowai.latkwat.core.EngineKeyEvent
 import me.htetoowai.latkwat.core.EngineRegistry
@@ -26,13 +29,27 @@ import me.htetoowai.latkwat.core.PopupItem
 import me.htetoowai.latkwat.core.ShiftState
 import me.htetoowai.latkwat.engine.en.EnglishEngine
 import me.htetoowai.latkwat.engine.my.BurmeseEngine
+import me.htetoowai.latkwat.handwriting.HandlerDebounceScheduler
+import me.htetoowai.latkwat.handwriting.HandwritingLanguage
+import me.htetoowai.latkwat.handwriting.HandwritingModelManager
+import me.htetoowai.latkwat.handwriting.HandwritingModelRegistry
+import me.htetoowai.latkwat.handwriting.HandwritingModelStatus
+import me.htetoowai.latkwat.handwriting.HandwritingRecognizerClient
+import me.htetoowai.latkwat.handwriting.HandwritingSessionController
+import me.htetoowai.latkwat.handwriting.InkStroke
+import me.htetoowai.latkwat.handwriting.MlKitHandwritingRecognizerClient
 import me.htetoowai.latkwat.prefs.ImePreferences
 import me.htetoowai.latkwat.prefs.SharedPreferencesImePreferences
+import me.htetoowai.latkwat.settings.SettingsActivity
+import me.htetoowai.latkwat.ui.HandwritingDownloadPromptView
+import me.htetoowai.latkwat.ui.HandwritingPadView
+import me.htetoowai.latkwat.ui.ImeContainerView
+import me.htetoowai.latkwat.ui.ImeSurfaceMode
 import me.htetoowai.latkwat.ui.KeyboardTheme
 import me.htetoowai.latkwat.ui.KeyboardView
 
 /**
- * Thin Android [InputMethodService] shell bridging [KeyboardView],
+ * Thin Android [InputMethodService] shell bridging [ImeContainerView] / [KeyboardView],
  * [EngineRegistry], [ImeActionExecutor], and [ImePreferences].
  */
 class LatKwatImeService : InputMethodService() {
@@ -41,13 +58,47 @@ class LatKwatImeService : InputMethodService() {
     private lateinit var registry: EngineRegistry
     private val actionExecutor = ImeActionExecutor()
 
-    private var keyboardView: KeyboardView? = null
+    private var imeContainerView: ImeContainerView? = null
+    private var currentCandidates: List<String> = emptyList()
     private var keyboardState: KeyboardState = KeyboardState()
     private var editorContext: EditorContext = EditorContext()
     private var hasSelection: Boolean = false
     private var suppressPrefRender: Boolean = false
     private val subtypeSyncGuard = SubtypeSyncGuard()
     private val selectionSyncTracker = SelectionSyncTracker()
+
+    private val handwritingModelManager: HandwritingModelManager = HandwritingModelRegistry.instance
+    private var handwritingRecognizer: HandwritingRecognizerClient? = null
+    private lateinit var handwritingSession: HandwritingSessionController
+    private var surfaceMode: ImeSurfaceMode = ImeSurfaceMode.KEYBOARD
+    private var handwritingCheckToken: Long = 0L
+
+    private val handwritingModelListener: (HandwritingLanguage, HandwritingModelStatus) -> Unit =
+        { language, status ->
+            if (status == HandwritingModelStatus.NotInstalled) {
+                handwritingRecognizer?.invalidate(language)
+            }
+            if (language == activeHandwritingLanguage()) {
+                when (surfaceMode) {
+                    ImeSurfaceMode.HANDWRITING_PROMPT -> {
+                        if (status == HandwritingModelStatus.Installed) {
+                            enterHandwritingPad()
+                        } else {
+                            renderKeyboard()
+                        }
+                    }
+
+                    ImeSurfaceMode.HANDWRITING_PAD -> {
+                        if (status == HandwritingModelStatus.NotInstalled) {
+                            clearHandwritingInkAndCandidates()
+                            setSurfaceMode(ImeSurfaceMode.HANDWRITING_PROMPT)
+                        }
+                    }
+
+                    ImeSurfaceMode.KEYBOARD -> Unit
+                }
+            }
+        }
 
     private val preferenceListener: (String) -> Unit = { key ->
         if (!suppressPrefRender) {
@@ -56,10 +107,11 @@ class LatKwatImeService : InputMethodService() {
                     currentInputConnection?.finishComposingText()
                 }
                 actionExecutor.resetComposingMirror()
+                updateCandidates(emptyList())
                 if (::registry.isInitialized) {
                     registry.activeEngine(keyboardState.activeEngineId).onCursorMoved()
                 }
-                keyboardView?.cancelTransientInteractions()
+                imeContainerView?.cancelTransientInteractions()
             }
             applyPreferenceFlags()
             renderKeyboard()
@@ -80,7 +132,8 @@ class LatKwatImeService : InputMethodService() {
             } finally {
                 suppressPrefRender = false
             }
-            keyboardView?.cancelTransientInteractions()
+            imeContainerView?.cancelTransientInteractions()
+            imeContainerView?.clearStatusHint()
             val nextEngine = registry.activeEngine(nextId)
             keyboardState = nextEngine.onReset(
                 state = keyboardState.copy(
@@ -92,11 +145,12 @@ class LatKwatImeService : InputMethodService() {
             )
             actionExecutor.resetComposingMirror()
             selectionSyncTracker.reset()
+            updateCandidates(emptyList())
             syncSystemSubtype(nextEngine.id, nextEngine.localeTag)
         }
 
         override fun onHideKeyboard() {
-            keyboardView?.cancelTransientInteractions()
+            imeContainerView?.cancelTransientInteractions()
             requestHideSelf(0)
         }
 
@@ -106,12 +160,69 @@ class LatKwatImeService : InputMethodService() {
         }
 
         override fun onToggleNumberBar(visible: Boolean) {
+            if (visible) imeContainerView?.clearStatusHint()
             suppressPrefRender = true
             try {
                 preferences.numberBarVisible = visible
             } finally {
                 suppressPrefRender = false
             }
+        }
+
+        override fun onOpenSettings() {
+            val intent = Intent(this@LatKwatImeService, SettingsActivity::class.java).apply {
+                addFlags(
+                    Intent.FLAG_ACTIVITY_NEW_TASK or
+                        Intent.FLAG_ACTIVITY_SINGLE_TOP or
+                        Intent.FLAG_ACTIVITY_CLEAR_TOP,
+                )
+            }
+            try {
+                startActivity(intent)
+            } catch (_: RuntimeException) {
+                // Ignore if system blocks background activity launch during teardown.
+            }
+        }
+
+        override fun onToggleHandwriting() {
+            if (surfaceMode != ImeSurfaceMode.KEYBOARD) {
+                exitHandwritingToKeyboard()
+            } else {
+                openHandwritingSurface()
+            }
+        }
+
+        override fun onPasteClipboard() {
+            val ic = currentInputConnection
+            var pasted = false
+            if (ic != null) {
+                pasted = try {
+                    ic.performContextMenuAction(android.R.id.paste)
+                } catch (_: RuntimeException) {
+                    false
+                }
+                if (!pasted) {
+                    val cm = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                    val clipText = try {
+                        cm?.primaryClip
+                            ?.takeIf { it.itemCount > 0 }
+                            ?.getItemAt(0)
+                            ?.coerceToText(this@LatKwatImeService)
+                            ?.toString()
+                    } catch (_: RuntimeException) {
+                        null
+                    }
+                    if (!clipText.isNullOrEmpty()) {
+                        ic.commitText(clipText, 1)
+                    }
+                }
+            }
+            actionExecutor.resetComposingMirror()
+            selectionSyncTracker.reset()
+            if (::registry.isInitialized) {
+                registry.activeEngine(keyboardState.activeEngineId).onCursorMoved()
+            }
+            updateCandidates(emptyList())
         }
     }
 
@@ -182,6 +293,64 @@ class LatKwatImeService : InputMethodService() {
         }
     }
 
+    private val handwritingPromptCallbacks = object : HandwritingDownloadPromptView.Callbacks {
+        override fun onDownloadClick() {
+            handwritingModelManager.download(activeHandwritingLanguage())
+        }
+
+        override fun onBackToKeyboardClick() {
+            exitHandwritingToKeyboard()
+        }
+    }
+
+    private val handwritingPadCallbacks = object : HandwritingPadView.Callbacks {
+        override fun onStrokeCompleted(stroke: InkStroke) {
+            handwritingSession.addStroke(stroke)
+        }
+
+        override fun onKeyboardToggle() {
+            exitHandwritingToKeyboard()
+        }
+
+        override fun onSpaceTap() {
+            val top = handwritingSession.topCandidate()
+            clearHandwritingInkAndCandidates()
+            commitHandwritingText(if (top != null) "$top " else " ")
+        }
+
+        override fun onSpaceSwipeSwitch() {
+            clearHandwritingInkAndCandidates()
+            serviceCallbacks.onSwitchEngine(null)
+            handwritingSession.setLanguage(activeHandwritingLanguage())
+            renderKeyboard()
+            openHandwritingSurface()
+        }
+
+        override fun onBackspaceTap() {
+            if (handwritingSession.hasPendingInput()) {
+                clearHandwritingInkAndCandidates()
+            } else {
+                viewCallbacks.onBackspaceRepeat(isShifted = false)
+            }
+        }
+
+        override fun onEnterTap() {
+            val top = handwritingSession.topCandidate()
+            clearHandwritingInkAndCandidates()
+            if (top != null) {
+                commitHandwritingText(top)
+            }
+            val engine = registry.activeEngine(keyboardState.activeEngineId)
+            val result = engine.onKey(
+                event = EngineKeyEvent(code = KeyCodes.ENTER),
+                state = keyboardState,
+                editor = editorContext,
+                buffer = readBufferContext(),
+            )
+            applyEngineResult(result)
+        }
+    }
+
     override fun onCreate() {
         super.onCreate()
         preferences = SharedPreferencesImePreferences(this)
@@ -193,22 +362,44 @@ class LatKwatImeService : InputMethodService() {
             burmeseTypingStyle = preferences.burmeseTypingStyle,
             doubleTapEnabled = preferences.doubleTapEnabled,
         )
+        val recognizer = MlKitHandwritingRecognizerClient().also { handwritingRecognizer = it }
+        handwritingSession = HandwritingSessionController(
+            recognizer = recognizer,
+            scheduler = HandlerDebounceScheduler(),
+            initialLanguage = activeHandwritingLanguage(),
+        ) { sessionState ->
+            if (surfaceMode == ImeSurfaceMode.HANDWRITING_PAD) {
+                updateCandidates(sessionState.candidates)
+            }
+        }
+        handwritingModelManager.addListener(handwritingModelListener)
     }
 
     override fun onCreateInputView(): View {
-        val view = KeyboardView(this).apply {
-            callbacks = viewCallbacks
+        val container = ImeContainerView(this).apply {
+            keyboardView.callbacks = viewCallbacks
+            handwritingPromptView.callbacks = handwritingPromptCallbacks
+            handwritingPadView.callbacks = handwritingPadCallbacks
+            onCandidateSelected = ::handleCandidateSelected
+            onNumberBarDigitTap = { digit ->
+                viewCallbacks.onKeyTap(digit, null, SystemClock.uptimeMillis())
+            }
         }
-        keyboardView = view
+        imeContainerView = container
+        container.setSurfaceMode(surfaceMode)
         applyPreferenceFlags()
         renderKeyboard()
-        return view
+        container.setCandidates(currentCandidates)
+        return container
     }
 
     override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
         super.onStartInputView(info, restarting)
-        keyboardView?.cancelTransientInteractions()
+        exitHandwritingToKeyboard()
+        imeContainerView?.cancelTransientInteractions()
+        imeContainerView?.clearStatusHint()
         actionExecutor.resetComposingMirror()
+        updateCandidates(emptyList())
         subtypeSyncGuard.clear()
         val initialCursor = if (info != null && info.initialSelStart == info.initialSelEnd && info.initialSelEnd >= 0) {
             info.initialSelEnd
@@ -261,15 +452,17 @@ class LatKwatImeService : InputMethodService() {
 
             SelectionSyncTracker.UpdateEffect.CLEAR_COMPOSING_AND_CURSOR_MOVED -> {
                 actionExecutor.resetComposingMirror()
+                updateCandidates(emptyList())
                 activeEngine.onCursorMoved()
-                keyboardView?.cancelTransientInteractions()
+                imeContainerView?.cancelTransientInteractions()
             }
 
             SelectionSyncTracker.UpdateEffect.FINISH_COMPOSING_AND_CURSOR_MOVED -> {
                 currentInputConnection?.finishComposingText()
                 actionExecutor.resetComposingMirror()
+                updateCandidates(emptyList())
                 activeEngine.onCursorMoved()
-                keyboardView?.cancelTransientInteractions()
+                imeContainerView?.cancelTransientInteractions()
             }
 
             SelectionSyncTracker.UpdateEffect.CURSOR_MOVED -> {
@@ -312,7 +505,9 @@ class LatKwatImeService : InputMethodService() {
         }
         actionExecutor.resetComposingMirror()
         selectionSyncTracker.reset()
-        keyboardView?.cancelTransientInteractions()
+        updateCandidates(emptyList())
+        imeContainerView?.clearStatusHint()
+        imeContainerView?.cancelTransientInteractions()
 
         suppressPrefRender = true
         try {
@@ -329,25 +524,41 @@ class LatKwatImeService : InputMethodService() {
             ),
             editor = editorContext,
         )
-        renderKeyboard()
+        if (surfaceMode != ImeSurfaceMode.KEYBOARD) {
+            clearHandwritingInkAndCandidates()
+            handwritingSession.setLanguage(activeHandwritingLanguage())
+            renderKeyboard()
+            openHandwritingSurface()
+        } else {
+            renderKeyboard()
+        }
     }
 
     override fun onFinishInputView(finishingInput: Boolean) {
-        keyboardView?.cancelTransientInteractions()
+        exitHandwritingToKeyboard()
+        imeContainerView?.cancelTransientInteractions()
+        imeContainerView?.clearStatusHint()
         actionExecutor.resetComposingMirror()
         selectionSyncTracker.reset()
+        updateCandidates(emptyList())
         hasSelection = false
         super.onFinishInputView(finishingInput)
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
-        keyboardView?.cancelTransientInteractions()
+        imeContainerView?.cancelTransientInteractions()
         renderKeyboard()
     }
 
     override fun onDestroy() {
-        keyboardView?.cancelTransientInteractions()
+        handwritingModelManager.removeListener(handwritingModelListener)
+        if (::handwritingSession.isInitialized) {
+            handwritingSession.cancelPending()
+        }
+        handwritingRecognizer?.close()
+        handwritingRecognizer = null
+        imeContainerView?.cancelTransientInteractions()
         if (::preferences.isInitialized) {
             preferences.unregisterListener(preferenceListener)
         }
@@ -365,6 +576,101 @@ class LatKwatImeService : InputMethodService() {
         )
     }
 
+    private fun handleCandidateSelected(candidate: String) {
+        if (surfaceMode == ImeSurfaceMode.HANDWRITING_PAD) {
+            val commit = HandwritingSessionController.formatCommitText(activeHandwritingLanguage(), candidate)
+            clearHandwritingInkAndCandidates()
+            commitHandwritingText(commit)
+            return
+        }
+        val engine = registry.activeEngine(keyboardState.activeEngineId)
+        val result = engine.onCandidateSelected(
+            candidate = candidate,
+            state = keyboardState,
+            editor = editorContext,
+            buffer = readBufferContext(),
+        )
+        applyEngineResult(result)
+    }
+
+    private fun activeHandwritingLanguage(): HandwritingLanguage =
+        HandwritingLanguage.fromEngineId(keyboardState.activeEngineId)
+
+    private fun openHandwritingSurface() {
+        if (actionExecutor.composingText.isNotEmpty()) {
+            currentInputConnection?.finishComposingText()
+        }
+        actionExecutor.resetComposingMirror()
+        selectionSyncTracker.reset()
+        registry.activeEngine(keyboardState.activeEngineId).onCursorMoved()
+        imeContainerView?.clearStatusHint()
+        updateCandidates(emptyList())
+
+        val lang = activeHandwritingLanguage()
+        handwritingSession.setLanguage(lang)
+        imeContainerView?.handwritingPadView?.clearInk()
+
+        val cached = handwritingModelManager.getCachedStatus(lang)
+        if (cached == HandwritingModelStatus.Installed) {
+            enterHandwritingPad()
+        } else if (cached != HandwritingModelStatus.Unknown) {
+            setSurfaceMode(ImeSurfaceMode.HANDWRITING_PROMPT)
+        }
+
+        val token = ++handwritingCheckToken
+        handwritingModelManager.checkStatus(lang) { status ->
+            if (token != handwritingCheckToken || lang != activeHandwritingLanguage()) {
+                return@checkStatus
+            }
+            if (status == HandwritingModelStatus.Installed) {
+                enterHandwritingPad()
+            } else {
+                setSurfaceMode(ImeSurfaceMode.HANDWRITING_PROMPT)
+            }
+        }
+    }
+
+    private fun enterHandwritingPad() {
+        clearHandwritingInkAndCandidates()
+        setSurfaceMode(ImeSurfaceMode.HANDWRITING_PAD)
+    }
+
+    private fun exitHandwritingToKeyboard() {
+        handwritingCheckToken++
+        clearHandwritingInkAndCandidates()
+        imeContainerView?.clearStatusHint()
+        setSurfaceMode(ImeSurfaceMode.KEYBOARD)
+    }
+
+    private fun setSurfaceMode(mode: ImeSurfaceMode) {
+        surfaceMode = mode
+        imeContainerView?.setSurfaceMode(mode)
+        renderKeyboard()
+    }
+
+    private fun clearHandwritingInkAndCandidates() {
+        if (::handwritingSession.isInitialized) {
+            handwritingSession.clear()
+        }
+        imeContainerView?.handwritingPadView?.clearInk()
+        updateCandidates(emptyList())
+    }
+
+    private fun commitHandwritingText(text: String) {
+        selectionSyncTracker.recordLocalActions(
+            actions = listOf(InputAction.CommitText(text)),
+            composingBefore = "",
+            hasSelectionBefore = hasSelection,
+        )
+        currentInputConnection?.commitText(text, 1)
+        registry.activeEngine(keyboardState.activeEngineId).onCursorMoved()
+    }
+
+    private fun updateCandidates(candidates: List<String>) {
+        currentCandidates = candidates
+        imeContainerView?.setCandidates(candidates)
+    }
+
     private fun applyEngineResult(result: EngineResult) {
         val previousState = keyboardState
         val composingBefore = actionExecutor.composingText
@@ -375,6 +681,7 @@ class LatKwatImeService : InputMethodService() {
             composingBefore = composingBefore,
             hasSelectionBefore = hadSelection,
         )
+        updateCandidates(result.candidates)
         actionExecutor.execute(
             actions = result.actions,
             inputConnection = currentInputConnection,
@@ -387,25 +694,29 @@ class LatKwatImeService : InputMethodService() {
 
     private fun applyPreferenceFlags() {
         keyboardState = PreferenceSyncPolicy.applyPreferences(keyboardState, preferences)
-        keyboardView?.let { view ->
-            view.hapticEnabled = preferences.hapticEnabled
-            view.soundEnabled = preferences.soundEnabled
-        }
+        imeContainerView?.applyFeedbackPreferences(
+            hapticEnabled = preferences.hapticEnabled,
+            soundEnabled = preferences.soundEnabled,
+        )
     }
 
     private fun renderKeyboard() {
-        val view = keyboardView ?: return
+        val container = imeContainerView ?: return
         val engine = registry.activeEngine(keyboardState.activeEngineId)
         val layout = engine.getLayout(keyboardState, editorContext)
         val theme = KeyboardTheme.fromConfiguration(resources.configuration, preferences.themeMode)
-        view.updateState(
+        val hwLang = activeHandwritingLanguage()
+        container.updateState(
             layout = layout,
             state = keyboardState,
             editorContext = editorContext,
             theme = theme,
+            heightPreset = preferences.keyboardHeightPreset,
+            handwritingLanguage = hwLang,
+            handwritingModelStatus = handwritingModelManager.getCachedStatus(hwLang),
         )
         window?.window?.let { imeWindow ->
-            WindowCompat.getInsetsController(imeWindow, view).isAppearanceLightNavigationBars =
+            WindowCompat.getInsetsController(imeWindow, container).isAppearanceLightNavigationBars =
                 (theme == KeyboardTheme.Light)
         }
     }
