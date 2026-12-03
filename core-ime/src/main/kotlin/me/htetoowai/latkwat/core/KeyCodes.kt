@@ -1,0 +1,26 @@
+package me.htetoowai.latkwat.core
+
+/** Canonical logical and functional keycodes shared across IME shell and script engines. */
+object KeyCodes {
+    const val NONE: Int = 0
+    const val SHIFT: Int = -1
+    const val SYMBOLS: Int = -2
+    const val CANCEL: Int = -3
+    const val DELETE: Int = -5
+    const val ALT_SYMBOLS: Int = -6
+    const val DELETE_WORD: Int = -7
+    const val DOMAIN: Int = -9
+    const val ENTER: Int = 10
+    const val SHIFT_LOCK: Int = -14
+    const val ARROW_LEFT: Int = -20
+    const val ARROW_RIGHT: Int = -21
+    const val ARROW_UP: Int = -22
+    const val ARROW_DOWN: Int = -23
+    const val SPACE: Int = 32
+    const val NUM_BAR_EN: Int = -82
+    const val NUM_BAR_MY: Int = -83
+    const val GLOBE: Int = -99
+    const val SETTINGS: Int = -100
+    const val TAB: Int = 9
+    const val ESC: Int = 27
+}

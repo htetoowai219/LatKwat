@@ -1,0 +1,8 @@
+.local-ref/
+*.apk
+*.apks
+.gradle/
+build/
+local.properties
+.idea/
+*.iml

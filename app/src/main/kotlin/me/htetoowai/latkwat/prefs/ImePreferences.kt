@@ -1,0 +1,97 @@
+package me.htetoowai.latkwat.prefs
+
+import android.content.Context
+import android.content.SharedPreferences
+
+/** Theme preference controlling light/dark keyboard palette selection. */
+enum class ThemeMode {
+    SYSTEM,
+    DARK,
+    LIGHT,
+    ;
+
+    companion object {
+        fun fromStored(value: String?): ThemeMode =
+            entries.firstOrNull { it.name == value } ?: SYSTEM
+    }
+}
+
+/** Reactive settings contract shared between the IME service and future Settings UI. */
+interface ImePreferences {
+    var themeMode: ThemeMode
+    var numberBarVisible: Boolean
+    var hapticEnabled: Boolean
+    var soundEnabled: Boolean
+    var activeEngineId: String
+
+    fun registerListener(listener: (key: String) -> Unit)
+    fun unregisterListener(listener: (key: String) -> Unit)
+}
+
+/** Synchronous [SharedPreferences] implementation for zero-flicker IME startup. */
+class SharedPreferencesImePreferences(context: Context) : ImePreferences {
+
+    private val prefs: SharedPreferences =
+        context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+
+    private val listeners = linkedSetOf<(String) -> Unit>()
+
+    // Retain strong reference because SharedPreferences keeps listeners in a WeakHashMap.
+    private val spListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+        if (key != null) {
+            listeners.toList().forEach { it.invoke(key) }
+        }
+    }
+
+    init {
+        prefs.registerOnSharedPreferenceChangeListener(spListener)
+    }
+
+    override var themeMode: ThemeMode
+        get() = ThemeMode.fromStored(prefs.getString(KEY_THEME_MODE, ThemeMode.SYSTEM.name))
+        set(value) {
+            prefs.edit().putString(KEY_THEME_MODE, value.name).apply()
+        }
+
+    override var numberBarVisible: Boolean
+        get() = prefs.getBoolean(KEY_NUMBER_BAR_VISIBLE, false)
+        set(value) {
+            prefs.edit().putBoolean(KEY_NUMBER_BAR_VISIBLE, value).apply()
+        }
+
+    override var hapticEnabled: Boolean
+        get() = prefs.getBoolean(KEY_HAPTIC_ENABLED, true)
+        set(value) {
+            prefs.edit().putBoolean(KEY_HAPTIC_ENABLED, value).apply()
+        }
+
+    override var soundEnabled: Boolean
+        get() = prefs.getBoolean(KEY_SOUND_ENABLED, false)
+        set(value) {
+            prefs.edit().putBoolean(KEY_SOUND_ENABLED, value).apply()
+        }
+
+    override var activeEngineId: String
+        get() = prefs.getString(KEY_ACTIVE_ENGINE_ID, DEFAULT_ENGINE_ID) ?: DEFAULT_ENGINE_ID
+        set(value) {
+            prefs.edit().putString(KEY_ACTIVE_ENGINE_ID, value).apply()
+        }
+
+    override fun registerListener(listener: (key: String) -> Unit) {
+        listeners.add(listener)
+    }
+
+    override fun unregisterListener(listener: (key: String) -> Unit) {
+        listeners.remove(listener)
+    }
+
+    companion object {
+        const val PREFS_NAME = "latkwat_prefs"
+        const val KEY_THEME_MODE = "pref_theme_mode"
+        const val KEY_NUMBER_BAR_VISIBLE = "pref_number_bar_visible"
+        const val KEY_HAPTIC_ENABLED = "pref_haptic_enabled"
+        const val KEY_SOUND_ENABLED = "pref_sound_enabled"
+        const val KEY_ACTIVE_ENGINE_ID = "pref_active_engine_id"
+        private const val DEFAULT_ENGINE_ID = "en"
+    }
+}

@@ -1,0 +1,48 @@
+package me.htetoowai.latkwat.core
+
+/** Read-only snapshot of the current composing buffer and text preceding the cursor. */
+data class InputBufferContext(
+    val composingText: String = "",
+    val textBeforeCursor: String = "",
+    val hasSelection: Boolean = false,
+)
+
+/** Normalized key input event passed to an [InputEngine]. */
+data class EngineKeyEvent(
+    val code: Int,
+    val outputText: String? = null,
+    val isShifted: Boolean = false,
+    val isLongPressSelection: Boolean = false,
+)
+
+/** Pure result returned by [InputEngine] key/backspace handlers. */
+data class EngineResult(
+    val actions: List<InputAction>,
+    val nextState: KeyboardState,
+    val candidates: List<String> = emptyList(),
+)
+
+/** Pluggable pure-Kotlin script/language engine contract. */
+interface InputEngine {
+    val id: String
+    val displayName: String
+    val numberBarDigits: List<KeySpec>
+
+    fun getLayout(state: KeyboardState, editor: EditorContext): KeyboardLayout
+
+    fun onKey(
+        event: EngineKeyEvent,
+        state: KeyboardState,
+        editor: EditorContext,
+        buffer: InputBufferContext,
+    ): EngineResult
+
+    fun onBackspace(
+        isMultiTapReplace: Boolean,
+        state: KeyboardState,
+        editor: EditorContext,
+        buffer: InputBufferContext,
+    ): EngineResult
+
+    fun onReset(state: KeyboardState, editor: EditorContext): KeyboardState
+}
