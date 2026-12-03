@@ -1,6 +1,9 @@
 .local-ref/
 *.apk
 *.apks
+*.jks
+*.keystore
+keystore.properties
 .gradle/
 build/
 local.properties

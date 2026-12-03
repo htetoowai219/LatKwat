@@ -1,8 +1,30 @@
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
     alias(libs.plugins.kotlin.compose)
 }
+
+val keystorePropertiesFile = rootProject.file("keystore.properties")
+val keystoreProperties = Properties().apply {
+    if (keystorePropertiesFile.exists()) {
+        keystorePropertiesFile.inputStream().use(::load)
+    }
+}
+
+val releaseStoreFile = (keystoreProperties.getProperty("storeFile")
+    ?: System.getenv("LATKWAT_STORE_FILE"))?.takeIf { it.isNotBlank() }
+val releaseStorePassword = (keystoreProperties.getProperty("storePassword")
+    ?: System.getenv("LATKWAT_STORE_PASSWORD"))?.takeIf { it.isNotBlank() }
+val releaseKeyAlias = (keystoreProperties.getProperty("keyAlias")
+    ?: System.getenv("LATKWAT_KEY_ALIAS"))?.takeIf { it.isNotBlank() }
+val releaseKeyPassword = (keystoreProperties.getProperty("keyPassword")
+    ?: System.getenv("LATKWAT_KEY_PASSWORD"))?.takeIf { it.isNotBlank() }
+val hasReleaseSigning = releaseStoreFile != null &&
+    releaseStorePassword != null &&
+    releaseKeyAlias != null &&
+    releaseKeyPassword != null
 
 android {
     namespace = "me.htetoowai.latkwat"
@@ -16,9 +38,23 @@ android {
         versionName = "0.1.0"
     }
 
+    if (hasReleaseSigning) {
+        signingConfigs {
+            create("release") {
+                storeFile = file(releaseStoreFile!!)
+                storePassword = releaseStorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
+            }
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = false
+            if (hasReleaseSigning) {
+                signingConfig = signingConfigs.getByName("release")
+            }
         }
     }
 
