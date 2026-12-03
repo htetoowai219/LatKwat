@@ -9,3 +9,6 @@ build/
 local.properties
 .idea/
 *.iml
+docs/
+*-spec.md
+SPEC*.md
