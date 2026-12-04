@@ -15,7 +15,9 @@ import me.htetoowai.latkwat.core.BurmeseTypingStyle
 import me.htetoowai.latkwat.prefs.CustomThemeColorSlot
 import me.htetoowai.latkwat.prefs.CustomThemeColors
 import me.htetoowai.latkwat.prefs.CustomThemeRepository
+import me.htetoowai.latkwat.prefs.HandwritingAutoShiftDelay
 import me.htetoowai.latkwat.prefs.ImePreferences
+import me.htetoowai.latkwat.prefs.KeyFontSizePreset
 import me.htetoowai.latkwat.prefs.KeyboardHeightPreset
 import me.htetoowai.latkwat.prefs.SharedPreferencesImePreferences
 import me.htetoowai.latkwat.prefs.ThemeMode
@@ -25,10 +27,14 @@ data class SettingsUiState(
     val burmeseTypingStyle: BurmeseTypingStyle = BurmeseTypingStyle.BAGAN,
     val doubleTapEnabled: Boolean = true,
     val numberBarVisible: Boolean = false,
+    val doubleSpacePeriodEnabled: Boolean = true,
     val hapticEnabled: Boolean = true,
     val soundEnabled: Boolean = false,
+    val handwritingAutoShiftDelay: HandwritingAutoShiftDelay = HandwritingAutoShiftDelay.NORMAL,
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val keyboardHeightPreset: KeyboardHeightPreset = KeyboardHeightPreset.NORMAL,
+    val keyFontSizePreset: KeyFontSizePreset = KeyFontSizePreset.NORMAL,
+    val showKeyBorders: Boolean = true,
     val customThemeColors: CustomThemeColors = CustomThemeColors.Default,
 )
 
@@ -50,7 +56,11 @@ class SettingsStateController(
 
     private val listener: (String) -> Unit = { key ->
         if (key != SharedPreferencesImePreferences.KEY_ACTIVE_ENGINE_ID) {
-            uiState = readSnapshot(customColors = uiState.customThemeColors)
+            uiState = readSnapshot(
+                customColors = uiState.customThemeColors,
+                keyFontSizePreset = uiState.keyFontSizePreset,
+                showKeyBorders = uiState.showKeyBorders,
+            )
         }
     }
 
@@ -62,44 +72,100 @@ class SettingsStateController(
                     uiState = uiState.copy(customThemeColors = colors)
                 }
             }
+            scope.launch {
+                customThemeRepository.keyFontSizeFlow.collect { fontSizePreset ->
+                    uiState = uiState.copy(keyFontSizePreset = fontSizePreset)
+                }
+            }
+            scope.launch {
+                customThemeRepository.showKeyBordersFlow.collect { showBorders ->
+                    uiState = uiState.copy(showKeyBorders = showBorders)
+                }
+            }
         }
     }
 
     fun currentState(): SettingsUiState = uiState
 
+    private fun refreshPrefsSnapshot() {
+        uiState = readSnapshot(
+            customColors = uiState.customThemeColors,
+            keyFontSizePreset = uiState.keyFontSizePreset,
+            showKeyBorders = uiState.showKeyBorders,
+        )
+    }
+
     fun setBurmeseTypingStyle(style: BurmeseTypingStyle) {
         preferences.burmeseTypingStyle = style
-        uiState = readSnapshot(customColors = uiState.customThemeColors)
+        refreshPrefsSnapshot()
     }
 
     fun setDoubleTapEnabled(enabled: Boolean) {
         preferences.doubleTapEnabled = enabled
-        uiState = readSnapshot(customColors = uiState.customThemeColors)
+        refreshPrefsSnapshot()
     }
 
     fun setNumberBarVisible(visible: Boolean) {
         preferences.numberBarVisible = visible
-        uiState = readSnapshot(customColors = uiState.customThemeColors)
+        refreshPrefsSnapshot()
+    }
+
+    fun setDoubleSpacePeriodEnabled(enabled: Boolean) {
+        preferences.doubleSpacePeriodEnabled = enabled
+        refreshPrefsSnapshot()
     }
 
     fun setHapticEnabled(enabled: Boolean) {
         preferences.hapticEnabled = enabled
-        uiState = readSnapshot(customColors = uiState.customThemeColors)
+        refreshPrefsSnapshot()
     }
 
     fun setSoundEnabled(enabled: Boolean) {
         preferences.soundEnabled = enabled
-        uiState = readSnapshot(customColors = uiState.customThemeColors)
+        refreshPrefsSnapshot()
+    }
+
+    fun setHandwritingAutoShiftDelay(delay: HandwritingAutoShiftDelay) {
+        preferences.handwritingAutoShiftDelay = delay
+        refreshPrefsSnapshot()
     }
 
     fun setThemeMode(mode: ThemeMode) {
         preferences.themeMode = mode
-        uiState = readSnapshot(customColors = uiState.customThemeColors)
+        refreshPrefsSnapshot()
     }
 
     fun setKeyboardHeightPreset(preset: KeyboardHeightPreset) {
         preferences.keyboardHeightPreset = preset
-        uiState = readSnapshot(customColors = uiState.customThemeColors)
+        refreshPrefsSnapshot()
+    }
+
+    fun setKeyFontSizePreset(preset: KeyFontSizePreset) {
+        uiState = uiState.copy(keyFontSizePreset = preset)
+        val repo = customThemeRepository ?: return
+        scope?.launch {
+            withContext(NonCancellable) {
+                try {
+                    repo.updateKeyFontSize(preset)
+                } catch (_: IOException) {
+                    // Best-effort persistence; UI state remains consistent.
+                }
+            }
+        }
+    }
+
+    fun setShowKeyBorders(enabled: Boolean) {
+        uiState = uiState.copy(showKeyBorders = enabled)
+        val repo = customThemeRepository ?: return
+        scope?.launch {
+            withContext(NonCancellable) {
+                try {
+                    repo.updateShowKeyBorders(enabled)
+                } catch (_: IOException) {
+                    // Best-effort persistence; UI state remains consistent.
+                }
+            }
+        }
     }
 
     fun updateCustomColor(slot: CustomThemeColorSlot, argb: Int) {
@@ -140,14 +206,20 @@ class SettingsStateController(
 
     private fun readSnapshot(
         customColors: CustomThemeColors = CustomThemeColors.Default,
+        keyFontSizePreset: KeyFontSizePreset = KeyFontSizePreset.NORMAL,
+        showKeyBorders: Boolean = true,
     ): SettingsUiState = SettingsUiState(
         burmeseTypingStyle = preferences.burmeseTypingStyle,
         doubleTapEnabled = preferences.doubleTapEnabled,
         numberBarVisible = preferences.numberBarVisible,
+        doubleSpacePeriodEnabled = preferences.doubleSpacePeriodEnabled,
         hapticEnabled = preferences.hapticEnabled,
         soundEnabled = preferences.soundEnabled,
+        handwritingAutoShiftDelay = preferences.handwritingAutoShiftDelay,
         themeMode = preferences.themeMode,
         keyboardHeightPreset = preferences.keyboardHeightPreset,
+        keyFontSizePreset = keyFontSizePreset,
+        showKeyBorders = showKeyBorders,
         customThemeColors = customColors,
     )
 }

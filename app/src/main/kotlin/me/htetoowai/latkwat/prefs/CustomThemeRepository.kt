@@ -3,9 +3,11 @@ package me.htetoowai.latkwat.prefs
 import android.content.Context
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import java.io.IOException
 import java.util.Locale
@@ -23,6 +25,19 @@ enum class CustomThemeColorSlot {
     KEY_TEXT,
     HINT_TEXT,
     ACCENT_COLOR,
+}
+
+/** 3-tier scale multiplier applied to keyboard key labels and hints. */
+enum class KeyFontSizePreset(val scale: Float) {
+    SMALL(0.85f),
+    NORMAL(1.00f),
+    LARGE(1.15f),
+    ;
+
+    companion object {
+        fun fromStored(value: String?): KeyFontSizePreset =
+            entries.firstOrNull { it.name == value } ?: NORMAL
+    }
 }
 
 /** 6-channel ARGB palette for [ThemeMode.CUSTOM]. Defaults match LatKwat's dark base palette. */
@@ -85,14 +100,18 @@ object HexColorCodec {
         String.format(Locale.ROOT, "#%06X", argb and 0x00FFFFFF)
 }
 
-/** Persistence contract for [CustomThemeColors] observed by both Settings and the IME service. */
+/** Persistence contract for [CustomThemeColors], [KeyFontSizePreset], and key borders observed by Settings and the IME. */
 interface CustomThemeRepository {
     val customColorsFlow: Flow<CustomThemeColors>
+    val keyFontSizeFlow: Flow<KeyFontSizePreset>
+    val showKeyBordersFlow: Flow<Boolean>
     suspend fun updateColor(slot: CustomThemeColorSlot, argb: Int)
     suspend fun resetToDefault()
+    suspend fun updateKeyFontSize(preset: KeyFontSizePreset)
+    suspend fun updateShowKeyBorders(enabled: Boolean)
 }
 
-/** Jetpack DataStore Preferences implementation storing the 6 custom ARGB channels atomically. */
+/** Jetpack DataStore Preferences implementation storing custom theme colors and key font scale. */
 class DataStoreCustomThemeRepository(
     private val dataStore: DataStore<Preferences>,
 ) : CustomThemeRepository {
@@ -115,6 +134,30 @@ class DataStoreCustomThemeRepository(
                 hintText = prefs[KEY_HINT_TEXT] ?: CustomThemeColors.DEFAULT_HINT_TEXT,
                 accentColor = prefs[KEY_ACCENT_COLOR] ?: CustomThemeColors.DEFAULT_ACCENT_COLOR,
             )
+        }
+
+    override val keyFontSizeFlow: Flow<KeyFontSizePreset> = dataStore.data
+        .catch { error ->
+            if (error is IOException) {
+                emit(emptyPreferences())
+            } else {
+                throw error
+            }
+        }
+        .map { prefs ->
+            KeyFontSizePreset.fromStored(prefs[KEY_FONT_SIZE_PRESET])
+        }
+
+    override val showKeyBordersFlow: Flow<Boolean> = dataStore.data
+        .catch { error ->
+            if (error is IOException) {
+                emit(emptyPreferences())
+            } else {
+                throw error
+            }
+        }
+        .map { prefs ->
+            prefs[KEY_SHOW_KEY_BORDERS] ?: true
         }
 
     override suspend fun updateColor(slot: CustomThemeColorSlot, argb: Int) {
@@ -147,6 +190,30 @@ class DataStoreCustomThemeRepository(
         }
     }
 
+    override suspend fun updateKeyFontSize(preset: KeyFontSizePreset) {
+        withContext(NonCancellable) {
+            try {
+                dataStore.edit { prefs ->
+                    prefs[KEY_FONT_SIZE_PRESET] = preset.name
+                }
+            } catch (_: IOException) {
+                // Preserve in-memory state if disk persistence fails.
+            }
+        }
+    }
+
+    override suspend fun updateShowKeyBorders(enabled: Boolean) {
+        withContext(NonCancellable) {
+            try {
+                dataStore.edit { prefs ->
+                    prefs[KEY_SHOW_KEY_BORDERS] = enabled
+                }
+            } catch (_: IOException) {
+                // Preserve in-memory state if disk persistence fails.
+            }
+        }
+    }
+
     private fun keyForSlot(slot: CustomThemeColorSlot): Preferences.Key<Int> =
         when (slot) {
             CustomThemeColorSlot.BACKGROUND -> KEY_BACKGROUND
@@ -165,6 +232,8 @@ class DataStoreCustomThemeRepository(
         val KEY_KEY_TEXT = intPreferencesKey("custom_theme_key_text")
         val KEY_HINT_TEXT = intPreferencesKey("custom_theme_hint_text")
         val KEY_ACCENT_COLOR = intPreferencesKey("custom_theme_accent_color")
+        val KEY_FONT_SIZE_PRESET = stringPreferencesKey("key_font_size_preset")
+        val KEY_SHOW_KEY_BORDERS = booleanPreferencesKey("show_key_borders")
     }
 }
 

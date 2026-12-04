@@ -1,58 +1,55 @@
 package me.htetoowai.latkwat.settings
 
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.RadioButton
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import java.net.URLEncoder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.LinkAnnotation
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.TextLinkStyles
-import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextDecoration
-import androidx.compose.ui.text.withLink
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import java.net.URLEncoder
 import me.htetoowai.latkwat.BuildConfig
 import me.htetoowai.latkwat.R
 
 /** Categories available inside the Send Feedback dialog. */
 enum class FeedbackCategory(val displayName: String) {
-    GENERAL_FEEDBACK("General Feedback"),
     BUG_REPORT("Bug Report"),
     FEATURE_REQUEST("Feature Request"),
+    TYPING_AND_LAYOUT("Typing & Layout"),
+    GENERAL_FEEDBACK("General Feedback"),
 }
 
 /** Structured `mailto:` payload created from the Send Feedback dialog inputs. */
@@ -132,250 +129,225 @@ private val OpenSourceNotices = listOf(
     ),
 )
 
-/** About tab displaying app version, author flavour with clickable portfolio, GitHub, feedback, and licenses. */
+/** Send Feedback Material 3 dialog with 4 category chips, message field, and version metadata row. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun AboutTab(
-    onOpenUrl: (String) -> Unit,
-    onSendFeedback: (FeedbackCategory, String) -> Unit,
-) {
-    var showFeedbackDialog by rememberSaveable { mutableStateOf(false) }
-    var showLicensesDialog by rememberSaveable { mutableStateOf(false) }
-
-    val authorPrefix = stringResource(R.string.about_author_prefix)
-    val portfolioLabel = stringResource(R.string.about_portfolio_link_label)
-    val linkColor = MaterialTheme.colorScheme.primary
-    val authorAnnotated = remember(authorPrefix, portfolioLabel, linkColor) {
-        buildAnnotatedString {
-            append(authorPrefix)
-            withLink(
-                LinkAnnotation.Clickable(
-                    tag = "portfolio",
-                    styles = TextLinkStyles(
-                        style = SpanStyle(
-                            color = linkColor,
-                            fontWeight = FontWeight.Medium,
-                            textDecoration = TextDecoration.Underline,
-                        ),
-                    ),
-                    linkInteractionListener = {
-                        onOpenUrl(FeedbackPayloadBuilder.PORTFOLIO_URL)
-                    },
-                ),
-            ) {
-                append(portfolioLabel)
-            }
-            append(".")
-        }
-    }
-
-    SettingsCard {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Text(
-                    text = stringResource(R.string.app_name),
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
-                Text(
-                    text = stringResource(R.string.about_version_label, BuildConfig.VERSION_NAME),
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.primary,
-                )
-            }
-            Text(
-                text = stringResource(R.string.about_description),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Text(
-                text = authorAnnotated,
-                style = MaterialTheme.typography.bodySmall.copy(
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                ),
-            )
-        }
-    }
-
-    SettingsCard {
-        AboutActionRow(
-            title = stringResource(R.string.about_github_title),
-            subtitle = stringResource(R.string.about_github_subtitle),
-            leadingIconRes = R.drawable.ic_github,
-            onClick = { onOpenUrl(FeedbackPayloadBuilder.GITHUB_URL) },
-        )
-        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-        AboutActionRow(
-            title = stringResource(R.string.about_feedback_title),
-            subtitle = stringResource(R.string.about_feedback_subtitle),
-            leadingIconRes = null,
-            onClick = { showFeedbackDialog = true },
-        )
-        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-        AboutActionRow(
-            title = stringResource(R.string.about_licenses_title),
-            subtitle = stringResource(R.string.about_licenses_subtitle),
-            leadingIconRes = null,
-            onClick = { showLicensesDialog = true },
-        )
-    }
-
-    if (showFeedbackDialog) {
-        SendFeedbackDialog(
-            onDismiss = { showFeedbackDialog = false },
-            onSend = { category, message ->
-                showFeedbackDialog = false
-                onSendFeedback(category, message)
-            },
-        )
-    }
-
-    if (showLicensesDialog) {
-        OpenSourceLicensesDialog(
-            onDismiss = { showLicensesDialog = false },
-        )
-    }
-}
-
-@Composable
-private fun AboutActionRow(
-    title: String,
-    subtitle: String,
-    leadingIconRes: Int?,
-    onClick: () -> Unit,
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 14.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        if (leadingIconRes != null) {
-            Icon(
-                painter = painterResource(leadingIconRes),
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.size(22.dp),
-            )
-        }
-        Column(
-            modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(2.dp),
-        ) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.bodyLarge,
-                fontWeight = FontWeight.Medium,
-                color = MaterialTheme.colorScheme.onSurface,
-            )
-            Text(
-                text = subtitle,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-        Icon(
-            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-    }
-}
-
-@Composable
-private fun SendFeedbackDialog(
+fun SendFeedbackDialog(
     onDismiss: () -> Unit,
     onSend: (FeedbackCategory, String) -> Unit,
 ) {
-    var selectedCategory by rememberSaveable { mutableStateOf(FeedbackCategory.GENERAL_FEEDBACK) }
+    var selectedCategory by rememberSaveable { mutableStateOf(FeedbackCategory.BUG_REPORT) }
     var message by rememberSaveable { mutableStateOf("") }
 
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(text = stringResource(R.string.feedback_dialog_title)) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(
-                    text = stringResource(R.string.feedback_category_label),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Column(modifier = Modifier.selectableGroup()) {
-                    FeedbackCategory.entries.forEach { category ->
-                        val label = when (category) {
-                            FeedbackCategory.GENERAL_FEEDBACK -> stringResource(R.string.feedback_category_general)
-                            FeedbackCategory.BUG_REPORT -> stringResource(R.string.feedback_category_bug)
-                            FeedbackCategory.FEATURE_REQUEST -> stringResource(R.string.feedback_category_feature)
-                        }
-                        val selected = selectedCategory == category
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .selectable(
-                                    selected = selected,
-                                    onClick = { selectedCategory = category },
-                                    role = Role.RadioButton,
+    Dialog(onDismissRequest = onDismiss) {
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(24.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            contentColor = MaterialTheme.colorScheme.onSurface,
+            shadowElevation = 0.dp,
+            tonalElevation = 0.dp,
+            border = BorderStroke(
+                1.dp,
+                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
+            ),
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(24.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
+                // Header
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.Top,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Text(
+                            text = stringResource(R.string.feedback_dialog_title),
+                            style = MaterialTheme.typography.titleLarge,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        Text(
+                            text = stringResource(R.string.feedback_dialog_subtitle),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    IconButton(
+                        onClick = onDismiss,
+                        modifier = Modifier.size(36.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Close,
+                            contentDescription = stringResource(R.string.action_close),
+                            tint = MaterialTheme.colorScheme.onSurface,
+                        )
+                    }
+                }
+
+                // Category Chips
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = stringResource(R.string.feedback_category_label),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        FeedbackCategory.entries.forEach { category ->
+                            val labelRes = when (category) {
+                                FeedbackCategory.BUG_REPORT -> R.string.feedback_category_bug
+                                FeedbackCategory.FEATURE_REQUEST -> R.string.feedback_category_feature
+                                FeedbackCategory.TYPING_AND_LAYOUT -> R.string.feedback_category_typing_layout
+                                FeedbackCategory.GENERAL_FEEDBACK -> R.string.feedback_category_general
+                            }
+                            val selected = selectedCategory == category
+                            Surface(
+                                onClick = { selectedCategory = category },
+                                shape = CircleShape,
+                                color = if (selected) {
+                                    MaterialTheme.colorScheme.secondaryContainer
+                                } else {
+                                    MaterialTheme.colorScheme.surfaceContainer
+                                },
+                                contentColor = if (selected) {
+                                    MaterialTheme.colorScheme.onSecondaryContainer
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                },
+                                shadowElevation = 0.dp,
+                                tonalElevation = 0.dp,
+                                border = BorderStroke(
+                                    width = 1.dp,
+                                    color = if (selected) {
+                                        MaterialTheme.colorScheme.primary
+                                    } else {
+                                        MaterialTheme.colorScheme.outlineVariant
+                                    },
+                                ),
+                            ) {
+                                Text(
+                                    text = stringResource(labelRes),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
                                 )
-                                .padding(vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            RadioButton(
-                                selected = selected,
-                                onClick = null,
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                text = label,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurface,
-                            )
+                            }
                         }
                     }
                 }
 
-                OutlinedTextField(
-                    value = message,
-                    onValueChange = { message = it },
-                    label = { Text(text = stringResource(R.string.feedback_message_label)) },
-                    placeholder = { Text(text = stringResource(R.string.feedback_message_placeholder)) },
-                    minLines = 4,
-                    maxLines = 6,
+                // Message Input
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = stringResource(R.string.feedback_message_label),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                    OutlinedTextField(
+                        value = message,
+                        onValueChange = { message = it },
+                        placeholder = {
+                            Text(
+                                text = stringResource(R.string.feedback_message_placeholder),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        },
+                        minLines = 4,
+                        maxLines = 6,
+                        shape = RoundedCornerShape(12.dp),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                            unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                            focusedBorderColor = MaterialTheme.colorScheme.primary,
+                            unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant,
+                            focusedTextColor = MaterialTheme.colorScheme.onSurface,
+                            unfocusedTextColor = MaterialTheme.colorScheme.onSurface,
+                            cursorColor = MaterialTheme.colorScheme.primary,
+                        ),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+
+                // Version Metadata Row
+                Surface(
                     modifier = Modifier.fillMaxWidth(),
-                )
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainer,
+                    shadowElevation = 0.dp,
+                    tonalElevation = 0.dp,
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text(
+                            text = stringResource(R.string.feedback_version_label),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Text(
+                            text = stringResource(R.string.feedback_version_value, BuildConfig.VERSION_NAME),
+                            style = LatKwatMonoSmall,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                    }
+                }
+
+                // Dialog Actions
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    TextButton(
+                        onClick = onDismiss,
+                        shape = CircleShape,
+                    ) {
+                        Text(
+                            text = stringResource(R.string.action_cancel),
+                            style = MaterialTheme.typography.labelLarge,
+                        )
+                    }
+                    Button(
+                        onClick = { onSend(selectedCategory, message) },
+                        enabled = FeedbackPayloadBuilder.isMessageValid(message),
+                        shape = CircleShape,
+                        elevation = ButtonDefaults.buttonElevation(0.dp, 0.dp, 0.dp, 0.dp, 0.dp),
+                        contentPadding = PaddingValues(horizontal = 18.dp, vertical = 10.dp),
+                    ) {
+                        Text(
+                            text = stringResource(R.string.feedback_action_send),
+                            style = MaterialTheme.typography.labelLarge,
+                        )
+                    }
+                }
             }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text(text = stringResource(R.string.action_cancel))
-            }
-        },
-        confirmButton = {
-            Button(
-                onClick = { onSend(selectedCategory, message) },
-                enabled = FeedbackPayloadBuilder.isMessageValid(message),
-            ) {
-                Text(text = stringResource(R.string.feedback_action_send))
-            }
-        },
-    )
+        }
+    }
 }
 
+/** Open-Source Licenses dialog listing bundled third-party dependencies. */
 @Composable
-private fun OpenSourceLicensesDialog(
+fun OpenSourceLicensesDialog(
     onDismiss: () -> Unit,
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+        tonalElevation = 0.dp,
         title = { Text(text = stringResource(R.string.about_licenses_title)) },
         text = {
             Column(

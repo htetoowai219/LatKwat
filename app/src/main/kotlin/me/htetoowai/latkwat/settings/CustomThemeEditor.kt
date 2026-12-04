@@ -9,12 +9,10 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
@@ -36,6 +34,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -46,18 +45,20 @@ import me.htetoowai.latkwat.R
 import me.htetoowai.latkwat.prefs.CustomThemeColorSlot
 import me.htetoowai.latkwat.prefs.CustomThemeColors
 import me.htetoowai.latkwat.prefs.HexColorCodec
+import me.htetoowai.latkwat.prefs.KeyFontSizePreset
+import me.htetoowai.latkwat.prefs.KeyboardHeightPreset
 import me.htetoowai.latkwat.ui.KeyboardTheme
 
 private val CuratedSwatches: List<Int> = listOf(
     0xFF1C1F24.toInt(),
     0xFF2E333B.toInt(),
     0xFF24282F.toInt(),
-    0xFFECEFF4.toInt(),
+    0xFFF3F5F8.toInt(),
     0xFFFFFFFF.toInt(),
-    0xFF1E232A.toInt(),
+    0xFF141619.toInt(),
+    0xFF3B5B78.toInt(),
+    0xFF9BB5CE.toInt(),
     0xFF5E81AC.toInt(),
-    0xFF3B82F6.toInt(),
-    0xFF10B981.toInt(),
     0xFF0D9488.toInt(),
     0xFFF59E0B.toInt(),
     0xFFEF4444.toInt(),
@@ -77,7 +78,7 @@ private fun slotLabelRes(slot: CustomThemeColorSlot): Int =
         CustomThemeColorSlot.ACCENT_COLOR -> R.string.custom_theme_slot_accent
     }
 
-/** Inline custom theme editor with live miniature keyboard preview and 6 editable colors. */
+/** Inline custom theme editor exposing the 6 editable color slots and reset button. */
 @Composable
 fun CustomThemeEditor(
     colors: CustomThemeColors,
@@ -89,35 +90,21 @@ fun CustomThemeEditor(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(top = 12.dp, bottom = 14.dp),
+            .padding(vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Text(
-            text = stringResource(R.string.custom_theme_preview_label),
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(horizontal = 16.dp),
-        )
-
-        KeyboardThemePreview(
-            colors = colors,
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp),
-        )
-
-        Text(
             text = stringResource(R.string.custom_theme_title),
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(start = 16.dp, top = 4.dp, end = 16.dp),
+            style = MaterialTheme.typography.titleSmall,
+            color = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.padding(horizontal = 16.dp),
         )
 
         Column(modifier = Modifier.fillMaxWidth()) {
             CustomThemeColorSlot.entries.forEachIndexed { index, slot ->
                 if (index > 0) {
                     HorizontalDivider(
-                        color = MaterialTheme.colorScheme.outlineVariant,
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
                         modifier = Modifier.padding(horizontal = 16.dp),
                     )
                 }
@@ -131,7 +118,7 @@ fun CustomThemeEditor(
 
         OutlinedButton(
             onClick = onResetCustomTheme,
-            shape = RoundedCornerShape(8.dp),
+            shape = RoundedCornerShape(12.dp),
             contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
             modifier = Modifier
                 .padding(horizontal = 16.dp)
@@ -154,18 +141,29 @@ fun CustomThemeEditor(
     }
 }
 
-/** Miniature live IME surface rendered directly from [KeyboardTheme.fromCustom]. */
+/** Miniature live IME surface previewing [KeyboardTheme], height, key font scale, and borders. */
 @Composable
 fun KeyboardThemePreview(
-    colors: CustomThemeColors,
+    theme: KeyboardTheme,
+    keyboardHeightPreset: KeyboardHeightPreset = KeyboardHeightPreset.NORMAL,
+    keyFontSizePreset: KeyFontSizePreset = KeyFontSizePreset.NORMAL,
+    showKeyBorders: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
-    val theme = KeyboardTheme.fromCustom(colors)
+    val fontScale = keyFontSizePreset.scale
+    val keyHeight = when (keyboardHeightPreset) {
+        KeyboardHeightPreset.COMPACT -> 24.dp
+        KeyboardHeightPreset.NORMAL -> 28.dp
+        KeyboardHeightPreset.TALL -> 32.dp
+    }
+    val borderStroke = if (showKeyBorders) BorderStroke(1.dp, Color(theme.keyBorder)) else null
 
     Surface(
         modifier = modifier,
-        shape = RoundedCornerShape(10.dp),
+        shape = RoundedCornerShape(16.dp),
         color = Color(theme.background),
+        shadowElevation = 0.dp,
+        tonalElevation = 0.dp,
         border = BorderStroke(1.dp, Color(theme.stripDivider)),
     ) {
         Column(
@@ -206,7 +204,7 @@ fun KeyboardThemePreview(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                val row1 = listOf("Q" to "1", "W" to "2", "E" to "3", "R" to "4", "T" to "5")
+                val row1 = listOf("q" to "1", "w" to "2", "e" to "3", "r" to "4", "t" to "5")
                 row1.forEachIndexed { idx, (label, hint) ->
                     val keyFill = if (idx == 2) theme.keyPressedFill else theme.keyFill
                     PreviewKey(
@@ -215,6 +213,9 @@ fun KeyboardThemePreview(
                         fill = Color(keyFill),
                         textColor = Color(theme.keyText),
                         hintColor = Color(theme.hintText),
+                        fontScale = fontScale,
+                        keyHeight = keyHeight,
+                        borderStroke = borderStroke,
                         modifier = Modifier.weight(1f),
                     )
                 }
@@ -231,15 +232,21 @@ fun KeyboardThemePreview(
                     fill = Color(theme.modifierKeyFill),
                     textColor = Color(theme.keyText),
                     hintColor = Color(theme.hintText),
+                    fontScale = fontScale,
+                    keyHeight = keyHeight,
+                    borderStroke = borderStroke,
                     modifier = Modifier.weight(1.25f),
                 )
-                listOf("A" to "@", "S" to "#", "D" to "$").forEach { (label, hint) ->
+                listOf("a" to "@", "s" to "#", "d" to "$").forEach { (label, hint) ->
                     PreviewKey(
                         label = label,
                         hint = hint,
                         fill = Color(theme.keyFill),
                         textColor = Color(theme.keyText),
                         hintColor = Color(theme.hintText),
+                        fontScale = fontScale,
+                        keyHeight = keyHeight,
+                        borderStroke = borderStroke,
                         modifier = Modifier.weight(1f),
                     )
                 }
@@ -249,6 +256,9 @@ fun KeyboardThemePreview(
                     fill = Color(theme.modifierKeyFill),
                     textColor = Color(theme.keyText),
                     hintColor = Color(theme.hintText),
+                    fontScale = fontScale,
+                    keyHeight = keyHeight,
+                    borderStroke = borderStroke,
                     modifier = Modifier.weight(1.25f),
                 )
             }
@@ -259,11 +269,14 @@ fun KeyboardThemePreview(
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 PreviewKey(
-                    label = "?123",
+                    label = "123",
                     hint = null,
                     fill = Color(theme.modifierKeyFill),
                     textColor = Color(theme.keyText),
                     hintColor = Color(theme.hintText),
+                    fontScale = fontScale,
+                    keyHeight = keyHeight,
+                    borderStroke = borderStroke,
                     modifier = Modifier.weight(1.4f),
                 )
                 PreviewKey(
@@ -272,6 +285,9 @@ fun KeyboardThemePreview(
                     fill = Color(theme.keyFill),
                     textColor = Color(theme.keyText),
                     hintColor = Color(theme.hintText),
+                    fontScale = fontScale,
+                    keyHeight = keyHeight,
+                    borderStroke = borderStroke,
                     modifier = Modifier.weight(3.2f),
                 )
                 PreviewKey(
@@ -280,6 +296,9 @@ fun KeyboardThemePreview(
                     fill = Color(theme.enterKeyFill),
                     textColor = Color(theme.keyText),
                     hintColor = Color(theme.hintText),
+                    fontScale = fontScale,
+                    keyHeight = keyHeight,
+                    borderStroke = borderStroke,
                     modifier = Modifier.weight(1.4f),
                 )
             }
@@ -315,30 +334,50 @@ private fun PreviewKey(
     fill: Color,
     textColor: Color,
     hintColor: Color,
+    fontScale: Float,
+    keyHeight: androidx.compose.ui.unit.Dp,
+    borderStroke: BorderStroke?,
     modifier: Modifier = Modifier,
 ) {
+    val density = LocalDensity.current
+    val labelDp = (if (label.length >= 2) 9.5f else 11.5f) * fontScale
+    val hintDp = 7f * fontScale
+    val labelSize = with(density) { labelDp.dp.toSp() }
+    val labelLineHeight = with(density) { (labelDp + 2f).dp.toSp() }
+    val hintSize = with(density) { hintDp.dp.toSp() }
+    val hintLineHeight = with(density) { (hintDp + 1f).dp.toSp() }
+    val shape = RoundedCornerShape(6.dp)
+
     Box(
         modifier = modifier
-            .height(28.dp)
-            .clip(RoundedCornerShape(5.dp))
+            .height(keyHeight)
+            .clip(shape)
             .background(fill)
+            .then(
+                if (borderStroke != null) Modifier.border(borderStroke, shape) else Modifier,
+            )
             .padding(horizontal = 3.dp, vertical = 2.dp),
     ) {
         if (hint != null) {
             Text(
                 text = hint,
                 color = hintColor,
-                fontSize = 7.sp,
-                lineHeight = 8.sp,
+                fontSize = hintSize,
+                lineHeight = hintLineHeight,
+                maxLines = 1,
+                softWrap = false,
                 modifier = Modifier.align(Alignment.TopEnd),
             )
         }
         Text(
             text = label,
             color = textColor,
-            fontSize = 11.sp,
+            fontSize = labelSize,
+            lineHeight = labelLineHeight,
             fontWeight = FontWeight.Medium,
             textAlign = TextAlign.Center,
+            maxLines = 1,
+            softWrap = false,
             modifier = Modifier.align(Alignment.Center),
         )
     }
@@ -374,7 +413,7 @@ private fun CustomColorSlotRow(
         )
         Text(
             text = hex,
-            style = MaterialTheme.typography.labelLarge.copy(fontFamily = FontFamily.Monospace),
+            style = LatKwatMonoSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
@@ -393,6 +432,8 @@ private fun ColorPickerDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+        tonalElevation = 0.dp,
         title = {
             Text(text = stringResource(R.string.custom_theme_dialog_title, slotLabel))
         },

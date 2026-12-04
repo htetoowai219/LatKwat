@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.res.Configuration
 import android.graphics.Canvas
 import android.graphics.Paint
+import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Typeface
 import android.media.AudioManager
@@ -14,13 +15,16 @@ import android.view.View
 import java.util.Locale
 import me.htetoowai.latkwat.core.EditorContext
 import me.htetoowai.latkwat.core.KeyCodes
+import me.htetoowai.latkwat.core.KeyGeometryBox
 import me.htetoowai.latkwat.core.KeySpec
 import me.htetoowai.latkwat.core.KeyType
+import me.htetoowai.latkwat.core.KeyboardGeometryCalculator
 import me.htetoowai.latkwat.core.KeyboardLayer
 import me.htetoowai.latkwat.core.KeyboardLayout
 import me.htetoowai.latkwat.core.KeyboardState
 import me.htetoowai.latkwat.core.PopupItem
 import me.htetoowai.latkwat.core.ShiftState
+import me.htetoowai.latkwat.prefs.KeyFontSizePreset
 import me.htetoowai.latkwat.prefs.KeyboardHeightPreset
 import kotlin.math.abs
 import kotlin.math.hypot
@@ -49,8 +53,8 @@ class KeyboardView(context: Context) : View(context) {
 
     private data class KeyBox(
         val spec: KeySpec,
-        val hitRect: RectF,
         val drawRect: RectF,
+        val geometry: KeyGeometryBox,
     )
 
     private data class PointerSession(
@@ -88,13 +92,19 @@ class KeyboardView(context: Context) : View(context) {
     private var editorContext: EditorContext = EditorContext()
     private var theme: KeyboardTheme = KeyboardTheme.Dark
     private var heightPreset: KeyboardHeightPreset = KeyboardHeightPreset.NORMAL
+    private var keyFontSizePreset: KeyFontSizePreset = KeyFontSizePreset.NORMAL
+    private var showKeyBorders: Boolean = true
     private var lastEffectiveRowHeightDp: Float = -1f
 
     private val keyBoxes = mutableListOf<KeyBox>()
+    private val geometryBoxes = mutableListOf<KeyGeometryBox>()
     private val activePointers = linkedMapOf<Int, PointerSession>()
     private var lastShiftTapUptimeMs: Long = 0L
 
     private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+    private val borderRect = RectF()
+    private val textBounds = Rect()
     private val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         textAlign = Paint.Align.CENTER
         typeface = Typeface.DEFAULT
@@ -114,6 +124,8 @@ class KeyboardView(context: Context) : View(context) {
         editorContext: EditorContext,
         theme: KeyboardTheme,
         heightPreset: KeyboardHeightPreset = KeyboardHeightPreset.NORMAL,
+        keyFontSizePreset: KeyFontSizePreset = KeyFontSizePreset.NORMAL,
+        showKeyBorders: Boolean = true,
     ) {
         val layoutChanged = this.layout != layout
         val rowCountChanged = this.layout?.rows?.size != layout.rows.size
@@ -125,6 +137,8 @@ class KeyboardView(context: Context) : View(context) {
         this.editorContext = editorContext
         this.theme = theme
         this.heightPreset = heightPreset
+        this.keyFontSizePreset = keyFontSizePreset
+        this.showKeyBorders = showKeyBorders
         this.lastEffectiveRowHeightDp = effectiveRowHeightDp
 
         if (rowCountChanged || rowHeightChanged) {
@@ -193,6 +207,20 @@ class KeyboardView(context: Context) : View(context) {
             } else {
                 fillPaint.color = resolveKeyFillColor(box.spec, isPressed)
                 canvas.drawRoundRect(box.drawRect, corner, corner, fillPaint)
+                if (showKeyBorders) {
+                    val strokePx = 1f * density
+                    val halfStroke = strokePx * 0.5f
+                    borderPaint.color = theme.keyBorder
+                    borderPaint.strokeWidth = strokePx
+                    borderRect.set(
+                        box.drawRect.left + halfStroke,
+                        box.drawRect.top + halfStroke,
+                        box.drawRect.right - halfStroke,
+                        box.drawRect.bottom - halfStroke,
+                    )
+                    val borderCorner = (corner - halfStroke).coerceAtLeast(0f)
+                    canvas.drawRoundRect(borderRect, borderCorner, borderCorner, borderPaint)
+                }
             }
 
             drawKeyContent(canvas, box)
@@ -467,18 +495,19 @@ class KeyboardView(context: Context) : View(context) {
     private fun isKeyPressed(box: KeyBox): Boolean =
         activePointers.values.any { it.keyBox === box }
 
-    private fun findKeyBoxAt(x: Float, y: Float): KeyBox? =
-        keyBoxes.firstOrNull { it.hitRect.contains(x, y) }
+    private fun findKeyBoxAt(x: Float, y: Float): KeyBox? {
+        val hit = KeyboardGeometryCalculator.findKeyAt(geometryBoxes, x, y) ?: return null
+        return keyBoxes.firstOrNull { it.geometry === hit }
+    }
 
     private fun recomputeKeyBoxes(viewWidth: Int, viewHeight: Int) {
         keyBoxes.clear()
+        geometryBoxes.clear()
         val currentLayout = layout ?: return
         if (viewWidth <= 0 || viewHeight <= 0 || currentLayout.rows.isEmpty()) return
 
         val outerHPad = OUTER_HORIZONTAL_PADDING_DP * density
         val outerVPad = TOP_BOTTOM_PADDING_DP * density
-        val leftEdge = paddingLeft + outerHPad
-        val contentWidth = (viewWidth - paddingLeft - paddingRight - outerHPad * 2f).coerceAtLeast(1f)
         val keyGapH = KEY_HORIZONTAL_GAP_DP * density
         val keyGapV = KEY_VERTICAL_GAP_DP * density
 
@@ -486,27 +515,30 @@ class KeyboardView(context: Context) : View(context) {
         val preferredRowsH = (currentLayout.rows.size * effectiveRowHeightDp * density).coerceAtLeast(1f)
         val availableHeight = (viewHeight - paddingTop - paddingBottom - outerVPad * 2f).coerceAtLeast(1f)
         val heightScale = min(1f, availableHeight / preferredRowsH)
-
-        var currentY = paddingTop + outerVPad
         val rowHeight = effectiveRowHeightDp * density * heightScale
-        for (row in currentLayout.rows) {
-            var currentX = leftEdge
-            for (key in row.keys) {
-                if (key.leftGapWeight > 0f) {
-                    currentX += contentWidth * (key.leftGapWeight / TOTAL_ROW_WEIGHT)
-                }
-                val slotWidth = contentWidth * (key.widthWeight / TOTAL_ROW_WEIGHT)
-                val hitRect = RectF(currentX, currentY, currentX + slotWidth, currentY + rowHeight)
-                val drawRect = RectF(
-                    hitRect.left + keyGapH,
-                    hitRect.top + keyGapV,
-                    hitRect.right - keyGapH,
-                    hitRect.bottom - keyGapV,
-                )
-                keyBoxes.add(KeyBox(spec = key, hitRect = hitRect, drawRect = drawRect))
-                currentX += slotWidth
-            }
-            currentY += rowHeight
+
+        val computed = KeyboardGeometryCalculator.compute(
+            layout = currentLayout,
+            viewWidth = viewWidth,
+            viewHeight = viewHeight,
+            rowHeightPx = rowHeight,
+            topBottomPadPx = outerVPad,
+            outerHorizontalPadPx = outerHPad,
+            keyGapHPx = keyGapH,
+            keyGapVPx = keyGapV,
+            paddingLeft = paddingLeft,
+            paddingTop = paddingTop,
+            paddingRight = paddingRight,
+        )
+        for (box in computed) {
+            geometryBoxes.add(box)
+            keyBoxes.add(
+                KeyBox(
+                    spec = box.spec,
+                    drawRect = RectF(box.drawBounds.left, box.drawBounds.top, box.drawBounds.right, box.drawBounds.bottom),
+                    geometry = box,
+                ),
+            )
         }
     }
 
@@ -597,24 +629,37 @@ class KeyboardView(context: Context) : View(context) {
 
         val displayLabel = resolveDisplayLabel(spec)
         labelPaint.color = theme.keyText
+        val fontScale = keyFontSizePreset.scale
         val baseTextSize = when {
             spec.keyType == KeyType.SPACE -> 14f * density
             spec.code == KeyCodes.DOMAIN || (spec.keyType != KeyType.CHARACTER && displayLabel.length >= 2) -> 13.5f * density
             else -> 20f * density
-        }
+        } * fontScale
         val maxTextWidth = (rect.width() - 6f * density).coerceAtLeast(1f)
+        val maxTextHeight = (rect.height() - 6f * density).coerceAtLeast(1f)
         labelPaint.textSize = baseTextSize
         val measuredWidth = labelPaint.measureText(displayLabel)
-        if (measuredWidth > maxTextWidth) {
-            labelPaint.textSize = (baseTextSize * (maxTextWidth / measuredWidth)).coerceAtLeast(11f * density)
-        }
+        labelPaint.getTextBounds(displayLabel, 0, displayLabel.length, textBounds)
+        val measuredLineHeight = max(
+            labelPaint.descent() - labelPaint.ascent(),
+            textBounds.height().toFloat(),
+        )
+        labelPaint.textSize = clampTextSizeForBounds(
+            targetSize = baseTextSize,
+            measuredWidth = measuredWidth,
+            maxWidth = maxTextWidth,
+            measuredLineHeight = measuredLineHeight,
+            maxHeight = maxTextHeight,
+            minSize = 11f * density,
+        )
         val baseline = cy - (labelPaint.descent() + labelPaint.ascent()) * 0.5f
         canvas.drawText(displayLabel, cx, baseline, labelPaint)
 
         val hint = spec.hintLabel
         if (!hint.isNullOrEmpty() && hint != displayLabel) {
             hintPaint.color = theme.hintText
-            hintPaint.textSize = 9.5f * density
+            hintPaint.textSize = (9.5f * density * fontScale)
+                .coerceAtMost((rect.height() * 0.34f).coerceAtLeast(7f * density))
             val hintX = rect.right - 4.5f * density
             val hintY = rect.bottom - 4f * density
             canvas.drawText(hint, hintX, hintY, hintPaint)
@@ -673,6 +718,24 @@ class KeyboardView(context: Context) : View(context) {
             max(MIN_LANDSCAPE_ROW_HEIGHT_DP, preset.portraitRowHeightDp * LANDSCAPE_HEIGHT_SCALE)
         } else {
             preset.portraitRowHeightDp
+        }
+
+        internal fun clampTextSizeForBounds(
+            targetSize: Float,
+            measuredWidth: Float,
+            maxWidth: Float,
+            measuredLineHeight: Float,
+            maxHeight: Float,
+            minSize: Float,
+        ): Float {
+            var resolved = targetSize
+            if (measuredWidth > maxWidth && measuredWidth > 0f && maxWidth > 0f) {
+                resolved = min(resolved, targetSize * (maxWidth / measuredWidth))
+            }
+            if (measuredLineHeight > maxHeight && measuredLineHeight > 0f && maxHeight > 0f) {
+                resolved = min(resolved, targetSize * (maxHeight / measuredLineHeight))
+            }
+            return resolved.coerceAtLeast(min(minSize, maxHeight))
         }
     }
 }

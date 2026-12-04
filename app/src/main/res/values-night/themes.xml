@@ -6,5 +6,5 @@
         <item name="android:navigationBarColor">@android:color/transparent</item>
     </style>
 
-    <color name="latkwat_window_bg">#1C1F24</color>
+    <color name="latkwat_window_bg">#141619</color>
 </resources>

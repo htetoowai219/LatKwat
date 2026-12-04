@@ -15,7 +15,9 @@ import me.htetoowai.latkwat.core.BurmeseTypingStyle
 import me.htetoowai.latkwat.prefs.CustomThemeColorSlot
 import me.htetoowai.latkwat.prefs.CustomThemeColors
 import me.htetoowai.latkwat.prefs.CustomThemeRepository
+import me.htetoowai.latkwat.prefs.HandwritingAutoShiftDelay
 import me.htetoowai.latkwat.prefs.ImePreferences
+import me.htetoowai.latkwat.prefs.KeyFontSizePreset
 import me.htetoowai.latkwat.prefs.KeyboardHeightPreset
 import me.htetoowai.latkwat.prefs.SharedPreferencesImePreferences
 import me.htetoowai.latkwat.prefs.ThemeMode
@@ -33,8 +35,10 @@ class SettingsStateControllerTest {
             burmeseTypingStyle = BurmeseTypingStyle.THIN_BONE_GYI,
             doubleTapEnabled = false,
             numberBarVisible = true,
+            doubleSpacePeriodEnabled = false,
             hapticEnabled = false,
             soundEnabled = true,
+            handwritingAutoShiftDelay = HandwritingAutoShiftDelay.SLOW,
             themeMode = ThemeMode.DARK,
             keyboardHeightPreset = KeyboardHeightPreset.TALL,
         )
@@ -45,8 +49,10 @@ class SettingsStateControllerTest {
                 burmeseTypingStyle = BurmeseTypingStyle.THIN_BONE_GYI,
                 doubleTapEnabled = false,
                 numberBarVisible = true,
+                doubleSpacePeriodEnabled = false,
                 hapticEnabled = false,
                 soundEnabled = true,
+                handwritingAutoShiftDelay = HandwritingAutoShiftDelay.SLOW,
                 themeMode = ThemeMode.DARK,
                 keyboardHeightPreset = KeyboardHeightPreset.TALL,
             ),
@@ -56,16 +62,20 @@ class SettingsStateControllerTest {
         controller.setBurmeseTypingStyle(BurmeseTypingStyle.UNICODE)
         controller.setDoubleTapEnabled(true)
         controller.setNumberBarVisible(false)
+        controller.setDoubleSpacePeriodEnabled(true)
         controller.setHapticEnabled(true)
         controller.setSoundEnabled(false)
+        controller.setHandwritingAutoShiftDelay(HandwritingAutoShiftDelay.OFF)
         controller.setThemeMode(ThemeMode.LIGHT)
         controller.setKeyboardHeightPreset(KeyboardHeightPreset.COMPACT)
 
         assertEquals(BurmeseTypingStyle.UNICODE, prefs.burmeseTypingStyle)
         assertTrue(prefs.doubleTapEnabled)
         assertFalse(prefs.numberBarVisible)
+        assertTrue(prefs.doubleSpacePeriodEnabled)
         assertTrue(prefs.hapticEnabled)
         assertFalse(prefs.soundEnabled)
+        assertEquals(HandwritingAutoShiftDelay.OFF, prefs.handwritingAutoShiftDelay)
         assertEquals(ThemeMode.LIGHT, prefs.themeMode)
         assertEquals(KeyboardHeightPreset.COMPACT, prefs.keyboardHeightPreset)
 
@@ -74,8 +84,10 @@ class SettingsStateControllerTest {
                 burmeseTypingStyle = BurmeseTypingStyle.UNICODE,
                 doubleTapEnabled = true,
                 numberBarVisible = false,
+                doubleSpacePeriodEnabled = true,
                 hapticEnabled = true,
                 soundEnabled = false,
+                handwritingAutoShiftDelay = HandwritingAutoShiftDelay.OFF,
                 themeMode = ThemeMode.LIGHT,
                 keyboardHeightPreset = KeyboardHeightPreset.COMPACT,
             ),
@@ -146,6 +158,24 @@ class SettingsStateControllerTest {
         controller.resetCustomTheme()
         assertEquals(CustomThemeColors.Default, controller.uiState.customThemeColors)
         assertEquals(CustomThemeColors.Default, repo.current())
+
+        controller.setKeyFontSizePreset(KeyFontSizePreset.LARGE)
+        assertEquals(KeyFontSizePreset.LARGE, controller.uiState.keyFontSizePreset)
+        assertEquals(KeyFontSizePreset.LARGE, repo.currentFontSize())
+        controller.setKeyFontSizePreset(KeyFontSizePreset.SMALL)
+        assertEquals(KeyFontSizePreset.SMALL, controller.uiState.keyFontSizePreset)
+        assertTrue(controller.uiState.showKeyBorders)
+        controller.setShowKeyBorders(false)
+        assertFalse(controller.uiState.showKeyBorders)
+        assertFalse(repo.currentShowKeyBorders())
+        // Updating an unrelated preference preserves KeyFontSizePreset, showKeyBorders, and CustomThemeColors.
+        controller.setNumberBarVisible(true)
+        assertEquals(KeyFontSizePreset.SMALL, controller.uiState.keyFontSizePreset)
+        assertFalse(controller.uiState.showKeyBorders)
+        assertEquals(
+            listOf(SettingsTab.LANGUAGES, SettingsTab.THEMES, SettingsTab.SETTINGS),
+            SettingsTab.entries,
+        )
         controller.dispose()
     }
 
@@ -193,12 +223,20 @@ class SettingsStateControllerTest {
 
     private class FakeCustomThemeRepository : CustomThemeRepository {
         private val flow = MutableStateFlow(CustomThemeColors.Default)
+        private val fontSizeFlow = MutableStateFlow(KeyFontSizePreset.NORMAL)
+        private val keyBordersFlow = MutableStateFlow(true)
         private var writeComplete = CompletableDeferred<CustomThemeColors>()
         var throwOnWrite: Boolean = false
         var onWriteSuspend: (suspend () -> Unit)? = null
         override val customColorsFlow: Flow<CustomThemeColors> = flow
+        override val keyFontSizeFlow: Flow<KeyFontSizePreset> = fontSizeFlow
+        override val showKeyBordersFlow: Flow<Boolean> = keyBordersFlow
 
         fun current(): CustomThemeColors = flow.value
+
+        fun currentFontSize(): KeyFontSizePreset = fontSizeFlow.value
+
+        fun currentShowKeyBorders(): Boolean = keyBordersFlow.value
 
         suspend fun awaitLastWritten(): CustomThemeColors = writeComplete.await()
 
@@ -215,14 +253,28 @@ class SettingsStateControllerTest {
             if (throwOnWrite) throw IOException("Disk full")
             flow.value = CustomThemeColors.Default
         }
+
+        override suspend fun updateKeyFontSize(preset: KeyFontSizePreset) {
+            onWriteSuspend?.invoke()
+            if (throwOnWrite) throw IOException("Disk full")
+            fontSizeFlow.value = preset
+        }
+
+        override suspend fun updateShowKeyBorders(enabled: Boolean) {
+            onWriteSuspend?.invoke()
+            if (throwOnWrite) throw IOException("Disk full")
+            keyBordersFlow.value = enabled
+        }
     }
 
     private class FakeImePreferences(
         themeMode: ThemeMode = ThemeMode.SYSTEM,
         keyboardHeightPreset: KeyboardHeightPreset = KeyboardHeightPreset.NORMAL,
         numberBarVisible: Boolean = false,
+        doubleSpacePeriodEnabled: Boolean = true,
         hapticEnabled: Boolean = true,
         soundEnabled: Boolean = false,
+        handwritingAutoShiftDelay: HandwritingAutoShiftDelay = HandwritingAutoShiftDelay.NORMAL,
         activeEngineId: String = "en",
         burmeseTypingStyle: BurmeseTypingStyle = BurmeseTypingStyle.BAGAN,
         doubleTapEnabled: Boolean = true,
@@ -286,6 +338,18 @@ class SettingsStateControllerTest {
             set(value) {
                 field = value
                 notify(SharedPreferencesImePreferences.KEY_DOUBLE_TAP_ENABLED)
+            }
+
+        override var doubleSpacePeriodEnabled: Boolean = doubleSpacePeriodEnabled
+            set(value) {
+                field = value
+                notify(SharedPreferencesImePreferences.KEY_DOUBLE_SPACE_PERIOD)
+            }
+
+        override var handwritingAutoShiftDelay: HandwritingAutoShiftDelay = handwritingAutoShiftDelay
+            set(value) {
+                field = value
+                notify(SharedPreferencesImePreferences.KEY_HANDWRITING_AUTO_SHIFT_DELAY)
             }
 
         override fun registerListener(listener: (key: String) -> Unit) {

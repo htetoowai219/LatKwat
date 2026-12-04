@@ -21,6 +21,7 @@ data class KeyboardTheme(
     val popupBackground: Int,
     val popupHighlight: Int,
     val popupBorder: Int,
+    val keyBorder: Int = 0x804E5664.toInt(),
     val keyCornerRadiusDp: Float = 6f,
     val topStripHeightDp: Float = 42f,
 ) {
@@ -50,24 +51,26 @@ data class KeyboardTheme(
             popupBackground = 0xFF363C46.toInt(),
             popupHighlight = 0xFF4E5664.toInt(),
             popupBorder = 0xFF4E5664.toInt(),
+            keyBorder = 0x804E5664.toInt(),
         )
 
         val Light = KeyboardTheme(
-            background = 0xFFECEFF4.toInt(),
+            background = 0xFFE9EDF2.toInt(),
             keyFill = 0xFFFFFFFF.toInt(),
-            keyPressedFill = 0xFFD8DEE9.toInt(),
-            modifierKeyFill = 0xFFDCE1E9.toInt(),
-            enterKeyFill = 0xFFC8D0DC.toInt(),
-            keyText = 0xFF1E232A.toInt(),
-            hintText = 0xFF6B7280.toInt(),
-            numberBarText = 0xFF2E3440.toInt(),
-            stripDivider = 0xFFD5DCE6.toInt(),
-            candidateChipFill = 0xFFE2E6EE.toInt(),
-            candidatePrimaryText = 0xFF1E232A.toInt(),
-            wordmarkText = 0xFF4C566A.toInt(),
+            keyPressedFill = 0xFFD8DFE7.toInt(),
+            modifierKeyFill = 0xFFDDE3EB.toInt(),
+            enterKeyFill = 0xFFD5E2EE.toInt(),
+            keyText = 0xFF191C20.toInt(),
+            hintText = 0xFF717983.toInt(),
+            numberBarText = 0xFF474E57.toInt(),
+            stripDivider = 0xFFD8DFE7.toInt(),
+            candidateChipFill = 0xFFE1E6EC.toInt(),
+            candidatePrimaryText = 0xFF191C20.toInt(),
+            wordmarkText = 0xFF474E57.toInt(),
             popupBackground = 0xFFFFFFFF.toInt(),
-            popupHighlight = 0xFFD8DEE9.toInt(),
-            popupBorder = 0xFFC8D0DC.toInt(),
+            popupHighlight = 0xFFD5E2EE.toInt(),
+            popupBorder = 0xFFC4CBD4.toInt(),
+            keyBorder = 0x80C4CBD4.toInt(),
         )
 
         fun fromCustom(custom: CustomThemeColors): KeyboardTheme = KeyboardTheme(
@@ -86,6 +89,7 @@ data class KeyboardTheme(
             popupBackground = custom.modifierKeyColor,
             popupHighlight = custom.accentColor,
             popupBorder = custom.accentColor,
+            keyBorder = (custom.hintText and 0x00FFFFFF) or 0x4D000000,
         )
 
         fun fromConfiguration(

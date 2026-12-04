@@ -39,4 +39,5 @@ data class KeyboardState(
     val numberBarVisible: Boolean = false,
     val burmeseTypingStyle: BurmeseTypingStyle = BurmeseTypingStyle.BAGAN,
     val doubleTapEnabled: Boolean = true,
+    val doubleSpacePeriodEnabled: Boolean = true,
 )

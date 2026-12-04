@@ -32,6 +32,7 @@ import me.htetoowai.latkwat.core.KeyboardLayer
 import me.htetoowai.latkwat.core.KeyboardState
 import me.htetoowai.latkwat.core.PopupItem
 import me.htetoowai.latkwat.core.ShiftState
+import me.htetoowai.latkwat.core.SmartPunctuation
 import me.htetoowai.latkwat.engine.en.EnglishEngine
 import me.htetoowai.latkwat.engine.my.BurmeseEngine
 import me.htetoowai.latkwat.handwriting.HandlerDebounceScheduler
@@ -46,6 +47,7 @@ import me.htetoowai.latkwat.handwriting.MlKitHandwritingRecognizerClient
 import me.htetoowai.latkwat.prefs.CustomThemeColors
 import me.htetoowai.latkwat.prefs.CustomThemeRegistry
 import me.htetoowai.latkwat.prefs.ImePreferences
+import me.htetoowai.latkwat.prefs.KeyFontSizePreset
 import me.htetoowai.latkwat.prefs.SharedPreferencesImePreferences
 import me.htetoowai.latkwat.prefs.ThemeMode
 import me.htetoowai.latkwat.settings.SettingsActivity
@@ -72,6 +74,7 @@ class LatKwatImeService : InputMethodService() {
     private var editorContext: EditorContext = EditorContext()
     private var hasSelection: Boolean = false
     private var suppressPrefRender: Boolean = false
+    private var handwritingTrailingSpacePending: Boolean = false
     private val subtypeSyncGuard = SubtypeSyncGuard()
     private val selectionSyncTracker = SelectionSyncTracker()
 
@@ -82,6 +85,8 @@ class LatKwatImeService : InputMethodService() {
     private var handwritingCheckToken: Long = 0L
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var cachedCustomColors: CustomThemeColors = CustomThemeColors.Default
+    private var cachedKeyFontSizePreset: KeyFontSizePreset = KeyFontSizePreset.NORMAL
+    private var cachedShowKeyBorders: Boolean = true
 
     private val handwritingModelListener: (HandwritingLanguage, HandwritingModelStatus) -> Unit =
         { language, status ->
@@ -150,9 +155,11 @@ class LatKwatImeService : InputMethodService() {
                     activeEngineId = nextEngine.id,
                     burmeseTypingStyle = preferences.burmeseTypingStyle,
                     doubleTapEnabled = preferences.doubleTapEnabled,
+                    doubleSpacePeriodEnabled = preferences.doubleSpacePeriodEnabled,
                 ),
                 editor = editorContext,
             )
+            handwritingTrailingSpacePending = false
             actionExecutor.resetComposingMirror()
             selectionSyncTracker.reset()
             updateCandidates(emptyList())
@@ -227,6 +234,7 @@ class LatKwatImeService : InputMethodService() {
                     }
                 }
             }
+            handwritingTrailingSpacePending = false
             actionExecutor.resetComposingMirror()
             selectionSyncTracker.reset()
             if (::registry.isInitialized) {
@@ -236,42 +244,51 @@ class LatKwatImeService : InputMethodService() {
         }
     }
 
+    private fun dispatchEngineKeyEvent(event: EngineKeyEvent) {
+        val engine = registry.activeEngine(keyboardState.activeEngineId)
+        val pendingSpace = handwritingTrailingSpacePending
+        if (!SmartPunctuation.preservesTrailingSpace(event.code, keyboardState.layer)) {
+            handwritingTrailingSpacePending = false
+        }
+        val buffer = readBufferContext()
+        val rawResult = engine.onKey(
+            event = event,
+            state = keyboardState,
+            editor = editorContext,
+            buffer = buffer,
+        )
+        val adjustedActions = SmartPunctuation.prependTrailingSpaceDeleteIfNeeded(
+            trailingSpacePending = pendingSpace,
+            event = event,
+            buffer = buffer,
+            actions = rawResult.actions,
+        )
+        if (adjustedActions !== rawResult.actions) {
+            handwritingTrailingSpacePending = false
+        }
+        applyEngineResult(
+            if (adjustedActions === rawResult.actions) rawResult else rawResult.copy(actions = adjustedActions),
+        )
+    }
+
     private val viewCallbacks = object : KeyboardView.Callbacks {
         override fun onKeyTap(key: KeySpec, fromPopup: PopupItem?, eventTimeMs: Long) {
-            val engine = registry.activeEngine(keyboardState.activeEngineId)
             val event = resolveEngineKeyEvent(key, fromPopup, keyboardState.shiftState, eventTimeMs)
-            val result = engine.onKey(
-                event = event,
-                state = keyboardState,
-                editor = editorContext,
-                buffer = readBufferContext(),
-            )
-            applyEngineResult(result)
+            dispatchEngineKeyEvent(event)
         }
 
         override fun onLongPressAction(code: Int) {
-            val engine = registry.activeEngine(keyboardState.activeEngineId)
-            val result = engine.onKey(
-                event = EngineKeyEvent(code = code, eventTimeMs = SystemClock.uptimeMillis()),
-                state = keyboardState,
-                editor = editorContext,
-                buffer = readBufferContext(),
+            dispatchEngineKeyEvent(
+                EngineKeyEvent(code = code, eventTimeMs = SystemClock.uptimeMillis()),
             )
-            applyEngineResult(result)
         }
 
         override fun onShiftDoubleTap() {
-            val engine = registry.activeEngine(keyboardState.activeEngineId)
-            val result = engine.onKey(
-                event = EngineKeyEvent(code = KeyCodes.SHIFT_LOCK),
-                state = keyboardState,
-                editor = editorContext,
-                buffer = readBufferContext(),
-            )
-            applyEngineResult(result)
+            dispatchEngineKeyEvent(EngineKeyEvent(code = KeyCodes.SHIFT_LOCK))
         }
 
         override fun onBackspaceRepeat(isShifted: Boolean) {
+            handwritingTrailingSpacePending = false
             val engine = registry.activeEngine(keyboardState.activeEngineId)
             val result = if (isShifted) {
                 engine.onKey(
@@ -292,6 +309,7 @@ class LatKwatImeService : InputMethodService() {
         }
 
         override fun onSpaceSwipeSwitch() {
+            handwritingTrailingSpacePending = false
             val engine = registry.activeEngine(keyboardState.activeEngineId)
             val result = engine.onKey(
                 event = EngineKeyEvent(code = KeyCodes.SWITCH_ENGINE),
@@ -327,11 +345,14 @@ class LatKwatImeService : InputMethodService() {
         }
 
         override fun onSpaceTap() {
+            val uncommittedCandidate = handwritingSession.takeUncommittedTopCandidate()
             clearHandwritingInkAndCandidates()
-            commitHandwritingText(" ")
+            val textToCommit = if (uncommittedCandidate != null) "$uncommittedCandidate " else " "
+            commitHandwritingText(textToCommit, isCandidateCommit = false)
         }
 
         override fun onSpaceSwipeSwitch() {
+            handwritingTrailingSpacePending = false
             clearHandwritingInkAndCandidates()
             serviceCallbacks.onSwitchEngine(null)
             handwritingSession.setLanguage(activeHandwritingLanguage())
@@ -344,21 +365,21 @@ class LatKwatImeService : InputMethodService() {
                 handwritingSession.clearActiveStrokes()
                 imeContainerView?.handwritingPadView?.clearActiveInk()
             } else {
+                handwritingTrailingSpacePending = false
                 clearHandwritingInkAndCandidates()
                 viewCallbacks.onBackspaceRepeat(isShifted = false)
             }
         }
 
         override fun onEnterTap() {
+            val uncommittedCandidate = handwritingSession.takeUncommittedTopCandidate()
             clearHandwritingInkAndCandidates()
-            val engine = registry.activeEngine(keyboardState.activeEngineId)
-            val result = engine.onKey(
-                event = EngineKeyEvent(code = KeyCodes.ENTER),
-                state = keyboardState,
-                editor = editorContext,
-                buffer = readBufferContext(),
+            if (uncommittedCandidate != null) {
+                commitHandwritingText(uncommittedCandidate, isCandidateCommit = false)
+            }
+            dispatchEngineKeyEvent(
+                EngineKeyEvent(code = KeyCodes.ENTER, eventTimeMs = SystemClock.uptimeMillis()),
             )
-            applyEngineResult(result)
         }
     }
 
@@ -375,6 +396,18 @@ class LatKwatImeService : InputMethodService() {
                 }
             }
         }
+        serviceScope.launch {
+            customThemeRepository.keyFontSizeFlow.collect { preset ->
+                cachedKeyFontSizePreset = preset
+                renderKeyboard()
+            }
+        }
+        serviceScope.launch {
+            customThemeRepository.showKeyBordersFlow.collect { showBorders ->
+                cachedShowKeyBorders = showBorders
+                renderKeyboard()
+            }
+        }
         handwritingModelManager = HandwritingModelRegistry.get(this)
         registry = EngineRegistry(listOf(EnglishEngine(), BurmeseEngine()))
         keyboardState = KeyboardState(
@@ -382,11 +415,13 @@ class LatKwatImeService : InputMethodService() {
             numberBarVisible = preferences.numberBarVisible,
             burmeseTypingStyle = preferences.burmeseTypingStyle,
             doubleTapEnabled = preferences.doubleTapEnabled,
+            doubleSpacePeriodEnabled = preferences.doubleSpacePeriodEnabled,
         )
         val recognizer = MlKitHandwritingRecognizerClient().also { handwritingRecognizer = it }
         handwritingSession = HandwritingSessionController(
             recognizer = recognizer,
             scheduler = HandlerDebounceScheduler(),
+            initialAutoShiftDelayMs = preferences.handwritingAutoShiftDelay.delayMs,
             initialLanguage = activeHandwritingLanguage(),
             onStateChanged = { sessionState ->
                 if (surfaceMode == ImeSurfaceMode.HANDWRITING_PAD) {
@@ -400,7 +435,7 @@ class LatKwatImeService : InputMethodService() {
             },
             onAutoCommit = { event ->
                 if (surfaceMode == ImeSurfaceMode.HANDWRITING_PAD) {
-                    commitHandwritingText(event.commitText)
+                    commitHandwritingText(event.commitText, isCandidateCommit = true)
                 }
             },
         )
@@ -440,6 +475,7 @@ class LatKwatImeService : InputMethodService() {
         }
         selectionSyncTracker.reset(initialCursor)
         hasSelection = false
+        handwritingTrailingSpacePending = false
 
         editorContext = EditorContextMapper.map(info, currentInputConnection)
         val engine = registry.activeEngine(preferences.activeEngineId)
@@ -449,6 +485,7 @@ class LatKwatImeService : InputMethodService() {
                 numberBarVisible = preferences.numberBarVisible,
                 burmeseTypingStyle = preferences.burmeseTypingStyle,
                 doubleTapEnabled = preferences.doubleTapEnabled,
+                doubleSpacePeriodEnabled = preferences.doubleSpacePeriodEnabled,
             ),
             editor = editorContext,
         )
@@ -483,6 +520,7 @@ class LatKwatImeService : InputMethodService() {
             SelectionSyncTracker.UpdateEffect.NONE -> Unit
 
             SelectionSyncTracker.UpdateEffect.CLEAR_COMPOSING_AND_CURSOR_MOVED -> {
+                handwritingTrailingSpacePending = false
                 actionExecutor.resetComposingMirror()
                 updateCandidates(emptyList())
                 activeEngine.onCursorMoved()
@@ -493,6 +531,7 @@ class LatKwatImeService : InputMethodService() {
             }
 
             SelectionSyncTracker.UpdateEffect.FINISH_COMPOSING_AND_CURSOR_MOVED -> {
+                handwritingTrailingSpacePending = false
                 currentInputConnection?.finishComposingText()
                 actionExecutor.resetComposingMirror()
                 updateCandidates(emptyList())
@@ -504,6 +543,7 @@ class LatKwatImeService : InputMethodService() {
             }
 
             SelectionSyncTracker.UpdateEffect.CURSOR_MOVED -> {
+                handwritingTrailingSpacePending = false
                 activeEngine.onCursorMoved()
                 if (::handwritingSession.isInitialized) {
                     handwritingSession.invalidateLastCommit()
@@ -562,9 +602,11 @@ class LatKwatImeService : InputMethodService() {
                 numberBarVisible = preferences.numberBarVisible,
                 burmeseTypingStyle = preferences.burmeseTypingStyle,
                 doubleTapEnabled = preferences.doubleTapEnabled,
+                doubleSpacePeriodEnabled = preferences.doubleSpacePeriodEnabled,
             ),
             editor = editorContext,
         )
+        handwritingTrailingSpacePending = false
         if (surfaceMode != ImeSurfaceMode.KEYBOARD) {
             clearHandwritingInkAndCandidates()
             handwritingSession.setLanguage(activeHandwritingLanguage())
@@ -576,6 +618,7 @@ class LatKwatImeService : InputMethodService() {
     }
 
     override fun onFinishInputView(finishingInput: Boolean) {
+        handwritingTrailingSpacePending = false
         exitHandwritingToKeyboard()
         imeContainerView?.cancelTransientInteractions()
         imeContainerView?.clearStatusHint()
@@ -631,10 +674,11 @@ class LatKwatImeService : InputMethodService() {
             } else {
                 val commit = HandwritingSessionController.formatCommitText(activeHandwritingLanguage(), candidate)
                 clearHandwritingInkAndCandidates()
-                commitHandwritingText(commit)
+                commitHandwritingText(commit, isCandidateCommit = true)
             }
             return
         }
+        handwritingTrailingSpacePending = false
         val engine = registry.activeEngine(keyboardState.activeEngineId)
         val result = engine.onCandidateSelected(
             candidate = candidate,
@@ -708,7 +752,11 @@ class LatKwatImeService : InputMethodService() {
         updateCandidates(emptyList())
     }
 
-    private fun commitHandwritingText(text: String) {
+    private fun commitHandwritingText(
+        text: String,
+        isCandidateCommit: Boolean = false,
+    ) {
+        handwritingTrailingSpacePending = isCandidateCommit && text.endsWith(" ")
         selectionSyncTracker.recordLocalActions(
             actions = listOf(InputAction.CommitText(text)),
             composingBefore = "",
@@ -722,6 +770,7 @@ class LatKwatImeService : InputMethodService() {
         deleteBeforeCursor: Int,
         replacementText: String,
     ) {
+        handwritingTrailingSpacePending = replacementText.endsWith(" ")
         selectionSyncTracker.recordLocalActions(
             actions = listOf(
                 InputAction.DeleteSurroundingText(beforeLength = deleteBeforeCursor, afterLength = 0),
@@ -773,6 +822,9 @@ class LatKwatImeService : InputMethodService() {
 
     private fun applyPreferenceFlags() {
         keyboardState = PreferenceSyncPolicy.applyPreferences(keyboardState, preferences)
+        if (::handwritingSession.isInitialized) {
+            handwritingSession.setAutoShiftDelayMs(preferences.handwritingAutoShiftDelay.delayMs)
+        }
         imeContainerView?.applyFeedbackPreferences(
             hapticEnabled = preferences.hapticEnabled,
             soundEnabled = preferences.soundEnabled,
@@ -795,6 +847,8 @@ class LatKwatImeService : InputMethodService() {
             editorContext = editorContext,
             theme = theme,
             heightPreset = preferences.keyboardHeightPreset,
+            keyFontSizePreset = cachedKeyFontSizePreset,
+            showKeyBorders = cachedShowKeyBorders,
             handwritingLanguage = hwLang,
             handwritingModelStatus = handwritingModelManager.getCachedStatus(hwLang),
         )
@@ -1099,5 +1153,6 @@ internal object PreferenceSyncPolicy {
         numberBarVisible = preferences.numberBarVisible,
         burmeseTypingStyle = preferences.burmeseTypingStyle,
         doubleTapEnabled = preferences.doubleTapEnabled,
+        doubleSpacePeriodEnabled = preferences.doubleSpacePeriodEnabled,
     )
 }

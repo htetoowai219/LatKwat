@@ -115,4 +115,70 @@ class CustomThemeRepositoryTest {
         assertEquals(KeyboardHeightPreset.NORMAL, KeyboardHeightPreset.fromStored(null))
         assertEquals(KeyboardHeightPreset.NORMAL, KeyboardHeightPreset.fromStored("UNKNOWN_VALUE"))
     }
+
+    @Test
+    fun `DataStoreCustomThemeRepository persists KeyFontSizePreset independently across restarts`() = runBlocking {
+        val prefsFile = tempFolder.newFile("font_scale.preferences_pb").apply { delete() }
+
+        val job1 = SupervisorJob()
+        val ds1 = PreferenceDataStoreFactory.create(
+            scope = CoroutineScope(Dispatchers.IO + job1),
+            produceFile = { prefsFile },
+        )
+        val repo1 = DataStoreCustomThemeRepository(ds1)
+        assertEquals(KeyFontSizePreset.NORMAL, repo1.keyFontSizeFlow.first())
+
+        repo1.updateKeyFontSize(KeyFontSizePreset.LARGE)
+        assertEquals(KeyFontSizePreset.LARGE, repo1.keyFontSizeFlow.first())
+        // Custom theme color reset must leave font size preference intact.
+        repo1.resetToDefault()
+        assertEquals(KeyFontSizePreset.LARGE, repo1.keyFontSizeFlow.first())
+        job1.cancelAndJoin()
+
+        val job2 = SupervisorJob()
+        val ds2 = PreferenceDataStoreFactory.create(
+            scope = CoroutineScope(Dispatchers.IO + job2),
+            produceFile = { prefsFile },
+        )
+        val repo2 = DataStoreCustomThemeRepository(ds2)
+        assertEquals(KeyFontSizePreset.LARGE, repo2.keyFontSizeFlow.first())
+        repo2.updateKeyFontSize(KeyFontSizePreset.SMALL)
+        assertEquals(KeyFontSizePreset.SMALL, repo2.keyFontSizeFlow.first())
+        job2.cancelAndJoin()
+
+        assertEquals(0.85f, KeyFontSizePreset.SMALL.scale, 0.001f)
+        assertEquals(1.00f, KeyFontSizePreset.NORMAL.scale, 0.001f)
+        assertEquals(1.15f, KeyFontSizePreset.LARGE.scale, 0.001f)
+        assertEquals(KeyFontSizePreset.NORMAL, KeyFontSizePreset.fromStored("BAD"))
+    }
+
+    @Test
+    fun `DataStoreCustomThemeRepository persists showKeyBorders across restarts`() = runBlocking {
+        val prefsFile = tempFolder.newFile("key_borders.preferences_pb").apply { delete() }
+
+        val job1 = SupervisorJob()
+        val ds1 = PreferenceDataStoreFactory.create(
+            scope = CoroutineScope(Dispatchers.IO + job1),
+            produceFile = { prefsFile },
+        )
+        val repo1 = DataStoreCustomThemeRepository(ds1)
+        assertTrue(repo1.showKeyBordersFlow.first())
+
+        repo1.updateShowKeyBorders(false)
+        assertFalse(repo1.showKeyBordersFlow.first())
+        repo1.resetToDefault()
+        assertFalse(repo1.showKeyBordersFlow.first())
+        job1.cancelAndJoin()
+
+        val job2 = SupervisorJob()
+        val ds2 = PreferenceDataStoreFactory.create(
+            scope = CoroutineScope(Dispatchers.IO + job2),
+            produceFile = { prefsFile },
+        )
+        val repo2 = DataStoreCustomThemeRepository(ds2)
+        assertFalse(repo2.showKeyBordersFlow.first())
+        repo2.updateShowKeyBorders(true)
+        assertTrue(repo2.showKeyBordersFlow.first())
+        job2.cancelAndJoin()
+    }
 }

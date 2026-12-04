@@ -12,8 +12,8 @@ class FeedbackPayloadBuilderTest {
         val payload = FeedbackPayloadBuilder.build(
             category = FeedbackCategory.BUG_REPORT,
             message = "  Candidate strip clipped on split screen.  \n",
-            versionName = "0.3.0",
-            versionCode = 3,
+            versionName = "0.3.1",
+            versionCode = 4,
             androidRelease = "15",
             apiLevel = 35,
             manufacturer = "Google",
@@ -21,9 +21,9 @@ class FeedbackPayloadBuilderTest {
         )
 
         assertEquals("mailto:contact@htetoowai.me", payload.recipientUri)
-        assertEquals("[LatKwat v0.3.0] Bug Report", payload.subject)
+        assertEquals("[LatKwat v0.3.1] Bug Report", payload.subject)
         assertTrue(payload.body.startsWith("Candidate strip clipped on split screen.\n\n---\n"))
-        assertTrue(payload.body.contains("App: LatKwat v0.3.0 (3)"))
+        assertTrue(payload.body.contains("App: LatKwat v0.3.1 (4)"))
         assertTrue(payload.body.contains("Android: 15 (API 35)"))
         assertTrue(payload.body.contains("Device: Google Pixel 8"))
     }
@@ -40,6 +40,12 @@ class FeedbackPayloadBuilderTest {
             "[LatKwat v0.3.0] Feature Request",
             FeedbackPayloadBuilder.build(
                 FeedbackCategory.FEATURE_REQUEST, "Add swipe typing.", "0.3.0", 3, "14", 34, "Samsung", "S24",
+            ).subject,
+        )
+        assertEquals(
+            "[LatKwat v0.3.1] Typing & Layout",
+            FeedbackPayloadBuilder.build(
+                FeedbackCategory.TYPING_AND_LAYOUT, "Adjust punctuation row.", "0.3.1", 4, "15", 35, "Google", "Pixel 8",
             ).subject,
         )
     }

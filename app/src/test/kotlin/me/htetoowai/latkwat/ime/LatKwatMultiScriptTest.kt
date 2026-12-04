@@ -10,6 +10,10 @@ import me.htetoowai.latkwat.core.PopupItem
 import me.htetoowai.latkwat.core.ShiftState
 import me.htetoowai.latkwat.engine.en.EnglishEngine
 import me.htetoowai.latkwat.engine.my.BurmeseEngine
+import me.htetoowai.latkwat.core.EngineKeyEvent
+import me.htetoowai.latkwat.core.InputBufferContext
+import me.htetoowai.latkwat.core.SmartPunctuation
+import me.htetoowai.latkwat.prefs.HandwritingAutoShiftDelay
 import me.htetoowai.latkwat.prefs.ImePreferences
 import me.htetoowai.latkwat.prefs.KeyboardHeightPreset
 import me.htetoowai.latkwat.prefs.SharedPreferencesImePreferences
@@ -202,6 +206,16 @@ class LatKwatMultiScriptTest {
                 SharedPreferencesImePreferences.KEY_KEYBOARD_HEIGHT,
             ),
         )
+        assertFalse(
+            PreferenceSyncPolicy.shouldResetComposing(
+                SharedPreferencesImePreferences.KEY_DOUBLE_SPACE_PERIOD,
+            ),
+        )
+        assertFalse(
+            PreferenceSyncPolicy.shouldResetComposing(
+                SharedPreferencesImePreferences.KEY_HANDWRITING_AUTO_SHIFT_DELAY,
+            ),
+        )
 
         val stubPrefs = object : ImePreferences {
             override var themeMode: ThemeMode = ThemeMode.DARK
@@ -212,6 +226,8 @@ class LatKwatMultiScriptTest {
             override var activeEngineId: String = "my"
             override var burmeseTypingStyle: BurmeseTypingStyle = BurmeseTypingStyle.THIN_BONE_GYI
             override var doubleTapEnabled: Boolean = false
+            override var doubleSpacePeriodEnabled: Boolean = false
+            override var handwritingAutoShiftDelay: HandwritingAutoShiftDelay = HandwritingAutoShiftDelay.SLOW
             override fun registerListener(listener: (key: String) -> Unit) = Unit
             override fun unregisterListener(listener: (key: String) -> Unit) = Unit
         }
@@ -222,6 +238,7 @@ class LatKwatMultiScriptTest {
                 numberBarVisible = false,
                 burmeseTypingStyle = BurmeseTypingStyle.BAGAN,
                 doubleTapEnabled = true,
+                doubleSpacePeriodEnabled = true,
             ),
             preferences = stubPrefs,
         )
@@ -229,5 +246,21 @@ class LatKwatMultiScriptTest {
         assertTrue(updated.numberBarVisible)
         assertEquals(BurmeseTypingStyle.THIN_BONE_GYI, updated.burmeseTypingStyle)
         assertFalse(updated.doubleTapEnabled)
+        assertFalse(updated.doubleSpacePeriodEnabled)
+
+        // Handwriting candidate trailing space triggers Smart Punctuation Spacing via shared helper.
+        val punctActions = SmartPunctuation.prependTrailingSpaceDeleteIfNeeded(
+            trailingSpacePending = true,
+            event = EngineKeyEvent(','.code),
+            buffer = InputBufferContext(textBeforeCursor = "hello "),
+            actions = listOf(InputAction.CommitText(",")),
+        )
+        assertEquals(
+            listOf(
+                InputAction.DeleteSurroundingText(beforeLength = 1, afterLength = 0),
+                InputAction.CommitText(","),
+            ),
+            punctActions,
+        )
     }
 }

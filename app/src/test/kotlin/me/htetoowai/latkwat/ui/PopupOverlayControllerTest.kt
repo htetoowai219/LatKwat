@@ -1,5 +1,6 @@
 package me.htetoowai.latkwat.ui
 
+import me.htetoowai.latkwat.prefs.KeyFontSizePreset
 import me.htetoowai.latkwat.prefs.KeyboardHeightPreset
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -119,5 +120,40 @@ class PopupOverlayControllerTest {
         assertEquals(40f, KeyboardView.resolveEffectiveRowHeightDp(KeyboardHeightPreset.COMPACT, isLandscape = true), 0.01f)
         assertEquals(43.68f, KeyboardView.resolveEffectiveRowHeightDp(KeyboardHeightPreset.NORMAL, isLandscape = true), 0.01f)
         assertEquals(48.36f, KeyboardView.resolveEffectiveRowHeightDp(KeyboardHeightPreset.TALL, isLandscape = true), 0.01f)
+    }
+
+    @Test
+    fun `clampTextSizeForBounds scales by KeyFontSizePreset and prevents tall Burmese glyph clipping in Compact height`() {
+        val density = 3f
+        val compactRowHeightPx = KeyboardView.resolveEffectiveRowHeightDp(KeyboardHeightPreset.COMPACT, isLandscape = false) * density
+        val keyDrawHeightPx = compactRowHeightPx - 2f * KeyboardView.KEY_VERTICAL_GAP_DP * density
+        val maxHeight = keyDrawHeightPx - 6f * density // Compact available vertical box
+        val maxWidth = 90f
+
+        // Normal glyph fits without clamping across Small / Normal / Large.
+        val largeTarget = 20f * density * KeyFontSizePreset.LARGE.scale // 69px
+        val unclampedLarge = KeyboardView.clampTextSizeForBounds(
+            targetSize = largeTarget,
+            measuredWidth = 60f,
+            maxWidth = maxWidth,
+            measuredLineHeight = 82f, // < maxHeight (~112.5px)
+            maxHeight = maxHeight,
+            minSize = 11f * density,
+        )
+        assertEquals(largeTarget, unclampedLarge, 0.01f)
+
+        // Tall stacked Burmese cluster (e.g., ဋ္ဌ / ဏ္ဍ with 1.85x line height at Large) clamps cleanly to maxHeight.
+        val tallLineHeight = largeTarget * 1.85f // 127.65px > 112.5px
+        val clampedTall = KeyboardView.clampTextSizeForBounds(
+            targetSize = largeTarget,
+            measuredWidth = 70f,
+            maxWidth = maxWidth,
+            measuredLineHeight = tallLineHeight,
+            maxHeight = maxHeight,
+            minSize = 11f * density,
+        )
+        assertTrue("Expected tall Burmese cluster to clamp below Large target", clampedTall < largeTarget)
+        val clampedLineHeight = tallLineHeight * (clampedTall / largeTarget)
+        assertTrue("Expected clamped glyph height ($clampedLineHeight) <= $maxHeight", clampedLineHeight <= maxHeight + 0.01f)
     }
 }

@@ -13,6 +13,7 @@ import me.htetoowai.latkwat.core.KeyboardLayout
 import me.htetoowai.latkwat.core.KeyboardState
 import me.htetoowai.latkwat.handwriting.HandwritingLanguage
 import me.htetoowai.latkwat.handwriting.HandwritingModelStatus
+import me.htetoowai.latkwat.prefs.KeyFontSizePreset
 import me.htetoowai.latkwat.prefs.KeyboardHeightPreset
 import kotlin.math.max
 import kotlin.math.roundToInt
@@ -146,6 +147,8 @@ class ImeContainerView(context: Context) : LinearLayout(context) {
         editorContext: EditorContext,
         theme: KeyboardTheme,
         heightPreset: KeyboardHeightPreset,
+        keyFontSizePreset: KeyFontSizePreset = KeyFontSizePreset.NORMAL,
+        showKeyBorders: Boolean = true,
         handwritingLanguage: HandwritingLanguage = HandwritingLanguage.fromEngineId(state.activeEngineId),
         handwritingModelStatus: HandwritingModelStatus = HandwritingModelStatus.Unknown,
     ) {
@@ -170,6 +173,8 @@ class ImeContainerView(context: Context) : LinearLayout(context) {
             editorContext = editorContext,
             theme = theme,
             heightPreset = heightPreset,
+            keyFontSizePreset = keyFontSizePreset,
+            showKeyBorders = showKeyBorders,
         )
         handwritingPromptView.setPreferredHeightPx(preferredHeightPx)
         handwritingPromptView.updateState(

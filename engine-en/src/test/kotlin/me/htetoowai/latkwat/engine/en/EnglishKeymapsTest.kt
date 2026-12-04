@@ -122,4 +122,41 @@ class EnglishKeymapsTest {
         assertEquals(80f, numpad.rows[1].keys.sumOf { it.widthWeight.toDouble() }.toFloat(), 0.01f)
         numpad.rows.forEach { assertEquals(100f, rowTotalWeight(it), 0.01f) }
     }
+
+    @Test
+    fun `row 2 dead-space left right edge and internal gap taps resolve to a and l while keeping stagger`() {
+        val layout = EnglishKeymaps.alphabetLayout(EditorContext())
+        val viewWidth = 1080
+        val rowHeightPx = 168f
+        val topBottomPadPx = 12f
+        val viewHeight = (topBottomPadPx * 2f + layout.rows.size * rowHeightPx).toInt()
+        val boxes = me.htetoowai.latkwat.core.KeyboardGeometryCalculator.compute(
+            layout = layout,
+            viewWidth = viewWidth,
+            viewHeight = viewHeight,
+            rowHeightPx = rowHeightPx,
+            topBottomPadPx = topBottomPadPx,
+            outerHorizontalPadPx = 7.5f,
+            keyGapHPx = 7.5f,
+            keyGapVPx = 6.75f,
+        )
+
+        val aBox = boxes.first { it.rowIndex == 2 && it.spec.code == 'a'.code }
+        val sBox = boxes.first { it.rowIndex == 2 && it.spec.code == 's'.code }
+        val lBox = boxes.first { it.rowIndex == 2 && it.spec.code == 'l'.code }
+        val row2MidY = aBox.drawBounds.centerY
+
+        // Visual rects remain staggered (5% inset on left & right).
+        assertTrue(aBox.drawBounds.left > 50f)
+        assertTrue(lBox.drawBounds.right < viewWidth - 50f)
+
+        // Outer left and right dead-space taps resolve to 'a' and 'l'.
+        assertEquals('a'.code, me.htetoowai.latkwat.core.KeyboardGeometryCalculator.findKeyAt(boxes, 1f, row2MidY)?.spec?.code)
+        assertEquals('l'.code, me.htetoowai.latkwat.core.KeyboardGeometryCalculator.findKeyAt(boxes, viewWidth - 1f, row2MidY)?.spec?.code)
+
+        // Internal gap between 'a' and 's' splits cleanly at the midpoint.
+        val gapMidX = (aBox.drawBounds.right + sBox.drawBounds.left) * 0.5f
+        assertEquals('a'.code, me.htetoowai.latkwat.core.KeyboardGeometryCalculator.findKeyAt(boxes, gapMidX - 1f, row2MidY)?.spec?.code)
+        assertEquals('s'.code, me.htetoowai.latkwat.core.KeyboardGeometryCalculator.findKeyAt(boxes, gapMidX + 1f, row2MidY)?.spec?.code)
+    }
 }

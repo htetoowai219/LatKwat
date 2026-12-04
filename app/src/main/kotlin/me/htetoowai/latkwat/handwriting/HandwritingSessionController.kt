@@ -2,32 +2,32 @@ package me.htetoowai.latkwat.handwriting
 
 import android.os.Handler
 import android.os.Looper
+import kotlin.math.min
 
-/** Handle to cancel a scheduled debounce callback. */
+/** Handle returned by [DebounceScheduler.schedule] to cancel a pending timer. */
 fun interface Cancellable {
     fun cancel()
 }
 
-/** Timer abstraction so handwriting debounces and download telemetry are deterministically unit-testable. */
-interface DebounceScheduler {
+/** Abstraction over delayed timer scheduling so unit tests can control timing deterministically. */
+fun interface DebounceScheduler {
     fun schedule(delayMs: Long, action: () -> Unit): Cancellable
 }
 
-/** Main-thread [Handler] implementation of [DebounceScheduler]. */
+/** Main-looper [Handler]-backed [DebounceScheduler] used by [LatKwatImeService]. */
 class HandlerDebounceScheduler(
     private val handler: Handler = Handler(Looper.getMainLooper()),
 ) : DebounceScheduler {
     override fun schedule(delayMs: Long, action: () -> Unit): Cancellable {
-        val runnable = Runnable(action)
+        val runnable = Runnable { action() }
         handler.postDelayed(runnable, delayMs)
         return Cancellable { handler.removeCallbacks(runnable) }
     }
 }
 
-/** What caused a continuous handwriting chunk to finalize and auto-commit. */
+/** Reason why a handwriting chunk auto-committed. */
 enum class CommitTrigger {
     PAUSE,
-    WIDTH_SHIFT,
 }
 
 /** Auto-committed chunk payload plus alternative candidates for Candidate Bar replacement. */
@@ -56,17 +56,19 @@ data class HandwritingSessionState(
 )
 
 /**
- * Coordinates continuous auto-shifting handwriting:
- * - cancels pending pause recognition when a new stroke begins ([onStrokeStarted]),
- * - immediately chunks and shifts left when a stroke reaches [SHIFT_TRIGGER_X_FRACTION] width, or
- *   after [debounceMs] pause,
- * - snapshots active strokes non-destructively so users can keep writing while async ML Kit runs,
- * - tracks [HandwritingSessionState.lastCommittedText] for Candidate Bar alternative replacement.
+ * Coordinates decoupled handwriting recognition and configurable auto-shift pacing:
+ * - runs ML Kit recognition ~450 ms after the last stroke lift (`ACTION_UP`) to populate the
+ *   Candidate Bar immediately without moving or clearing strokes,
+ * - runs auto-commit + ghost shift after [autoShiftDelayMs] (`null` = Off/Manual) across the
+ *   entire canvas,
+ * - cancels both timers immediately on `ACTION_DOWN` ([onStrokeStarted]) and ignores stale
+ *   in-flight responses from superseded strokes or cleared sessions.
  */
 class HandwritingSessionController(
     private val recognizer: HandwritingRecognizerClient,
     private val scheduler: DebounceScheduler,
-    private val debounceMs: Long = DEFAULT_DEBOUNCE_MS,
+    private val recognitionDelayMs: Long = DEFAULT_RECOGNITION_DEBOUNCE_MS,
+    initialAutoShiftDelayMs: Long? = DEFAULT_AUTO_SHIFT_DELAY_MS,
     private val maxCandidates: Int = DEFAULT_MAX_CANDIDATES,
     initialLanguage: HandwritingLanguage = HandwritingLanguage.ENGLISH,
     private val onStateChanged: (HandwritingSessionState) -> Unit = {},
@@ -87,102 +89,158 @@ class HandwritingSessionController(
     var state: HandwritingSessionState = HandwritingSessionState(language = initialLanguage)
         private set
 
-    private var pendingTimer: Cancellable? = null
-    private var inFlightCount: Int = 0
+    private var autoShiftDelayMs: Long? = initialAutoShiftDelayMs
+    private var pendingRecognitionTimer: Cancellable? = null
+    private var pendingAutoShiftTimer: Cancellable? = null
+
+    private var strokeRevision: Long = 0L
+    private var recognizedRevision: Long = -1L
+    private var recognizedCandidates: List<String> = emptyList()
+
+    private var activeRecognitionKey: Pair<Long, Long>? = null
+    private val inFlightLiveKeys = mutableSetOf<Pair<Long, Long>>()
+    private val inFlightShiftedChunkIds = mutableSetOf<Long>()
     private var nextChunkId: Long = 0L
     private var nextCommitChunkId: Long = 0L
+    private val shiftedChunksByKey = mutableMapOf<Pair<Long, Long>, Long>()
     private val completedChunks = mutableMapOf<Long, CompletedChunkResult>()
+
+    private fun isCurrentlyRecognizing(): Boolean =
+        inFlightLiveKeys.isNotEmpty() || inFlightShiftedChunkIds.isNotEmpty()
 
     fun setLanguage(language: HandwritingLanguage) {
         if (state.language == language &&
             state.strokes.isEmpty() &&
             state.candidates.isEmpty() &&
-            !state.isRecognizing &&
-            state.lastCommittedText == null
+            !state.isRecognizing
         ) {
             return
         }
-        cancelTimer()
-        inFlightCount = 0
+        cancelTimers()
+        strokeRevision++
+        recognizedRevision = -1L
+        recognizedCandidates = emptyList()
+        activeRecognitionKey = null
+        inFlightLiveKeys.clear()
+        inFlightShiftedChunkIds.clear()
+        shiftedChunksByKey.clear()
         completedChunks.clear()
         nextCommitChunkId = nextChunkId
         state = HandwritingSessionState(
             language = language,
-            strokes = emptyList(),
-            candidates = emptyList(),
-            isRecognizing = false,
-            lastCommittedText = null,
-            lastCommitTrigger = null,
             clearGeneration = state.clearGeneration + 1L,
         )
         onStateChanged(state)
     }
 
-    /** Cancels any armed pause timer as soon as a new stroke touches down so recognition never fires mid-stroke. */
-    fun onStrokeStarted() {
-        cancelTimer()
-    }
-
-    fun addStroke(stroke: InkStroke, padWidthPx: Float = 0f) {
-        if (stroke.points.isEmpty()) return
-        cancelTimer()
-        val nextStrokes = state.strokes + stroke
-        val maxX = stroke.points.maxOf { it.x }
-        state = state.copy(strokes = nextStrokes)
-
-        if (padWidthPx > 0f && maxX >= padWidthPx * SHIFT_TRIGGER_X_FRACTION) {
-            triggerChunkRecognition(CommitTrigger.WIDTH_SHIFT)
-        } else {
-            onStateChanged(state)
-            pendingTimer = scheduler.schedule(debounceMs) {
-                pendingTimer = null
-                triggerChunkRecognition(CommitTrigger.PAUSE)
+    fun setAutoShiftDelayMs(delayMs: Long?) {
+        if (autoShiftDelayMs == delayMs) return
+        autoShiftDelayMs = delayMs
+        pendingAutoShiftTimer?.cancel()
+        pendingAutoShiftTimer = null
+        if (delayMs != null && state.strokes.isNotEmpty()) {
+            pendingAutoShiftTimer = scheduler.schedule(delayMs) {
+                triggerAutoShiftCommit()
             }
         }
     }
 
+    /** Called immediately on `ACTION_DOWN` so multi-stroke syllables never split mid-character. */
+    fun onStrokeStarted() {
+        cancelTimers()
+        strokeRevision++
+        recognizedRevision = -1L
+        recognizedCandidates = emptyList()
+        activeRecognitionKey = null
+    }
+
+    fun addStroke(stroke: InkStroke, @Suppress("UNUSED_PARAMETER") padWidthPx: Float = 0f) {
+        if (stroke.points.isEmpty()) return
+        cancelTimers()
+        strokeRevision++
+        recognizedRevision = -1L
+        recognizedCandidates = emptyList()
+        activeRecognitionKey = null
+        val updatedStrokes = state.strokes + stroke
+        state = state.copy(
+            strokes = updatedStrokes,
+            candidates = emptyList(),
+            lastCommittedText = null,
+            lastCommitTrigger = null,
+        )
+        onStateChanged(state)
+
+        val currentRevision = strokeRevision
+        val currentClearGen = state.clearGeneration
+        pendingRecognitionTimer = scheduler.schedule(recognitionDelayMs) {
+            triggerLiveRecognition(expectedClearGen = currentClearGen, expectedRevision = currentRevision)
+        }
+        autoShiftDelayMs?.let { delayMs ->
+            pendingAutoShiftTimer = scheduler.schedule(delayMs) {
+                triggerAutoShiftCommit()
+            }
+        }
+    }
+
+    /**
+     * Builds the delete + commit edit needed when the user taps an alternate candidate chip
+     * right after an auto-committed chunk, returning null once invalidated or before auto-commit.
+     */
     fun replaceLastCommit(candidate: String): ReplaceCommitResult? {
-        val previousCommit = state.lastCommittedText ?: return null
+        val lastText = state.lastCommittedText ?: return null
         val trigger = state.lastCommitTrigger ?: CommitTrigger.PAUSE
         val newCommit = formatAutoCommitText(state.language, candidate, trigger)
         state = state.copy(
             lastCommittedText = newCommit,
             lastCommitTrigger = trigger,
         )
-        onStateChanged(state)
         return ReplaceCommitResult(
-            deleteBeforeCursor = previousCommit.length,
+            deleteBeforeCursor = lastText.length,
             commitText = newCommit,
         )
     }
 
     fun invalidateLastCommit() {
-        if (state.lastCommittedText == null && state.lastCommitTrigger == null) {
-            return
-        }
+        if (state.lastCommittedText == null && state.lastCommitTrigger == null) return
         state = state.copy(
             lastCommittedText = null,
             lastCommitTrigger = null,
         )
-        onStateChanged(state)
     }
 
     fun clearActiveStrokes() {
-        cancelTimer()
-        if (state.strokes.isEmpty()) return
-        state = state.copy(strokes = emptyList())
+        cancelTimers()
+        strokeRevision++
+        recognizedRevision = -1L
+        recognizedCandidates = emptyList()
+        activeRecognitionKey = null
+        inFlightLiveKeys.clear()
+        if (state.strokes.isEmpty() && state.candidates.isEmpty() && inFlightShiftedChunkIds.isEmpty()) {
+            return
+        }
+        state = state.copy(
+            strokes = emptyList(),
+            candidates = emptyList(),
+            isRecognizing = inFlightShiftedChunkIds.isNotEmpty(),
+        )
         onStateChanged(state)
     }
 
     fun clear() {
-        cancelTimer()
+        cancelTimers()
         val nothingToReset = state.strokes.isEmpty() &&
             state.candidates.isEmpty() &&
             !state.isRecognizing &&
             state.lastCommittedText == null &&
-            inFlightCount == 0
+            !isCurrentlyRecognizing()
         if (nothingToReset) return
-        inFlightCount = 0
+        strokeRevision++
+        recognizedRevision = -1L
+        recognizedCandidates = emptyList()
+        activeRecognitionKey = null
+        inFlightLiveKeys.clear()
+        inFlightShiftedChunkIds.clear()
+        shiftedChunksByKey.clear()
         completedChunks.clear()
         nextCommitChunkId = nextChunkId
         state = state.copy(
@@ -197,95 +255,243 @@ class HandwritingSessionController(
     }
 
     fun cancelPending() {
-        cancelTimer()
-        inFlightCount = 0
-        completedChunks.clear()
-        nextCommitChunkId = nextChunkId
-        state = state.copy(
-            isRecognizing = false,
-            clearGeneration = state.clearGeneration + 1L,
-        )
+        cancelTimers()
     }
 
     fun hasActiveStrokes(): Boolean = state.strokes.isNotEmpty()
 
     fun topCandidate(): String? = state.candidates.firstOrNull()
 
-    private fun triggerChunkRecognition(trigger: CommitTrigger) {
-        val chunkStrokes = state.strokes
-        if (chunkStrokes.isEmpty()) return
+    /**
+     * Returns [topCandidate] only when uncommitted active strokes match the latest recognized
+     * stroke revision (for Space/Enter commit-before-action), clears session state, and returns
+     * null if already auto-committed or while a new stroke revision is still unrecognized.
+     */
+    fun takeUncommittedTopCandidate(): String? {
+        val candidate = if (state.strokes.isNotEmpty() && recognizedRevision == strokeRevision) {
+            state.candidates.firstOrNull()
+        } else {
+            null
+        }
+        clear()
+        return candidate
+    }
 
-        val expectedClearGen = state.clearGeneration
-        val targetLanguage = state.language
-        val chunkId = nextChunkId++
-        inFlightCount++
-        state = state.copy(
-            strokes = emptyList(),
-            isRecognizing = true,
-        )
+    private fun triggerLiveRecognition(
+        expectedClearGen: Long,
+        expectedRevision: Long,
+    ) {
+        pendingRecognitionTimer = null
+        if (expectedClearGen != state.clearGeneration || expectedRevision != strokeRevision) return
+        val strokesToRecognize = state.strokes
+        if (strokesToRecognize.isEmpty()) return
+
+        val key = Pair(expectedClearGen, expectedRevision)
+        val language = state.language
+        activeRecognitionKey = key
+        inFlightLiveKeys.add(key)
+        state = state.copy(isRecognizing = isCurrentlyRecognizing())
         onStateChanged(state)
-        onShiftStrokesToGhost()
 
         recognizer.recognize(
-            language = targetLanguage,
-            strokes = chunkStrokes,
+            language = language,
+            strokes = strokesToRecognize,
             onSuccess = { rawCandidates ->
-                if (state.clearGeneration != expectedClearGen) {
+                if (activeRecognitionKey == key) {
+                    activeRecognitionKey = null
+                }
+                val cleaned = cleanCandidates(rawCandidates)
+                val shiftedChunkId = shiftedChunksByKey.remove(key)
+                if (shiftedChunkId != null) {
+                    inFlightShiftedChunkIds.remove(shiftedChunkId)
+                    if (expectedClearGen == state.clearGeneration) {
+                        completedChunks[shiftedChunkId] = if (cleaned.isEmpty()) {
+                            CompletedChunkResult.EmptyOrFailed
+                        } else {
+                            CompletedChunkResult.Success(
+                                candidates = cleaned,
+                                trigger = CommitTrigger.PAUSE,
+                                language = language,
+                            )
+                        }
+                        flushReadyChunks()
+                    }
                     return@recognize
                 }
-                val filtered = rawCandidates
-                    .asSequence()
-                    .map { it.trim() }
-                    .filter { it.isNotEmpty() }
-                    .distinct()
-                    .take(maxCandidates)
-                    .toList()
-                completedChunks[chunkId] = if (filtered.isEmpty()) {
+
+                inFlightLiveKeys.remove(key)
+                if (expectedClearGen != state.clearGeneration || expectedRevision != strokeRevision) {
+                    if (state.isRecognizing != isCurrentlyRecognizing()) {
+                        state = state.copy(isRecognizing = isCurrentlyRecognizing())
+                        onStateChanged(state)
+                    }
+                    return@recognize
+                }
+
+                recognizedRevision = expectedRevision
+                recognizedCandidates = cleaned
+                state = state.copy(
+                    candidates = cleaned,
+                    isRecognizing = isCurrentlyRecognizing(),
+                )
+                onStateChanged(state)
+            },
+            onFailure = {
+                if (activeRecognitionKey == key) {
+                    activeRecognitionKey = null
+                }
+                val shiftedChunkId = shiftedChunksByKey.remove(key)
+                if (shiftedChunkId != null) {
+                    inFlightShiftedChunkIds.remove(shiftedChunkId)
+                    if (expectedClearGen == state.clearGeneration) {
+                        completedChunks[shiftedChunkId] = CompletedChunkResult.EmptyOrFailed
+                        flushReadyChunks()
+                    }
+                    return@recognize
+                }
+
+                inFlightLiveKeys.remove(key)
+                if (expectedClearGen == state.clearGeneration && expectedRevision == strokeRevision) {
+                    recognizedRevision = -1L
+                    recognizedCandidates = emptyList()
+                    state = state.copy(
+                        candidates = emptyList(),
+                        isRecognizing = isCurrentlyRecognizing(),
+                    )
+                    onStateChanged(state)
+                } else if (state.isRecognizing != isCurrentlyRecognizing()) {
+                    state = state.copy(isRecognizing = isCurrentlyRecognizing())
+                    onStateChanged(state)
+                }
+            },
+        )
+    }
+
+    private fun triggerAutoShiftCommit() {
+        pendingAutoShiftTimer = null
+        if (autoShiftDelayMs == null) return
+        val strokesToShift = state.strokes
+        if (strokesToShift.isEmpty()) return
+
+        val clearGen = state.clearGeneration
+        val currentRevision = strokeRevision
+        val language = state.language
+        val key = Pair(clearGen, currentRevision)
+
+        // Already recognized at 450 ms: shift visuals + auto-commit immediately.
+        if (recognizedRevision == currentRevision) {
+            val cleaned = recognizedCandidates
+            recognizedRevision = -1L
+            recognizedCandidates = emptyList()
+            onShiftStrokesToGhost()
+            if (cleaned.isEmpty()) {
+                state = state.copy(
+                    strokes = emptyList(),
+                    isRecognizing = isCurrentlyRecognizing(),
+                )
+                onStateChanged(state)
+                return
+            }
+            val chunkId = nextChunkId++
+            state = state.copy(
+                strokes = emptyList(),
+                candidates = cleaned,
+                isRecognizing = isCurrentlyRecognizing(),
+            )
+            onStateChanged(state)
+            completedChunks[chunkId] = CompletedChunkResult.Success(
+                candidates = cleaned,
+                trigger = CommitTrigger.PAUSE,
+                language = language,
+            )
+            flushReadyChunks()
+            return
+        }
+
+        // Recognition is still in-flight for this stroke revision: promote it to ghost FIFO queue.
+        if (activeRecognitionKey == key) {
+            inFlightLiveKeys.remove(key)
+            val chunkId = nextChunkId++
+            shiftedChunksByKey[key] = chunkId
+            inFlightShiftedChunkIds.add(chunkId)
+            activeRecognitionKey = null
+            strokeRevision++
+            onShiftStrokesToGhost()
+            state = state.copy(
+                strokes = emptyList(),
+                isRecognizing = isCurrentlyRecognizing(),
+            )
+            onStateChanged(state)
+            return
+        }
+
+        // Fallback if auto-shift fired before recognition started (e.g., short custom test timer).
+        pendingRecognitionTimer?.cancel()
+        pendingRecognitionTimer = null
+        val chunkId = nextChunkId++
+        inFlightShiftedChunkIds.add(chunkId)
+        strokeRevision++
+        onShiftStrokesToGhost()
+        state = state.copy(
+            strokes = emptyList(),
+            isRecognizing = isCurrentlyRecognizing(),
+        )
+        onStateChanged(state)
+
+        recognizer.recognize(
+            language = language,
+            strokes = strokesToShift,
+            onSuccess = { rawCandidates ->
+                inFlightShiftedChunkIds.remove(chunkId)
+                if (clearGen != state.clearGeneration) return@recognize
+                val cleaned = cleanCandidates(rawCandidates)
+                completedChunks[chunkId] = if (cleaned.isEmpty()) {
                     CompletedChunkResult.EmptyOrFailed
                 } else {
                     CompletedChunkResult.Success(
-                        candidates = filtered,
-                        trigger = trigger,
-                        language = targetLanguage,
+                        candidates = cleaned,
+                        trigger = CommitTrigger.PAUSE,
+                        language = language,
                     )
                 }
                 flushReadyChunks()
             },
             onFailure = {
-                if (state.clearGeneration != expectedClearGen) {
-                    return@recognize
-                }
+                inFlightShiftedChunkIds.remove(chunkId)
+                if (clearGen != state.clearGeneration) return@recognize
                 completedChunks[chunkId] = CompletedChunkResult.EmptyOrFailed
                 flushReadyChunks()
             },
         )
     }
 
+    private fun cleanCandidates(rawCandidates: List<String>): List<String> = rawCandidates
+        .asSequence()
+        .map { it.trim() }
+        .filter { it.isNotEmpty() }
+        .distinct()
+        .take(min(maxCandidates, rawCandidates.size.coerceAtLeast(1)))
+        .toList()
+
     private fun flushReadyChunks() {
+        val pendingCommits = mutableListOf<AutoCommitEvent>()
         while (true) {
             val ready = completedChunks.remove(nextCommitChunkId) ?: break
             nextCommitChunkId++
-            inFlightCount = (inFlightCount - 1).coerceAtLeast(0)
-            val genBefore = state.clearGeneration
-            when (ready) {
-                CompletedChunkResult.EmptyOrFailed -> {
-                    state = state.copy(isRecognizing = inFlightCount > 0)
-                    onStateChanged(state)
-                }
-                is CompletedChunkResult.Success -> {
+            if (ready is CompletedChunkResult.Success) {
+                val top = ready.candidates.firstOrNull()
+                if (top != null) {
                     val commitText = formatAutoCommitText(
-                        ready.language,
-                        ready.candidates.first(),
-                        ready.trigger,
+                        language = ready.language,
+                        candidate = top,
+                        trigger = ready.trigger,
                     )
                     state = state.copy(
                         candidates = ready.candidates,
-                        isRecognizing = inFlightCount > 0,
                         lastCommittedText = commitText,
                         lastCommitTrigger = ready.trigger,
                     )
-                    onStateChanged(state)
-                    onAutoCommit(
+                    pendingCommits.add(
                         AutoCommitEvent(
                             commitText = commitText,
                             candidates = ready.candidates,
@@ -295,26 +501,33 @@ class HandwritingSessionController(
                     )
                 }
             }
-            if (state.clearGeneration != genBefore) break
         }
+        val stillRecognizing = isCurrentlyRecognizing()
+        if (state.isRecognizing != stillRecognizing || pendingCommits.isNotEmpty()) {
+            state = state.copy(isRecognizing = stillRecognizing)
+            onStateChanged(state)
+        }
+        pendingCommits.forEach(onAutoCommit)
     }
 
-    private fun cancelTimer() {
-        pendingTimer?.cancel()
-        pendingTimer = null
+    private fun cancelTimers() {
+        pendingRecognitionTimer?.cancel()
+        pendingRecognitionTimer = null
+        pendingAutoShiftTimer?.cancel()
+        pendingAutoShiftTimer = null
     }
 
     companion object {
-        const val DEFAULT_DEBOUNCE_MS = 850L
-        const val SHIFT_TRIGGER_X_FRACTION = 0.65f
+        const val DEFAULT_RECOGNITION_DEBOUNCE_MS = 450L
+        const val DEFAULT_AUTO_SHIFT_DELAY_MS = 1_800L
         const val DEFAULT_MAX_CANDIDATES = 6
 
         fun formatAutoCommitText(
             language: HandwritingLanguage,
             candidate: String,
-            trigger: CommitTrigger,
+            @Suppress("UNUSED_PARAMETER") trigger: CommitTrigger = CommitTrigger.PAUSE,
         ): String =
-            if (language == HandwritingLanguage.ENGLISH && trigger == CommitTrigger.PAUSE) {
+            if (language == HandwritingLanguage.ENGLISH) {
                 "$candidate "
             } else {
                 candidate

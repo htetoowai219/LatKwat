@@ -34,6 +34,20 @@ enum class KeyboardHeightPreset(val portraitRowHeightDp: Float) {
     }
 }
 
+/** Auto-commit + slide-left delay presets for the Handwriting Pad (`null` disables auto-shift). */
+enum class HandwritingAutoShiftDelay(val delayMs: Long?) {
+    FAST(1_000L),
+    NORMAL(1_800L),
+    SLOW(2_500L),
+    OFF(null),
+    ;
+
+    companion object {
+        fun fromStored(value: String?): HandwritingAutoShiftDelay =
+            entries.firstOrNull { it.name == value } ?: NORMAL
+    }
+}
+
 /** Reactive settings contract shared between the IME service and future Settings UI. */
 interface ImePreferences {
     var themeMode: ThemeMode
@@ -44,6 +58,8 @@ interface ImePreferences {
     var activeEngineId: String
     var burmeseTypingStyle: BurmeseTypingStyle
     var doubleTapEnabled: Boolean
+    var doubleSpacePeriodEnabled: Boolean
+    var handwritingAutoShiftDelay: HandwritingAutoShiftDelay
 
     fun registerListener(listener: (key: String) -> Unit)
     fun unregisterListener(listener: (key: String) -> Unit)
@@ -120,6 +136,20 @@ class SharedPreferencesImePreferences(context: Context) : ImePreferences {
             prefs.edit().putBoolean(KEY_DOUBLE_TAP_ENABLED, value).apply()
         }
 
+    override var doubleSpacePeriodEnabled: Boolean
+        get() = prefs.getBoolean(KEY_DOUBLE_SPACE_PERIOD, true)
+        set(value) {
+            prefs.edit().putBoolean(KEY_DOUBLE_SPACE_PERIOD, value).apply()
+        }
+
+    override var handwritingAutoShiftDelay: HandwritingAutoShiftDelay
+        get() = HandwritingAutoShiftDelay.fromStored(
+            prefs.getString(KEY_HANDWRITING_AUTO_SHIFT_DELAY, HandwritingAutoShiftDelay.NORMAL.name),
+        )
+        set(value) {
+            prefs.edit().putString(KEY_HANDWRITING_AUTO_SHIFT_DELAY, value.name).apply()
+        }
+
     override fun registerListener(listener: (key: String) -> Unit) {
         listeners.add(listener)
     }
@@ -138,6 +168,8 @@ class SharedPreferencesImePreferences(context: Context) : ImePreferences {
         const val KEY_ACTIVE_ENGINE_ID = "pref_active_engine_id"
         const val KEY_BURMESE_TYPING_STYLE = "pref_burmese_typing_style"
         const val KEY_DOUBLE_TAP_ENABLED = "pref_double_tap_enabled"
+        const val KEY_DOUBLE_SPACE_PERIOD = "pref_double_space_period"
+        const val KEY_HANDWRITING_AUTO_SHIFT_DELAY = "pref_handwriting_auto_shift_delay"
         private const val DEFAULT_ENGINE_ID = "en"
     }
 }

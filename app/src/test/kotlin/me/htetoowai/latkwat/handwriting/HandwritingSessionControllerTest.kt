@@ -1,5 +1,6 @@
 package me.htetoowai.latkwat.handwriting
 
+import me.htetoowai.latkwat.prefs.HandwritingAutoShiftDelay
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -74,39 +75,96 @@ class HandwritingSessionControllerTest {
     )
 
     @Test
-    fun `default debounce waits 850 ms, resets on new stroke, and cancels on onStrokeStarted`() {
+    fun `recognition runs at 450 ms without shifting strokes and cancels both timers on stroke start`() {
         val scheduler = FakeDebounceScheduler()
         val recognizer = FakeRecognizerClient()
+        val commits = mutableListOf<AutoCommitEvent>()
         var shiftCount = 0
         val controller = HandwritingSessionController(
             recognizer = recognizer,
             scheduler = scheduler,
             onShiftStrokesToGhost = { shiftCount++ },
+            onAutoCommit = { commits.add(it) },
         )
 
         controller.addStroke(sampleStroke(10f, 50f), padWidthPx = 1000f)
-        scheduler.advanceBy(500L)
+        scheduler.advanceBy(449L)
         assertEquals(0, recognizer.calls.size)
 
-        // Starting a new stroke cancels pending pause timer so recognition doesn't fire while drawing.
+        // Starting a second stroke cancels the recognition & auto-shift timers mid-character.
         controller.onStrokeStarted()
-        scheduler.advanceBy(850L)
+        scheduler.advanceBy(2_000L)
         assertEquals(0, recognizer.calls.size)
+        assertEquals(0, shiftCount)
 
-        // Second stroke arms a fresh 850 ms timer.
+        // Completing second stroke arms fresh 450 ms recognition + 1800 ms auto-shift timers.
         controller.addStroke(sampleStroke(60f, 100f), padWidthPx = 1000f)
-        scheduler.advanceBy(849L)
-        assertEquals(0, recognizer.calls.size)
-
-        scheduler.advanceBy(1L)
+        scheduler.advanceBy(450L)
         assertEquals(1, recognizer.calls.size)
-        assertEquals(1, shiftCount)
         assertEquals(2, recognizer.calls[0].strokes.size)
-        assertTrue(controller.state.strokes.isEmpty())
+        // Candidate bar updates immediately while strokes remain active (no shift/commit yet).
+        recognizer.calls[0].onSuccess(listOf("ကွာ", "ကွ"))
+        assertEquals(listOf("ကွာ", "ကွ"), controller.state.candidates)
+        assertEquals(2, controller.state.strokes.size)
+        assertEquals(0, shiftCount)
+        assertTrue(commits.isEmpty())
+
+        // Re-opening ACTION_DOWN at 1500 ms cancels remaining auto-shift timer cleanly.
+        scheduler.advanceBy(1_050L) // elapsed = 1500 ms from stroke 2
+        assertEquals(0, shiftCount)
+        controller.onStrokeStarted()
+        scheduler.advanceBy(1_000L)
+        assertEquals(0, shiftCount)
+        assertTrue(commits.isEmpty())
     }
 
     @Test
-    fun `stroke past 65 percent pad width triggers immediate WIDTH_SHIFT commit without pause`() {
+    fun `uniform auto-shift delay honors Fast Normal Slow presets across whole pad width`() {
+        val presets = listOf(
+            HandwritingAutoShiftDelay.FAST to 1_000L,
+            HandwritingAutoShiftDelay.NORMAL to 1_800L,
+            HandwritingAutoShiftDelay.SLOW to 2_500L,
+        )
+
+        for ((preset, expectedDelay) in presets) {
+            val scheduler = FakeDebounceScheduler()
+            val recognizer = FakeRecognizerClient()
+            val commits = mutableListOf<AutoCommitEvent>()
+            var shiftCount = 0
+            val controller = HandwritingSessionController(
+                recognizer = recognizer,
+                scheduler = scheduler,
+                initialAutoShiftDelayMs = preset.delayMs,
+                initialLanguage = HandwritingLanguage.ENGLISH,
+                onShiftStrokesToGhost = { shiftCount++ },
+                onAutoCommit = { commits.add(it) },
+            )
+
+            // Wide stroke past old 65% threshold and past 78% still waits uniformly for preset delay.
+            controller.addStroke(sampleStroke(100f, 920f), padWidthPx = 1000f)
+            assertEquals(0, recognizer.calls.size)
+            assertEquals(0, shiftCount)
+
+            scheduler.advanceBy(450L)
+            assertEquals(1, recognizer.calls.size)
+            recognizer.calls[0].onSuccess(listOf("wide"))
+            assertEquals("wide", controller.topCandidate())
+            assertEquals(0, shiftCount)
+            assertTrue(commits.isEmpty())
+
+            scheduler.advanceBy(expectedDelay - 450L - 1L)
+            assertEquals("Expected no shift before $expectedDelay ms", 0, shiftCount)
+            assertTrue(commits.isEmpty())
+
+            scheduler.advanceBy(1L)
+            assertEquals("Expected shift at $expectedDelay ms", 1, shiftCount)
+            assertTrue(controller.state.strokes.isEmpty())
+            assertEquals(listOf("wide "), commits.map { it.commitText })
+        }
+    }
+
+    @Test
+    fun `off manual preset recognizes at 450 ms and never auto-shifts or auto-commits`() {
         val scheduler = FakeDebounceScheduler()
         val recognizer = FakeRecognizerClient()
         val commits = mutableListOf<AutoCommitEvent>()
@@ -114,91 +172,74 @@ class HandwritingSessionControllerTest {
         val controller = HandwritingSessionController(
             recognizer = recognizer,
             scheduler = scheduler,
-            initialLanguage = HandwritingLanguage.ENGLISH,
+            initialAutoShiftDelayMs = HandwritingAutoShiftDelay.OFF.delayMs,
+            initialLanguage = HandwritingLanguage.BURMESE,
             onShiftStrokesToGhost = { shiftCount++ },
             onAutoCommit = { commits.add(it) },
         )
 
-        controller.addStroke(sampleStroke(100f, 200f), padWidthPx = 1000f)
-        controller.addStroke(sampleStroke(500f, 650f), padWidthPx = 1000f)
-
-        // Recognized immediately with zero timer advance.
+        controller.addStroke(sampleStroke(100f, 950f), padWidthPx = 1000f)
+        scheduler.advanceBy(450L)
         assertEquals(1, recognizer.calls.size)
-        assertEquals(1, shiftCount)
-        assertEquals(2, recognizer.calls[0].strokes.size)
+        recognizer.calls[0].onSuccess(listOf("မြန်မာ"))
+
+        scheduler.advanceBy(10_000L)
+        assertEquals(0, shiftCount)
+        assertTrue(commits.isEmpty())
+        assertEquals(1, controller.state.strokes.size)
+        assertEquals("မြန်မာ", controller.topCandidate())
+        // Manual commit helper returns uncommitted top candidate once and clears strokes.
+        assertEquals("မြန်မာ", controller.takeUncommittedTopCandidate())
         assertTrue(controller.state.strokes.isEmpty())
-
-        recognizer.calls[0].onSuccess(listOf("inter", "intra"))
-        assertEquals(1, commits.size)
-        assertEquals(CommitTrigger.WIDTH_SHIFT, commits[0].trigger)
-        // Width-shift in English does not inject a space so long words stay unbroken.
-        assertEquals("inter", commits[0].commitText)
-        assertEquals("inter", controller.state.lastCommittedText)
+        assertNull(controller.takeUncommittedTopCandidate())
     }
 
     @Test
-    fun `continuous chunks keep previous async recognition alive while accepting new strokes`() {
+    fun `slow recognition promoted on auto-shift still delivers FIFO commits across ghost batches`() {
         val scheduler = FakeDebounceScheduler()
         val recognizer = FakeRecognizerClient()
         val commits = mutableListOf<AutoCommitEvent>()
+        var shiftCount = 0
         val controller = HandwritingSessionController(
             recognizer = recognizer,
             scheduler = scheduler,
+            initialAutoShiftDelayMs = 1_000L,
             initialLanguage = HandwritingLanguage.BURMESE,
+            onShiftStrokesToGhost = { shiftCount++ },
             onAutoCommit = { commits.add(it) },
         )
 
-        // First chunk completes via width trigger.
-        controller.addStroke(sampleStroke(100f, 700f), padWidthPx = 1000f)
+        // Chunk 1: recognized at 450 ms, stays pending until 1000 ms shift while slow ML Kit is still in flight.
+        controller.addStroke(sampleStroke(50f, 150f), padWidthPx = 1000f)
+        scheduler.advanceBy(450L)
         assertEquals(1, recognizer.calls.size)
         assertTrue(controller.state.isRecognizing)
 
-        // User immediately draws next chunk while first ML Kit call is still running.
-        controller.addStroke(sampleStroke(120f, 220f), padWidthPx = 1000f)
-        scheduler.advanceBy(HandwritingSessionController.DEFAULT_DEBOUNCE_MS)
-        assertEquals(2, recognizer.calls.size)
-
-        // Both async responses arrive without clobbering each other.
-        recognizer.calls[0].onSuccess(listOf("မင်"))
+        scheduler.advanceBy(550L) // reaches 1000 ms -> shifts batch 1 to ghost while call 0 is still in flight.
+        assertEquals(1, shiftCount)
+        assertTrue(controller.state.strokes.isEmpty())
         assertTrue(controller.state.isRecognizing)
-        recognizer.calls[1].onSuccess(listOf("ဂလာ"))
-        assertFalse(controller.state.isRecognizing)
 
-        assertEquals(listOf("မင်", "ဂလာ"), commits.map { it.commitText })
-        assertEquals("ဂလာ", controller.state.lastCommittedText)
-    }
-
-    @Test
-    fun `out-of-order concurrent chunk responses still commit in FIFO submission order`() {
-        val scheduler = FakeDebounceScheduler()
-        val recognizer = FakeRecognizerClient()
-        val commits = mutableListOf<AutoCommitEvent>()
-        val controller = HandwritingSessionController(
-            recognizer = recognizer,
-            scheduler = scheduler,
-            initialLanguage = HandwritingLanguage.BURMESE,
-            onAutoCommit = { commits.add(it) },
-        )
-
-        controller.addStroke(sampleStroke(100f, 700f), padWidthPx = 1000f)
-        controller.addStroke(sampleStroke(120f, 720f), padWidthPx = 1000f)
+        // Chunk 2 drawn & shifted cleanly while chunk 1 call is still pending.
+        controller.addStroke(sampleStroke(50f, 150f), padWidthPx = 1000f)
+        scheduler.advanceBy(450L)
         assertEquals(2, recognizer.calls.size)
+        scheduler.advanceBy(550L)
+        assertEquals(2, shiftCount)
 
-        // Chunk 2 resolves before chunk 1.
+        // Chunk 2 resolves first; FIFO waits for chunk 1.
         recognizer.calls[1].onSuccess(listOf("ဂလာ"))
         assertTrue(commits.isEmpty())
         assertTrue(controller.state.isRecognizing)
 
-        // Once chunk 1 finishes, both flush in submission order [chunk1, chunk2].
         recognizer.calls[0].onSuccess(listOf("မင်"))
         assertFalse(controller.state.isRecognizing)
         assertEquals(listOf("မင်", "ဂလာ"), commits.map { it.commitText })
         assertEquals("ဂလာ", controller.state.lastCommittedText)
-        assertEquals(listOf("ဂလာ"), controller.state.candidates)
     }
 
     @Test
-    fun `clear and setLanguage discard stale in-flight recognition results`() {
+    fun `clear setLanguage and superseded stroke responses discard stale recognition results`() {
         val scheduler = FakeDebounceScheduler()
         val recognizer = FakeRecognizerClient()
         val commits = mutableListOf<AutoCommitEvent>()
@@ -209,19 +250,30 @@ class HandwritingSessionControllerTest {
         )
 
         controller.addStroke(sampleStroke(10f, 50f), padWidthPx = 1000f)
-        scheduler.advanceBy(HandwritingSessionController.DEFAULT_DEBOUNCE_MS)
+        scheduler.advanceBy(450L)
         assertEquals(1, recognizer.calls.size)
 
-        controller.clear()
-        recognizer.calls[0].onSuccess(listOf("stale"))
-        assertTrue(commits.isEmpty())
+        // User starts another stroke before slow ML Kit call returns -> call 0 response must be ignored.
+        controller.onStrokeStarted()
+        recognizer.calls[0].onSuccess(listOf("staleStroke"))
         assertTrue(controller.state.candidates.isEmpty())
         assertFalse(controller.state.isRecognizing)
 
-        controller.addStroke(sampleStroke(10f, 700f), padWidthPx = 1000f)
+        // Clear discards queued/in-flight work.
+        controller.addStroke(sampleStroke(10f, 50f), padWidthPx = 1000f)
+        scheduler.advanceBy(450L)
         assertEquals(2, recognizer.calls.size)
+        controller.clear()
+        recognizer.calls[1].onSuccess(listOf("staleClear"))
+        assertTrue(commits.isEmpty())
+        assertTrue(controller.state.candidates.isEmpty())
+
+        // Language switch discards in-flight work.
+        controller.addStroke(sampleStroke(10f, 50f), padWidthPx = 1000f)
+        scheduler.advanceBy(450L)
+        assertEquals(3, recognizer.calls.size)
         controller.setLanguage(HandwritingLanguage.BURMESE)
-        recognizer.calls[1].onSuccess(listOf("alsoStale"))
+        recognizer.calls[2].onSuccess(listOf("staleLang"))
         assertTrue(commits.isEmpty())
         assertEquals(HandwritingLanguage.BURMESE, controller.state.language)
     }
@@ -233,7 +285,7 @@ class HandwritingSessionControllerTest {
         val controller = HandwritingSessionController(recognizer, scheduler)
 
         controller.addStroke(sampleStroke())
-        scheduler.advanceBy(HandwritingSessionController.DEFAULT_DEBOUNCE_MS)
+        scheduler.advanceBy(450L)
         recognizer.calls[0].onSuccess(listOf("  one ", "", "two", "one", "three", "four", "five", "six", "seven"))
 
         assertEquals(listOf("one", "two", "three", "four", "five", "six"), controller.state.candidates)
@@ -241,37 +293,107 @@ class HandwritingSessionControllerTest {
     }
 
     @Test
-    fun `replaceLastCommit replaces committed chunk with trigger spacing and respects invalidation`() {
+    fun `replaceLastCommit replaces auto-committed chunk and Space does not re-commit afterwards`() {
         val scheduler = FakeDebounceScheduler()
         val recognizer = FakeRecognizerClient()
+        val commits = mutableListOf<AutoCommitEvent>()
         val controller = HandwritingSessionController(
             recognizer = recognizer,
             scheduler = scheduler,
+            initialAutoShiftDelayMs = HandwritingAutoShiftDelay.NORMAL.delayMs,
             initialLanguage = HandwritingLanguage.ENGLISH,
+            onAutoCommit = { commits.add(it) },
         )
 
-        // Pause trigger adds trailing space in English ("hello ").
         controller.addStroke(sampleStroke(10f, 100f), padWidthPx = 1000f)
-        scheduler.advanceBy(HandwritingSessionController.DEFAULT_DEBOUNCE_MS)
+        scheduler.advanceBy(450L)
         recognizer.calls[0].onSuccess(listOf("hello", "hallo", "hollow"))
 
+        // Before auto-shift fires, replaceLastCommit is null and takeUncommittedTopCandidate consumes "hello".
+        assertNull(controller.replaceLastCommit("hallo"))
+
+        // Advance to auto-shift (1800 ms total).
+        scheduler.advanceBy(1_350L)
+        assertEquals(listOf("hello "), commits.map { it.commitText })
+        // After auto-commit, takeUncommittedTopCandidate returns null (never double-commits on Space/Enter).
+        // First test replaceLastCommit while lastCommittedText is intact.
         val firstReplace = controller.replaceLastCommit("hallo")
         assertNotNull(firstReplace)
-        assertEquals(6, firstReplace!!.deleteBeforeCursor) // "hello ".length
+        assertEquals(6, firstReplace!!.deleteBeforeCursor)
         assertEquals("hallo ", firstReplace.commitText)
 
-        // Second tap uses updated lastCommittedText length.
         val secondReplace = controller.replaceLastCommit("hollow")
         assertEquals(6, secondReplace!!.deleteBeforeCursor)
         assertEquals("hollow ", secondReplace.commitText)
 
-        // External cursor move invalidates replacement.
         controller.invalidateLastCommit()
         assertNull(controller.replaceLastCommit("hello"))
+        assertNull(controller.takeUncommittedTopCandidate())
     }
 
     @Test
-    fun `formatAutoCommitText adds space only for English PAUSE commits`() {
+    fun `new stroke clears prior auto-committed candidates so Space before 450ms never double-commits`() {
+        val scheduler = FakeDebounceScheduler()
+        val recognizer = FakeRecognizerClient()
+        val commits = mutableListOf<AutoCommitEvent>()
+        val controller = HandwritingSessionController(
+            recognizer = recognizer,
+            scheduler = scheduler,
+            initialAutoShiftDelayMs = HandwritingAutoShiftDelay.NORMAL.delayMs,
+            initialLanguage = HandwritingLanguage.ENGLISH,
+            onAutoCommit = { commits.add(it) },
+        )
+
+        // Chunk 1 auto-commits "hello " while keeping replacement candidates visible.
+        controller.addStroke(sampleStroke(10f, 100f), padWidthPx = 1000f)
+        scheduler.advanceBy(450L)
+        recognizer.calls[0].onSuccess(listOf("hello", "hallo"))
+        scheduler.advanceBy(1_350L)
+        assertEquals(listOf("hello "), commits.map { it.commitText })
+        assertEquals(listOf("hello", "hallo"), controller.state.candidates)
+
+        // User writes stroke for the next word: stale chips clear immediately.
+        controller.onStrokeStarted()
+        controller.addStroke(sampleStroke(120f, 200f), padWidthPx = 1000f)
+        assertTrue(controller.state.candidates.isEmpty())
+        assertNull(controller.replaceLastCommit("hallo"))
+
+        // Tapping Space before the 450ms timer completes must not re-commit "hello".
+        assertNull(controller.takeUncommittedTopCandidate())
+        assertTrue(controller.state.strokes.isEmpty())
+    }
+
+    @Test
+    fun `stale live recognition callback after clearActiveStrokes preserves newer request isRecognizing state`() {
+        val scheduler = FakeDebounceScheduler()
+        val recognizer = FakeRecognizerClient()
+        val controller = HandwritingSessionController(recognizer, scheduler)
+
+        controller.addStroke(sampleStroke(10f, 50f))
+        scheduler.advanceBy(450L)
+        assertEquals(1, recognizer.calls.size)
+        assertTrue(controller.state.isRecognizing)
+
+        // Pad Backspace clears stroke 1 while call 0 is still in flight; user immediately writes stroke 2.
+        controller.clearActiveStrokes()
+        assertFalse(controller.state.isRecognizing)
+        controller.addStroke(sampleStroke(60f, 120f))
+        scheduler.advanceBy(450L)
+        assertEquals(2, recognizer.calls.size)
+        assertTrue(controller.state.isRecognizing)
+
+        // Stale call 0 failure/success must not clear isRecognizing for active call 1.
+        recognizer.calls[0].onFailure(RuntimeException("stale network timeout"))
+        assertTrue(controller.state.isRecognizing)
+        assertTrue(controller.state.candidates.isEmpty())
+
+        recognizer.calls[1].onSuccess(listOf("world"))
+        assertFalse(controller.state.isRecognizing)
+        assertEquals(listOf("world"), controller.state.candidates)
+    }
+
+    @Test
+    fun `formatAutoCommitText adds space for English and omits for Burmese`() {
         assertEquals(
             "hello ",
             HandwritingSessionController.formatAutoCommitText(
@@ -281,27 +403,11 @@ class HandwritingSessionControllerTest {
             ),
         )
         assertEquals(
-            "hello",
-            HandwritingSessionController.formatAutoCommitText(
-                HandwritingLanguage.ENGLISH,
-                "hello",
-                CommitTrigger.WIDTH_SHIFT,
-            ),
-        )
-        assertEquals(
             "မြန်မာ",
             HandwritingSessionController.formatAutoCommitText(
                 HandwritingLanguage.BURMESE,
                 "မြန်မာ",
                 CommitTrigger.PAUSE,
-            ),
-        )
-        assertEquals(
-            "မြန်မာ",
-            HandwritingSessionController.formatAutoCommitText(
-                HandwritingLanguage.BURMESE,
-                "မြန်မာ",
-                CommitTrigger.WIDTH_SHIFT,
             ),
         )
     }

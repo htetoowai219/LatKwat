@@ -16,11 +16,13 @@ import me.htetoowai.latkwat.core.KeyboardState
 import me.htetoowai.latkwat.core.LogicalKeyCode
 import me.htetoowai.latkwat.core.PrefixTrieSuggestionProvider
 import me.htetoowai.latkwat.core.ShiftState
+import me.htetoowai.latkwat.core.SmartPunctuation
 import me.htetoowai.latkwat.core.SuggestionProvider
 
 /**
  * Pure-Kotlin English QWERTY and symbol engine implementing Shift/Caps Lock,
- * `#12 -> {}_ -> 123` cycling, word-delete, composing prefix suggestions, and non-composing output.
+ * `#12 -> {}_ -> 123` cycling, word-delete, composing prefix suggestions, double-space period,
+ * smart punctuation spacing, and non-composing output.
  */
 class EnglishEngine(
     private val suggestionProvider: SuggestionProvider = PrefixTrieSuggestionProvider(
@@ -35,6 +37,9 @@ class EnglishEngine(
     override val supportsAutoCaps: Boolean = true
     override val numberBarDigits: List<KeySpec> = EnglishKeymaps.numberBarDigits
 
+    private var lastSpaceTapTimeMs: Long? = null
+    private var candidateTrailingSpacePending: Boolean = false
+
     override fun getLayout(state: KeyboardState, editor: EditorContext): KeyboardLayout =
         when (state.layer) {
             KeyboardLayer.ALPHABET -> EnglishKeymaps.alphabetLayout(editor)
@@ -44,6 +49,8 @@ class EnglishEngine(
         }
 
     override fun onReset(state: KeyboardState, editor: EditorContext): KeyboardState {
+        lastSpaceTapTimeMs = null
+        candidateTrailingSpacePending = false
         val targetLayer = if (editor.fieldType == FieldType.NUMBER) {
             KeyboardLayer.SYMBOLS_NUMPAD
         } else {
@@ -61,77 +68,108 @@ class EnglishEngine(
         )
     }
 
+    override fun onCursorMoved() {
+        lastSpaceTapTimeMs = null
+        candidateTrailingSpacePending = false
+    }
+
     override fun onKey(
         event: EngineKeyEvent,
         state: KeyboardState,
         editor: EditorContext,
         buffer: InputBufferContext,
-    ): EngineResult = when (event.code) {
-        KeyCodes.SHIFT -> handleShift(state, editor, buffer)
-        KeyCodes.SHIFT_LOCK -> handleShiftLock(state, editor, buffer)
-        KeyCodes.SYMBOLS -> handleSymbolsCycle(state, buffer)
-        KeyCodes.ALT_SYMBOLS -> handleAltSymbolsToggle(state, buffer)
-        KeyCodes.NUM_BAR_EN,
-        KeyCodes.NUM_BAR_MY,
-        -> {
-            val nextVisible = !state.numberBarVisible
-            EngineResult(
-                actions = listOf(InputAction.ToggleNumberBar(nextVisible)),
-                nextState = state.copy(numberBarVisible = nextVisible),
+    ): EngineResult {
+        if (event.code != KeyCodes.SPACE) {
+            lastSpaceTapTimeMs = null
+        }
+        if (!SmartPunctuation.preservesTrailingSpace(event.code, state.layer) &&
+            event.code <= 0 &&
+            event.outputText == null
+        ) {
+            candidateTrailingSpacePending = false
+        }
+        return when (event.code) {
+            KeyCodes.SHIFT -> handleShift(state, editor, buffer)
+            KeyCodes.SHIFT_LOCK -> handleShiftLock(state, editor, buffer)
+            KeyCodes.SYMBOLS -> handleSymbolsCycle(state, buffer)
+            KeyCodes.ALT_SYMBOLS -> handleAltSymbolsToggle(state, buffer)
+            KeyCodes.NUM_BAR_EN,
+            KeyCodes.NUM_BAR_MY,
+            -> {
+                val nextVisible = !state.numberBarVisible
+                EngineResult(
+                    actions = listOf(InputAction.ToggleNumberBar(nextVisible)),
+                    nextState = state.copy(numberBarVisible = nextVisible),
+                    candidates = suggestFor(buffer.composingText, editor),
+                )
+            }
+
+            KeyCodes.GLOBE -> handleGlobe(state, buffer)
+            KeyCodes.SWITCH_ENGINE -> {
+                candidateTrailingSpacePending = false
+                EngineResult(
+                    actions = finishComposingIfActive(buffer) + InputAction.SwitchEngine(targetEngineId = null),
+                    nextState = state,
+                )
+            }
+            KeyCodes.CANCEL -> EngineResult(
+                actions = listOf(InputAction.HideKeyboard),
+                nextState = state,
                 candidates = suggestFor(buffer.composingText, editor),
             )
+
+            KeyCodes.SETTINGS -> EngineResult(
+                actions = listOf(InputAction.ShowImePicker),
+                nextState = state,
+                candidates = suggestFor(buffer.composingText, editor),
+            )
+
+            KeyCodes.OPEN_SETTINGS -> {
+                candidateTrailingSpacePending = false
+                EngineResult(
+                    actions = finishComposingIfActive(buffer) + InputAction.OpenSettings,
+                    nextState = state,
+                )
+            }
+
+            KeyCodes.HANDWRITING_TOGGLE -> {
+                candidateTrailingSpacePending = false
+                EngineResult(
+                    actions = finishComposingIfActive(buffer) + InputAction.ToggleHandwriting,
+                    nextState = state,
+                )
+            }
+
+            KeyCodes.PASTE -> {
+                candidateTrailingSpacePending = false
+                EngineResult(
+                    actions = finishComposingIfActive(buffer) + InputAction.PasteClipboard,
+                    nextState = state,
+                )
+            }
+
+            KeyCodes.DELETE -> onBackspace(
+                isMultiTapReplace = false,
+                state = state,
+                editor = editor,
+                buffer = buffer,
+            )
+
+            KeyCodes.DELETE_WORD -> handleDeleteWord(state, buffer)
+            KeyCodes.ESC -> sendNavigationKey(LogicalKeyCode.ESCAPE, state, buffer)
+            KeyCodes.TAB -> sendNavigationKey(LogicalKeyCode.TAB, state, buffer)
+            KeyCodes.ARROW_LEFT -> sendNavigationKey(LogicalKeyCode.DPAD_LEFT, state, buffer)
+            KeyCodes.ARROW_RIGHT -> sendNavigationKey(LogicalKeyCode.DPAD_RIGHT, state, buffer)
+            KeyCodes.ARROW_UP -> sendNavigationKey(LogicalKeyCode.DPAD_UP, state, buffer)
+            KeyCodes.ARROW_DOWN -> sendNavigationKey(LogicalKeyCode.DPAD_DOWN, state, buffer)
+            KeyCodes.SPACE -> handleSpace(event, state, editor, buffer)
+            KeyCodes.ENTER -> handleEnter(state, editor, buffer)
+            KeyCodes.DOMAIN -> {
+                candidateTrailingSpacePending = false
+                handleDomainOrMultiChar(event.outputText ?: ".com", state, buffer)
+            }
+            else -> handleCharacterKey(event, state, editor, buffer)
         }
-
-        KeyCodes.GLOBE -> handleGlobe(state, buffer)
-        KeyCodes.SWITCH_ENGINE -> EngineResult(
-            actions = finishComposingIfActive(buffer) + InputAction.SwitchEngine(targetEngineId = null),
-            nextState = state,
-        )
-        KeyCodes.CANCEL -> EngineResult(
-            actions = listOf(InputAction.HideKeyboard),
-            nextState = state,
-            candidates = suggestFor(buffer.composingText, editor),
-        )
-
-        KeyCodes.SETTINGS -> EngineResult(
-            actions = listOf(InputAction.ShowImePicker),
-            nextState = state,
-            candidates = suggestFor(buffer.composingText, editor),
-        )
-
-        KeyCodes.OPEN_SETTINGS -> EngineResult(
-            actions = finishComposingIfActive(buffer) + InputAction.OpenSettings,
-            nextState = state,
-        )
-
-        KeyCodes.HANDWRITING_TOGGLE -> EngineResult(
-            actions = finishComposingIfActive(buffer) + InputAction.ToggleHandwriting,
-            nextState = state,
-        )
-
-        KeyCodes.PASTE -> EngineResult(
-            actions = finishComposingIfActive(buffer) + InputAction.PasteClipboard,
-            nextState = state,
-        )
-
-        KeyCodes.DELETE -> onBackspace(
-            isMultiTapReplace = false,
-            state = state,
-            editor = editor,
-            buffer = buffer,
-        )
-
-        KeyCodes.DELETE_WORD -> handleDeleteWord(state, buffer)
-        KeyCodes.ESC -> sendNavigationKey(LogicalKeyCode.ESCAPE, state, buffer)
-        KeyCodes.TAB -> sendNavigationKey(LogicalKeyCode.TAB, state, buffer)
-        KeyCodes.ARROW_LEFT -> sendNavigationKey(LogicalKeyCode.DPAD_LEFT, state, buffer)
-        KeyCodes.ARROW_RIGHT -> sendNavigationKey(LogicalKeyCode.DPAD_RIGHT, state, buffer)
-        KeyCodes.ARROW_UP -> sendNavigationKey(LogicalKeyCode.DPAD_UP, state, buffer)
-        KeyCodes.ARROW_DOWN -> sendNavigationKey(LogicalKeyCode.DPAD_DOWN, state, buffer)
-        KeyCodes.SPACE -> handleSpace(state, buffer)
-        KeyCodes.ENTER -> handleEnter(state, editor, buffer)
-        KeyCodes.DOMAIN -> handleDomainOrMultiChar(event.outputText ?: ".com", state, buffer)
-        else -> handleCharacterKey(event, state, editor, buffer)
     }
 
     override fun onCandidateSelected(
@@ -140,9 +178,12 @@ class EnglishEngine(
         editor: EditorContext,
         buffer: InputBufferContext,
     ): EngineResult {
+        lastSpaceTapTimeMs = null
         if (candidate.isEmpty()) {
+            candidateTrailingSpacePending = false
             return EngineResult(actions = emptyList(), nextState = state, candidates = emptyList())
         }
+        candidateTrailingSpacePending = true
         return EngineResult(
             actions = listOf(InputAction.CommitText("$candidate ")),
             nextState = resetOneShotShift(state),
@@ -156,6 +197,8 @@ class EnglishEngine(
         editor: EditorContext,
         buffer: InputBufferContext,
     ): EngineResult {
+        lastSpaceTapTimeMs = null
+        candidateTrailingSpacePending = false
         var nextCandidates = emptyList<String>()
         val actions = if (buffer.composingText.isNotEmpty()) {
             val remaining = buffer.composingText.dropLast(1)
@@ -255,6 +298,7 @@ class EnglishEngine(
                 nextState = state.copy(layer = KeyboardLayer.ALPHABET),
             )
         }
+        candidateTrailingSpacePending = false
         return EngineResult(
             actions = finishComposingIfActive(buffer) + InputAction.SwitchEngine(targetEngineId = null),
             nextState = state,
@@ -265,6 +309,7 @@ class EnglishEngine(
         state: KeyboardState,
         buffer: InputBufferContext,
     ): EngineResult {
+        candidateTrailingSpacePending = false
         val actions = if (buffer.hasSelection) {
             listOf(InputAction.SendKeyEvent(LogicalKeyCode.DEL))
         } else if (buffer.composingText.isNotEmpty()) {
@@ -290,15 +335,52 @@ class EnglishEngine(
         logicalKey: LogicalKeyCode,
         state: KeyboardState,
         buffer: InputBufferContext,
-    ): EngineResult = EngineResult(
-        actions = finishComposingIfActive(buffer) + InputAction.SendKeyEvent(logicalKey),
-        nextState = state,
-    )
+    ): EngineResult {
+        candidateTrailingSpacePending = false
+        return EngineResult(
+            actions = finishComposingIfActive(buffer) + InputAction.SendKeyEvent(logicalKey),
+            nextState = state,
+        )
+    }
 
     private fun handleSpace(
+        event: EngineKeyEvent,
         state: KeyboardState,
+        editor: EditorContext,
         buffer: InputBufferContext,
     ): EngineResult {
+        candidateTrailingSpacePending = false
+        val previousSpaceTime = lastSpaceTapTimeMs
+        val withinWindow = previousSpaceTime != null &&
+            (event.eventTimeMs - previousSpaceTime) in 0L..DOUBLE_SPACE_PERIOD_TIMEOUT_MS
+        val textBefore = buffer.textBeforeCursor
+        val canInsertPeriod = state.doubleSpacePeriodEnabled &&
+            state.layer == KeyboardLayer.ALPHABET &&
+            editor.fieldType == FieldType.STANDARD &&
+            buffer.composingText.isEmpty() &&
+            !buffer.hasSelection &&
+            withinWindow &&
+            textBefore.length >= 2 &&
+            textBefore[textBefore.length - 1] == ' ' &&
+            textBefore[textBefore.length - 2].isLetterOrDigit()
+
+        if (canInsertPeriod) {
+            lastSpaceTapTimeMs = null
+            val nextShift = if (state.shiftState == ShiftState.OFF && editor.autoCapsMode) {
+                ShiftState.SHIFTED
+            } else {
+                state.shiftState
+            }
+            return EngineResult(
+                actions = listOf(
+                    InputAction.DeleteSurroundingText(beforeLength = 1, afterLength = 0),
+                    InputAction.CommitText(". "),
+                ),
+                nextState = state.copy(shiftState = nextShift),
+            )
+        }
+
+        lastSpaceTapTimeMs = event.eventTimeMs
         val nextState = if (state.layer != KeyboardLayer.ALPHABET) {
             state.copy(layer = KeyboardLayer.ALPHABET)
         } else {
@@ -315,6 +397,7 @@ class EnglishEngine(
         editor: EditorContext,
         buffer: InputBufferContext,
     ): EngineResult {
+        candidateTrailingSpacePending = false
         val enterAction = when (editor.imeAction) {
             ImeAction.ENTER,
             ImeAction.NONE,
@@ -348,11 +431,14 @@ class EnglishEngine(
         editor: EditorContext,
         buffer: InputBufferContext,
     ): EngineResult {
+        val hadPendingCandidateSpace = candidateTrailingSpacePending
+        candidateTrailingSpacePending = false
+
         val explicitText = event.outputText
-        if (explicitText != null && (explicitText.length > 1 || event.code <= 0)) {
+        if (explicitText != null && explicitText.length > 1) {
             return handleDomainOrMultiChar(explicitText, state, buffer)
         }
-        if (event.code <= 0) {
+        if (explicitText == null && event.code <= 0) {
             return EngineResult(actions = listOf(InputAction.NoOp), nextState = state)
         }
 
@@ -361,7 +447,7 @@ class EnglishEngine(
         } else {
             event.isShifted || state.shiftState != ShiftState.OFF
         }
-        val rawChar = event.code.toChar()
+        val rawChar = explicitText?.get(0) ?: event.code.toChar()
         val resolvedChar = if (effectiveShifted && rawChar.isLetter()) {
             rawChar.uppercaseChar()
         } else {
@@ -380,7 +466,15 @@ class EnglishEngine(
             nextCandidates = suggestFor(nextComposing, editor)
             listOf(InputAction.SetComposingText(nextComposing, cursorPosition = 1))
         } else {
-            finishComposingIfActive(buffer) + InputAction.CommitText(textToEmit)
+            val stripAction = if (
+                SmartPunctuation.isSmartPunctuationText(textToEmit) &&
+                SmartPunctuation.shouldStripTrailingSpace(hadPendingCandidateSpace, buffer)
+            ) {
+                listOf(InputAction.DeleteSurroundingText(beforeLength = 1, afterLength = 0))
+            } else {
+                emptyList()
+            }
+            finishComposingIfActive(buffer) + stripAction + InputAction.CommitText(textToEmit)
         }
 
         return EngineResult(
@@ -421,5 +515,9 @@ class EnglishEngine(
             index--
         }
         return textBeforeCursor.length - index
+    }
+
+    companion object {
+        const val DOUBLE_SPACE_PERIOD_TIMEOUT_MS: Long = 450L
     }
 }

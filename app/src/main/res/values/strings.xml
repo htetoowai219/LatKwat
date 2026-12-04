@@ -16,7 +16,36 @@
     <string name="setup_step_2_desc">Choose LatKwat as your active input method.</string>
     <string name="setup_step_2_action">Select</string>
     <string name="setup_active_title">LatKwat is active</string>
+    <string name="setup_inactive_enable_title">LatKwat is not enabled</string>
+    <string name="setup_inactive_select_title">LatKwat is not selected</string>
+    <string name="setup_enable_action">Enable LatKwat</string>
+    <string name="setup_select_action">Select LatKwat</string>
     <string name="setup_switch_action">Switch</string>
+
+    <string name="action_test">Test</string>
+    <string name="test_sheet_title">Test Keyboard</string>
+    <string name="test_sheet_close">Close test field</string>
+
+    <string name="tab_languages">Languages</string>
+    <string name="tab_themes">Themes</string>
+    <string name="tab_settings">Settings</string>
+
+    <string name="section_active_languages">Active Languages</string>
+    <string name="lang_badge_active">Active</string>
+    <string name="lang_english_title">English</string>
+    <string name="lang_english_meta">en_US · QWERTY</string>
+    <string name="lang_burmese_title">Burmese</string>
+    <string name="lang_burmese_meta_fmt">မြန်မာ · my_MM · %1$s</string>
+    <string name="lang_japanese_title">Japanese</string>
+    <string name="lang_japanese_meta">日本語 · ja_JP · Romaji / 12-Key</string>
+    <string name="language_status_coming_soon">Coming in v0.4.0</string>
+    <string name="language_action_download">Download</string>
+    <string name="language_action_delete">Delete</string>
+
+    <string name="burmese_settings_title">Burmese Settings</string>
+    <string name="burmese_settings_subtitle">မြန်မာ · my_MM</string>
+    <string name="section_shortcuts">Shortcuts</string>
+    <string name="navigate_back">Back to Languages</string>
 
     <string name="section_burmese">Burmese</string>
     <string name="typing_style_label">Typing Style</string>
@@ -29,15 +58,27 @@
     <string name="double_tap_title">Double-Tap Shortcuts</string>
     <string name="double_tap_desc">Tap a Burmese key twice within 700 ms for its alternate character. Long-press popups stay enabled.</string>
 
-    <string name="section_keyboard_feedback">Keyboard &amp; Feedback</string>
+    <string name="section_typing_feedback">Typing &amp; Feedback</string>
     <string name="number_bar_title">Show Number Bar</string>
-    <string name="number_bar_desc">Display 1–0 / ၁–၀ strip above the top row (also toggleable on the keyboard)</string>
+    <string name="number_bar_desc">Display 1–0 / ၁–၀ strip above the top row</string>
+    <string name="double_space_period_title">Double-Space Period</string>
+    <string name="double_space_period_desc">Insert a period and space on double spacebar tap</string>
     <string name="haptic_title">Haptic Feedback</string>
     <string name="haptic_desc">Vibrate lightly on key press</string>
     <string name="sound_title">Key-Press Sound</string>
     <string name="sound_desc">Play system click sound on key press</string>
 
-    <string name="section_appearance">Appearance</string>
+    <string name="section_handwriting">Handwriting</string>
+    <string name="handwriting_auto_shift_label">Auto-Shift Delay</string>
+    <string name="handwriting_auto_shift_desc">Pause before committing handwriting stroke</string>
+    <string name="handwriting_delay_fast">Fast 1.0s</string>
+    <string name="handwriting_delay_normal">Normal 1.8s</string>
+    <string name="handwriting_delay_slow">Slow 2.5s</string>
+    <string name="handwriting_delay_off">Off / Manual</string>
+
+    <string name="section_live_preview">Live Keyboard Preview</string>
+    <string name="section_layout_sizing">Layout &amp; Sizing</string>
+    <string name="show_key_borders_title">Show Key Borders</string>
     <string name="theme_label">Theme</string>
     <string name="theme_system">System</string>
     <string name="theme_dark">Dark</string>
@@ -47,13 +88,15 @@
     <string name="keyboard_height_compact">Compact</string>
     <string name="keyboard_height_normal">Normal</string>
     <string name="keyboard_height_tall">Tall</string>
+    <string name="key_font_size_label">Key Font Size</string>
+    <string name="key_font_size_small">Small 85%</string>
+    <string name="key_font_size_normal">Normal 100%</string>
+    <string name="key_font_size_large">Large 115%</string>
+    <string name="key_font_size_small_pct">85%</string>
+    <string name="key_font_size_normal_pct">100%</string>
+    <string name="key_font_size_large_pct">115%</string>
 
-    <string name="tab_keyboard">Keyboard</string>
-    <string name="tab_languages">Languages</string>
-    <string name="tab_about">About</string>
-
-    <string name="custom_theme_title">Custom Colors</string>
-    <string name="custom_theme_preview_label">Live Preview</string>
+    <string name="custom_theme_title">Custom Palette</string>
     <string name="custom_theme_slot_background">Background</string>
     <string name="custom_theme_slot_key_color">Key Color</string>
     <string name="custom_theme_slot_modifier_key">Modifier Key Color</string>
@@ -68,34 +111,26 @@
     <string name="action_apply">Apply</string>
     <string name="action_close">Close</string>
 
-    <string name="section_installed_languages">Installed Languages</string>
-    <string name="section_more_languages">More Languages</string>
-    <string name="language_status_bundled">Bundled</string>
-    <string name="language_status_coming_soon">Coming in v0.4.0</string>
-    <string name="language_status_available">Available (~%1$d MB)</string>
-    <string name="language_status_installed_size">Installed (%1$s)</string>
-    <string name="language_status_downloading">Downloading…</string>
-    <string name="language_action_download">Download</string>
-    <string name="language_action_delete">Delete</string>
-
+    <string name="section_about_support">About &amp; Support</string>
     <string name="about_version_label">v%1$s</string>
-    <string name="about_description">Modular offline English &amp; Burmese Unicode keyboard designed for fast, clean mobile typing.</string>
-    <string name="about_author_prefix">Crafted by Htet Oo Wai — explore more projects at </string>
+    <string name="about_description">Minimalist offline English &amp; Burmese Unicode keyboard for fast mobile typing.</string>
+    <string name="about_author_prefix">Crafted by Htet Oo Wai — explore more projects at</string>
     <string name="about_portfolio_link_label">htetoowai.me</string>
     <string name="about_github_title">GitHub Source</string>
-    <string name="about_github_subtitle">View source code on GitHub</string>
     <string name="about_feedback_title">Send Feedback</string>
-    <string name="about_feedback_subtitle">Share feedback, report a bug, or request a feature</string>
     <string name="about_licenses_title">Open-Source Licenses</string>
-    <string name="about_licenses_subtitle">Third-party libraries used in LatKwat</string>
     <string name="feedback_dialog_title">Send Feedback</string>
+    <string name="feedback_dialog_subtitle">Share a bug report, layout suggestion, or feature request.</string>
     <string name="feedback_category_label">Category</string>
-    <string name="feedback_category_general">General Feedback</string>
     <string name="feedback_category_bug">Bug Report</string>
     <string name="feedback_category_feature">Feature Request</string>
-    <string name="feedback_message_label">Your message</string>
-    <string name="feedback_message_placeholder">Tell us what happened or what you\'d like to see…</string>
-    <string name="feedback_action_send">Send</string>
+    <string name="feedback_category_typing_layout">Typing &amp; Layout</string>
+    <string name="feedback_category_general">General</string>
+    <string name="feedback_message_label">Message</string>
+    <string name="feedback_message_placeholder">Describe what happened or what you would like to see…</string>
+    <string name="feedback_version_label">App Version</string>
+    <string name="feedback_version_value">LatKwat v%1$s</string>
+    <string name="feedback_action_send">Send Feedback</string>
     <string name="error_no_email_app">No email app found</string>
     <string name="error_no_browser_app">No browser app found</string>
 
@@ -112,9 +147,9 @@
     <string name="handwriting_action_delete">Delete</string>
     <string name="handwriting_action_back_to_keyboard">Back to Keyboard</string>
     <string name="handwriting_pad_hint">Write %1$s here</string>
-    <string name="handwriting_status_not_installed">Not installed (~20 MB)</string>
-    <string name="handwriting_status_installed_size">Installed (%1$s)</string>
-    <string name="handwriting_status_installed_fallback">Installed (~20 MB)</string>
+    <string name="handwriting_status_not_installed">Offline pack · ~20 MB</string>
+    <string name="handwriting_status_installed_size">Installed · %1$s</string>
+    <string name="handwriting_status_installed_fallback">Installed · ~20 MB</string>
     <string name="handwriting_status_error">Download failed</string>
     <string name="handwriting_status_offline">No internet connection. Connect and try again.</string>
     <string name="handwriting_status_timeout">Download timed out. Check your connection and try again.</string>
@@ -122,6 +157,6 @@
     <string name="handwriting_status_check_error">Status check failed</string>
     <string name="handwriting_status_checking">Checking…</string>
 
-    <string name="test_input_placeholder">Try typing English or မြန်မာ here…</string>
+    <string name="test_input_placeholder">Try typing English or မြန်မာ here...</string>
     <string name="test_input_clear">Clear test text</string>
 </resources>
