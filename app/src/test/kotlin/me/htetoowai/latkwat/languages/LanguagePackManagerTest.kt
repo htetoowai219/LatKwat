@@ -7,6 +7,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
+import me.htetoowai.latkwat.BuildConfig
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -37,7 +38,24 @@ class LanguagePackManagerTest {
         assertEquals("日本語", ja.manifest.nativeName)
         assertEquals(DefaultLanguagePackManager.JA_DICT_PAYLOAD_FILE_NAME, ja.manifest.payloadFileName)
         assertEquals(DefaultLanguagePackManager.JA_DICT_DOWNLOAD_URL, ja.manifest.downloadUrl)
+        assertEquals(
+            "${BuildConfig.PROXY_BASE_URL.trimEnd('/')}/download/dict-ja-v1/ja_kanji_v1.db.gz",
+            ja.manifest.downloadUrl,
+        )
+        assertFalse(ja.manifest.downloadUrl!!.contains("github.com"))
         assertTrue(ja.manifest.isGzipped)
+    }
+
+    @Test
+    fun `buildProxyDownloadUrl trims trailing slashes cleanly`() {
+        assertEquals(
+            "https://proxy.example.workers.dev/download/dict-ja-v1/ja_kanji_v1.db.gz",
+            DefaultLanguagePackManager.buildProxyDownloadUrl(
+                baseUrl = "https://proxy.example.workers.dev///",
+                tag = "dict-ja-v1",
+                assetFileName = "ja_kanji_v1.db.gz",
+            ),
+        )
     }
 
     @Test

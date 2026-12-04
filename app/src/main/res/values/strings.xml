@@ -190,4 +190,34 @@
 
     <string name="test_input_placeholder">Try typing English, မြန်မာ, or 日本語 here...</string>
     <string name="test_input_clear">Clear test text</string>
+
+    <!-- In-App GitHub Releases Updater -->
+    <string name="updater_banner_title">Update available · %1$s</string>
+    <string name="updater_banner_action">Update</string>
+    <string name="updater_banner_dismiss_cd">Dismiss update notice</string>
+    <string name="updater_dialog_title">Update Available</string>
+    <string name="updater_dialog_version_delta">%1$s → %2$s</string>
+    <string name="updater_dialog_size">APK size · %1$s</string>
+    <string name="updater_dialog_notes_label">Release Notes</string>
+    <string name="updater_dialog_notes_empty">Bug fixes and improvements.</string>
+    <string name="updater_dialog_download_action">Download &amp; Install</string>
+    <string name="updater_dialog_install_action">Install Update</string>
+    <string name="updater_dialog_grant_permission_action">Grant Permission</string>
+    <string name="updater_dialog_later_action">Later</string>
+    <string name="updater_dialog_cancel_action">Cancel Download</string>
+    <string name="updater_dialog_retry_action">Retry</string>
+    <string name="updater_downloading_progress">Downloading APK… %1$d%%</string>
+    <string name="updater_downloading_bytes">Downloading APK… %1$s</string>
+    <string name="updater_downloading_bytes_of_total">Downloading APK… %1$s / %2$s (%3$d%%)</string>
+    <string name="updater_permission_required">Allow LatKwat to install unknown apps to apply this update.</string>
+    <string name="updater_ready_to_install">Update verified and ready to install.</string>
+    <string name="updater_error_offline">No internet connection. Connect and try again.</string>
+    <string name="updater_error_check_failed">Could not check for updates right now.</string>
+    <string name="updater_error_invalid_apk">Downloaded file could not be verified as a valid LatKwat APK.</string>
+    <string name="updater_error_download_failed">Update download failed. Please try again.</string>
+    <string name="updater_error_install_launch">Could not open the Android package installer.</string>
+    <string name="about_check_updates_title">Check for Updates</string>
+    <string name="about_check_updates_checking">Checking…</string>
+    <string name="about_check_updates_up_to_date">Up to date (v%1$s)</string>
+    <string name="about_check_updates_available">Available · %1$s</string>
 </resources>

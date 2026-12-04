@@ -66,6 +66,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import me.htetoowai.latkwat.BuildConfig
 import me.htetoowai.latkwat.R
 import me.htetoowai.latkwat.core.BurmeseTypingStyle
 import me.htetoowai.latkwat.handwriting.HandwritingLanguage
@@ -76,6 +77,9 @@ import me.htetoowai.latkwat.prefs.HandwritingAutoShiftDelay
 import me.htetoowai.latkwat.prefs.KeyFontSizePreset
 import me.htetoowai.latkwat.prefs.KeyboardHeightPreset
 import me.htetoowai.latkwat.prefs.ThemeMode
+import me.htetoowai.latkwat.updater.AppUpdateDialog
+import me.htetoowai.latkwat.updater.AppUpdateUiState
+import me.htetoowai.latkwat.updater.UpdateAvailableBanner
 
 /** Root 3-tab destinations for the LatKwat Companion App. */
 enum class SettingsTab(
@@ -126,6 +130,15 @@ fun SettingsScreen(
     onDeleteHandwritingModel: (HandwritingLanguage) -> Unit = {},
     onOpenUrl: (String) -> Unit = {},
     onSendFeedback: (FeedbackCategory, String) -> Unit = { _, _ -> },
+    updateUiState: AppUpdateUiState = AppUpdateUiState(),
+    onCheckForUpdates: () -> Unit = {},
+    onDismissUpdateBanner: () -> Unit = {},
+    onOpenUpdateDialog: () -> Unit = {},
+    onDismissUpdateDialog: () -> Unit = {},
+    onDownloadAndInstallUpdate: () -> Unit = {},
+    onCancelUpdateDownload: () -> Unit = {},
+    onGrantInstallPermission: () -> Unit = {},
+    onLaunchReadyUpdateInstall: () -> Unit = {},
     snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
 ) {
     var selectedTab by rememberSaveable { mutableStateOf(SettingsTab.LANGUAGES) }
@@ -215,12 +228,27 @@ fun SettingsScreen(
             }
         },
     ) { innerPadding ->
-        Box(
+        Column(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding),
         ) {
-            when (activeLanguageSubScreen) {
+            if (activeLanguageSubScreen == LanguageSubScreen.NONE && updateUiState.showBanner) {
+                val bannerRelease = updateUiState.availableRelease
+                if (bannerRelease != null) {
+                    UpdateAvailableBanner(
+                        release = bannerRelease,
+                        onUpdateClick = onOpenUpdateDialog,
+                        onDismissClick = onDismissUpdateBanner,
+                    )
+                }
+            }
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f),
+            ) {
+                when (activeLanguageSubScreen) {
                 LanguageSubScreen.BURMESE -> BurmeseSettingsScreen(
                     typingStyle = uiState.burmeseTypingStyle,
                     doubleTapEnabled = uiState.doubleTapEnabled,
@@ -279,10 +307,27 @@ fun SettingsScreen(
                         onOpenUrl = onOpenUrl,
                         onSendFeedback = onSendFeedback,
                         scrollState = settingsScrollState,
+                        manualCheckStatus = updateUiState.manualCheckStatus,
+                        onCheckForUpdates = onCheckForUpdates,
                     )
                 }
             }
         }
+        }
+    }
+
+    val dialogRelease = updateUiState.availableRelease
+    if (updateUiState.showDialog && dialogRelease != null) {
+        AppUpdateDialog(
+            currentVersionName = BuildConfig.VERSION_NAME,
+            release = dialogRelease,
+            installPhase = updateUiState.installPhase,
+            onDownloadAndInstall = onDownloadAndInstallUpdate,
+            onCancelDownload = onCancelUpdateDownload,
+            onGrantPermission = onGrantInstallPermission,
+            onLaunchInstall = onLaunchReadyUpdateInstall,
+            onDismiss = onDismissUpdateDialog,
+        )
     }
 
     if (showTestSheet) {

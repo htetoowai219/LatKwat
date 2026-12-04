@@ -61,7 +61,9 @@ class RomajiComposingBufferTest {
 
         val pending = RomajiComposingBuffer()
         "nihon".forEach { pending.appendChar(it) }
-        assertEquals("にほn", pending.displayText())
+        assertEquals("nihon", pending.displayText())
+        assertEquals("にほn", pending.resolveReading(finalizeTrailingN = false))
+        assertEquals("にほん", pending.resolveReading(finalizeTrailingN = true))
         assertEquals("にほん", pending.resolveHiraganaForCandidates())
     }
 
@@ -69,9 +71,11 @@ class RomajiComposingBufferTest {
     fun `double consonant sokuon and hepburn tch trigger small tsu`() {
         val kitt = RomajiComposingBuffer()
         "kk".forEach { kitt.appendChar(it) }
-        assertEquals("っk", kitt.displayText())
+        assertEquals("kk", kitt.displayText())
+        assertEquals("っ", kitt.resolveHiraganaForCandidates())
         kitt.appendChar('a')
-        assertEquals("っか", kitt.displayText())
+        assertEquals("kka", kitt.displayText())
+        assertEquals("っか", kitt.resolveReading(finalizeTrailingN = true))
 
         assertEquals("きって", convert("kitte"))
         assertEquals("きっぷ", convert("kippu"))
@@ -94,13 +98,13 @@ class RomajiComposingBufferTest {
         "ra".forEach { ramen.appendChar(it) }
         ramen.appendDirectKana("ー")
         "men".forEach { ramen.appendChar(it) }
-        assertEquals("らーめn", ramen.displayText())
+        assertEquals("raーmen", ramen.displayText())
         assertEquals("らーめん", ramen.resolveHiraganaForCandidates())
         assertEquals("ラーメン", KanaConverter.hiraganaToKatakana("らーめん"))
     }
 
     @Test
-    fun `invalid consonant clusters flush cleanly without deadlocking and backspace edits pending before kana`() {
+    fun `invalid consonant clusters flush cleanly and backspace removes raw romaji char by char`() {
         val buf = RomajiComposingBuffer()
         buf.appendChar('b')
         buf.appendChar('k')
@@ -108,16 +112,33 @@ class RomajiComposingBufferTest {
         assertEquals("", buf.resolveHiraganaForCandidates())
 
         buf.appendChar('a')
-        assertEquals("bか", buf.displayText())
+        assertEquals("bka", buf.displayText())
+        assertEquals("bか", buf.resolveReading(finalizeTrailingN = true))
         assertEquals("bか", buf.resolveHiraganaForCandidates())
 
-        val ka = RomajiComposingBuffer()
-        "kak".forEach { ka.appendChar(it) }
-        assertEquals("かk", ka.displayText())
-        assertTrue(ka.backspace())
-        assertEquals("か", ka.displayText())
-        assertTrue(ka.backspace())
-        assertTrue(ka.isEmpty())
-        assertFalse(ka.backspace())
+        val machi = RomajiComposingBuffer()
+        "machi".forEach { machi.appendChar(it) }
+        assertEquals("machi", machi.displayText())
+        assertEquals("まち", machi.resolveHiraganaForCandidates())
+
+        assertTrue(machi.backspace())
+        assertEquals("mach", machi.displayText())
+        assertEquals("ま", machi.resolveHiraganaForCandidates())
+
+        assertTrue(machi.backspace())
+        assertEquals("mac", machi.displayText())
+        assertEquals("ま", machi.resolveHiraganaForCandidates())
+
+        assertTrue(machi.backspace())
+        assertEquals("ma", machi.displayText())
+        assertEquals("ま", machi.resolveHiraganaForCandidates())
+
+        assertTrue(machi.backspace())
+        assertEquals("m", machi.displayText())
+        assertEquals("", machi.resolveHiraganaForCandidates())
+
+        assertTrue(machi.backspace())
+        assertTrue(machi.isEmpty())
+        assertFalse(machi.backspace())
     }
 }

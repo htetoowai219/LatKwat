@@ -19,6 +19,9 @@ data class KanjiDictionaryEntry(
 interface KanjiDictionaryStore {
     fun isAvailable(): Boolean
 
+    /** Monotonic epoch bumped whenever the backing dictionary opens, reloads, or closes. */
+    fun cacheEpoch(): Long = 0L
+
     fun lookupExact(
         reading: String,
         limit: Int = DEFAULT_EXACT_LIMIT,

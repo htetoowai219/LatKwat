@@ -4,8 +4,9 @@ package me.htetoowai.latkwat.engine.ja
  * Offline Kana-to-Kanji [KanaCandidateProvider] backed by [KanjiDictionaryStore].
  *
  * Ranking order for non-empty Hiragana readings when [store] is available:
- * 1. Exact Kanji/conversion matches ordered by ascending Mozc cost, or a greedy
- *    longest-prefix segmented conversion when no full-reading exact match exists.
+ * 1. Exact full-reading Kanji matches ordered by ascending Mozc cost, plus top-K distinct DP
+ *    segmented phrases produced by [JapaneseLatticeSegmenter] (with post-word Hiragana particle
+ *    preservation), excluding pure Hiragana/Katakana duplicates until step 2.
  * 2. Hiragana and Katakana candidates (from [fallback]).
  * 3. Prefix completions (`reading.startsWith(hiraganaReading)` and `reading != hiraganaReading`).
  *
@@ -20,24 +21,67 @@ class MozcKanaCandidateProvider(
     private val maxSegmentLength: Int = MAX_SEGMENT_LENGTH,
 ) : KanaCandidateProvider {
 
+    private val segmenter = JapaneseLatticeSegmenter(
+        store = store,
+        maxSegmentLength = maxSegmentLength,
+    )
+
+    private val substringFetchLimit: Int =
+        maxOf(exactLimit, JapaneseLatticeSegmenter.DEFAULT_SEGMENT_DICT_LIMIT)
+    private var lastCacheEpoch: Long = store.cacheEpoch()
+    private val substringCache = object : LinkedHashMap<String, List<KanjiDictionaryEntry>>(
+        MAX_SUBSTRING_CACHE_ENTRIES + 1,
+        0.75f,
+        true,
+    ) {
+        override fun removeEldestEntry(
+            eldest: MutableMap.MutableEntry<String, List<KanjiDictionaryEntry>>?,
+        ): Boolean = size > MAX_SUBSTRING_CACHE_ENTRIES
+    }
+
+    fun clearCache() {
+        synchronized(substringCache) {
+            substringCache.clear()
+        }
+    }
+
     override fun candidatesFor(hiraganaReading: String): List<String> {
         if (hiraganaReading.isEmpty()) return emptyList()
-        if (!store.isAvailable()) return fallback.candidatesFor(hiraganaReading)
+        if (!store.isAvailable()) {
+            clearCache()
+            return fallback.candidatesFor(hiraganaReading)
+        }
 
-        val exact = store.lookupExact(hiraganaReading, exactLimit)
-            .sortedBy { it.cost }
-            .map { it.surface }
+        val epoch = store.cacheEpoch()
+        if (epoch != lastCacheEpoch) {
+            synchronized(substringCache) {
+                if (epoch != lastCacheEpoch) {
+                    substringCache.clear()
+                    lastCacheEpoch = epoch
+                }
+            }
+        }
+
+        val exactEntries = lookupExactCached(hiraganaReading, exactLimit)
+        val exact = exactEntries.map { it.surface }
 
         val kana = fallback.candidatesFor(hiraganaReading)
+        val katakana = kana.getOrNull(1)
 
-        val primary = if (exact.isNotEmpty()) {
-            exact
-        } else if (hiraganaReading.length > 1) {
-            val segmented = segmentLongestPrefix(hiraganaReading)
-            if (segmented != hiraganaReading) listOf(segmented) else emptyList()
+        val segmented = if (hiraganaReading.length > 1) {
+            segmenter.segment(
+                reading = hiraganaReading,
+                precomputedExact = exactEntries,
+                lookupExact = ::lookupExactCached,
+            ).map { it.surface }
         } else {
             emptyList()
         }
+
+        val primary = (
+            exact.filter { it != hiraganaReading } +
+                segmented.filter { it != hiraganaReading && it != katakana }
+            ).distinct()
 
         val combinedPrefixFree = (primary + kana).distinct()
         val prefix = if (combinedPrefixFree.size < maxCandidates) {
@@ -54,50 +98,22 @@ class MozcKanaCandidateProvider(
             .take(maxCandidates)
     }
 
-    private fun segmentLongestPrefix(reading: String): String {
-        val segmentCache = HashMap<String, String?>().apply {
-            // Only called when exact lookup for full reading returned empty.
-            put(reading, null)
-        }
-        val out = StringBuilder(reading.length)
-        var index = 0
-
-        while (index < reading.length) {
-            val maxLen = minOf(maxSegmentLength, reading.length - index)
-            var matchedSurface: String? = null
-            var matchedLen = 0
-
-            for (len in maxLen downTo 1) {
-                val sub = reading.substring(index, index + len)
-                val cached = if (segmentCache.containsKey(sub)) {
-                    segmentCache[sub]
-                } else {
-                    store.lookupExact(sub, 1)
-                        .minByOrNull { it.cost }
-                        ?.surface
-                        .also { segmentCache[sub] = it }
+    private fun lookupExactCached(reading: String, limit: Int): List<KanjiDictionaryEntry> {
+        if (reading.isEmpty() || limit <= 0) return emptyList()
+        val cached = synchronized(substringCache) { substringCache[reading] }
+            ?: store.lookupExact(reading, substringFetchLimit)
+                .sortedWith(compareBy<KanjiDictionaryEntry> { it.cost }.thenBy { it.surface })
+                .also { fetched ->
+                    synchronized(substringCache) {
+                        substringCache[reading] = fetched
+                    }
                 }
-                if (cached != null) {
-                    matchedSurface = cached
-                    matchedLen = len
-                    break
-                }
-            }
-
-            if (matchedSurface != null) {
-                out.append(matchedSurface)
-                index += matchedLen
-            } else {
-                out.append(reading[index])
-                index += 1
-            }
-        }
-
-        return out.toString()
+        return if (cached.size <= limit) cached else cached.take(limit)
     }
 
     companion object {
         const val MAX_CANDIDATES: Int = 16
         const val MAX_SEGMENT_LENGTH: Int = 12
+        const val MAX_SUBSTRING_CACHE_ENTRIES: Int = 512
     }
 }

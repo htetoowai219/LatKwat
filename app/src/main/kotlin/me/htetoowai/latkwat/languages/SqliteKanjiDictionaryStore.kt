@@ -131,6 +131,8 @@ class SqliteKanjiDictionaryStore internal constructor(
     ) : this({ storage.packPayloadFile(packId) })
 
     private val lock = Any()
+    @Volatile
+    private var storeEpoch: Long = 0L
     private var connection: ReadOnlySqliteConnection? = null
     private var openedFile: File? = null
     private var openedPath: String? = null
@@ -154,6 +156,8 @@ class SqliteKanjiDictionaryStore internal constructor(
             failedLastModified = -1L
         }
     }
+
+    override fun cacheEpoch(): Long = storeEpoch
 
     override fun isAvailable(): Boolean = synchronized(lock) {
         ensureOpenLocked() != null
@@ -263,6 +267,7 @@ class SqliteKanjiDictionaryStore internal constructor(
         openedLastModified = currentModified
         failedPath = null
         failedLastModified = -1L
+        storeEpoch += 1L
         return opened
     }
 
@@ -272,6 +277,7 @@ class SqliteKanjiDictionaryStore internal constructor(
         openedFile = null
         openedPath = null
         openedLastModified = -1L
+        storeEpoch += 1L
         if (existing != null) {
             runCatching { existing.close() }
         }

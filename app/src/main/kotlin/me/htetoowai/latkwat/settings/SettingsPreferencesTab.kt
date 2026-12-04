@@ -20,6 +20,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -51,6 +52,8 @@ import me.htetoowai.latkwat.R
 import me.htetoowai.latkwat.core.QuickSwitchPair
 import me.htetoowai.latkwat.core.SwitchableLanguageOption
 import me.htetoowai.latkwat.prefs.HandwritingAutoShiftDelay
+import me.htetoowai.latkwat.updater.ManualCheckStatus
+import me.htetoowai.latkwat.updater.localizedErrorText
 
 private val HandwritingDelayOptions = listOf(
     HandwritingAutoShiftDelay.FAST to R.string.handwriting_delay_fast,
@@ -71,6 +74,8 @@ fun SettingsPreferencesTab(
     onOpenUrl: (String) -> Unit,
     onSendFeedback: (FeedbackCategory, String) -> Unit,
     scrollState: ScrollState,
+    manualCheckStatus: ManualCheckStatus = ManualCheckStatus.Idle,
+    onCheckForUpdates: () -> Unit = {},
 ) {
     var quickSwitchExpanded by rememberSaveable { mutableStateOf(false) }
     var handwritingExpanded by rememberSaveable { mutableStateOf(false) }
@@ -143,6 +148,13 @@ fun SettingsPreferencesTab(
                     borderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
                     containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
                 ) {
+                    CheckForUpdatesRow(
+                        status = manualCheckStatus,
+                        onClick = onCheckForUpdates,
+                    )
+                    HorizontalDivider(
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+                    )
                     SettingsActionRow(
                         title = stringResource(R.string.about_feedback_title),
                         leadingIconRes = R.drawable.ic_feedback,
@@ -567,6 +579,92 @@ private fun SettingsActionRow(
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.size(20.dp),
+            )
+        } else {
+            Icon(
+                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+@Composable
+private fun CheckForUpdatesRow(
+    status: ManualCheckStatus,
+    onClick: () -> Unit,
+) {
+    val isChecking = status is ManualCheckStatus.Checking
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(enabled = !isChecking, onClick = onClick)
+            .padding(16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Row(
+            modifier = Modifier.weight(1f),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Icon(
+                painter = painterResource(R.drawable.ic_system_update),
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(20.dp),
+            )
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = stringResource(R.string.about_check_updates_title),
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                when (status) {
+                    ManualCheckStatus.Idle -> Unit
+                    ManualCheckStatus.Checking -> {
+                        Text(
+                            text = stringResource(R.string.about_check_updates_checking),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    ManualCheckStatus.UpToDate -> {
+                        Text(
+                            text = stringResource(
+                                R.string.about_check_updates_up_to_date,
+                                BuildConfig.VERSION_NAME,
+                            ),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                    }
+                    is ManualCheckStatus.UpdateFound -> {
+                        Text(
+                            text = stringResource(
+                                R.string.about_check_updates_available,
+                                status.tagName,
+                            ),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                    }
+                    is ManualCheckStatus.Error -> {
+                        Text(
+                            text = localizedErrorText(status.kind),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    }
+                }
+            }
+        }
+        if (isChecking) {
+            CircularProgressIndicator(
+                modifier = Modifier.size(18.dp),
+                strokeWidth = 2.dp,
+                color = MaterialTheme.colorScheme.primary,
             )
         } else {
             Icon(

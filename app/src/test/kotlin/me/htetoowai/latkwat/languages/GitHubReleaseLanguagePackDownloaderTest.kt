@@ -89,6 +89,52 @@ class GitHubReleaseLanguagePackDownloaderTest {
     }
 
     @Test
+    fun `streams direct 200 OK proxy gzipped payload and uses 30s connect and 60s read timeouts`() = runBlocking {
+        assertEquals(30_000, GitHubReleaseLanguagePackDownloader.DEFAULT_CONNECT_TIMEOUT_MS)
+        assertEquals(60_000, GitHubReleaseLanguagePackDownloader.DEFAULT_READ_TIMEOUT_MS)
+
+        val rawPayload = "SQLite format 3\u0000".toByteArray(Charsets.US_ASCII) + ByteArray(4096) { (it % 73).toByte() }
+        val gzipPayload = gzipBytes(rawPayload)
+        val expectedSha = sha256Hex(rawPayload)
+        val hits = AtomicInteger(0)
+
+        LocalHttpTestServer(
+            routes = mapOf(
+                "/download/dict-ja-v1/ja_kanji_v1.db.gz" to {
+                    hits.incrementAndGet()
+                    TestHttpResponse(
+                        statusCode = 200,
+                        statusText = "OK",
+                        body = gzipPayload,
+                    )
+                },
+            ),
+        ).use { server ->
+            val targetFile = File(tempFolder.newFolder("proxy-dl"), "ja_kanji.db")
+            val downloader = GitHubReleaseLanguagePackDownloader(
+                connectivityChecker = { true },
+                sqliteValidator = { file ->
+                    if (SqliteIntegrityVerifier.hasSqliteHeader(file)) Result.success(Unit)
+                    else Result.failure(IOException("Bad SQLite"))
+                },
+                ioDispatcher = Dispatchers.IO,
+                allowInsecureLocalhostForTest = true,
+            )
+
+            val manifest = testJaManifest(
+                downloadUrl = "http://127.0.0.1:${server.port}/download/dict-ja-v1/ja_kanji_v1.db.gz",
+                sha256 = expectedSha,
+                isGzipped = true,
+            )
+
+            val result = downloader.downloadToFile(manifest, targetFile) { }
+            assertTrue("Expected success but got: ${result.exceptionOrNull()}", result.isSuccess)
+            assertEquals(1, hits.get())
+            assertArrayEquals(rawPayload, targetFile.readBytes())
+        }
+    }
+
+    @Test
     fun `fails immediately when offline without issuing HTTP request`() = runBlocking {
         val hits = AtomicInteger(0)
         LocalHttpTestServer(

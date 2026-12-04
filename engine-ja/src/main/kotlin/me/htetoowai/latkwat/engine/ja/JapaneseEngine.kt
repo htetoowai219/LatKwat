@@ -18,9 +18,10 @@ import me.htetoowai.latkwat.core.LogicalKeyCode
 import me.htetoowai.latkwat.core.ShiftState
 
 /**
- * Pure-Kotlin Japanese Romaji QWERTY engine providing live Hiragana composing,
- * Hiragana/Katakana candidate selection via [KanaCandidateProvider], Space/chip/punctuation
- * commits without trailing spaces, Shift uppercase ASCII bypass, and Backspace buffer editing.
+ * Pure-Kotlin Desh-style Romaji-first Japanese engine keeping raw underlined Romaji in the editor
+ * composing buffer while converting Romaji → Hiragana → Kanji in the background via
+ * [KanaCandidateProvider], supporting Space/chip commits without trailing spaces, Hiragana commits
+ * on Enter/punctuation/mode switch, Shift uppercase ASCII bypass, and char-by-char Backspace.
  */
 class JapaneseEngine(
     private val candidateProvider: KanaCandidateProvider = DefaultKanaCandidateProvider(),
@@ -345,11 +346,11 @@ class JapaneseEngine(
                 nextState = resetOneShotShift(state),
             )
         }
-        if (explicitText == null && event.code <= 0) {
+        if (explicitText.isNullOrEmpty() && event.code <= 0) {
             return EngineResult(actions = listOf(InputAction.NoOp), nextState = state)
         }
 
-        val rawChar = explicitText?.get(0) ?: event.code.toChar()
+        val rawChar = if (!explicitText.isNullOrEmpty()) explicitText[0] else event.code.toChar()
         val effectiveShifted = if (event.isLongPressSelection) {
             event.isShifted
         } else {

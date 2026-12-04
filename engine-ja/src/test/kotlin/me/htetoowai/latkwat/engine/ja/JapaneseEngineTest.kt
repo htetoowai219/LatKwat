@@ -79,7 +79,7 @@ class JapaneseEngineTest {
     }
 
     @Test
-    fun `romaji typing updates live hiragana composing and populates hiragana plus katakana candidates`() {
+    fun `romaji typing keeps raw underlined romaji while candidates convert in background including stubs`() {
         val engine = JapaneseEngine()
         val (_, kResult) = typeSequence(engine, "k")
         assertEquals(
@@ -91,32 +91,64 @@ class JapaneseEngineTest {
         val engine2 = JapaneseEngine()
         val (_, sakuraResult) = typeSequence(engine2, "sakura")
         assertEquals(
-            listOf(InputAction.SetComposingText("さくら", cursorPosition = 1)),
+            listOf(InputAction.SetComposingText("sakura", cursorPosition = 1)),
             sakuraResult.actions,
         )
         assertEquals(listOf("さくら", "サクラ"), sakuraResult.candidates)
 
         val (_, choonpuResult) = typeSequence(engine2, "ー")
         assertEquals(
-            listOf(InputAction.SetComposingText("さくらー", cursorPosition = 1)),
+            listOf(InputAction.SetComposingText("sakuraー", cursorPosition = 1)),
             choonpuResult.actions,
         )
         assertEquals(listOf("さくらー", "サクラー"), choonpuResult.candidates)
+
+        val engine3 = JapaneseEngine()
+        val (_, machResult) = typeSequence(engine3, "mach")
+        assertEquals(
+            listOf(InputAction.SetComposingText("mach", cursorPosition = 1)),
+            machResult.actions,
+        )
+        assertEquals(listOf("ま", "マ"), machResult.candidates)
+
+        val (_, machiResult) = typeSequence(engine3, "i")
+        assertEquals(
+            listOf(InputAction.SetComposingText("machi", cursorPosition = 1)),
+            machiResult.actions,
+        )
+        assertEquals(listOf("まち", "マチ"), machiResult.candidates)
     }
 
     @Test
     fun `space commits top candidate without trailing space or commits single space when empty`() {
         val engine = JapaneseEngine()
-        val (state, _) = typeSequence(engine, "nihon")
+        val (state, typed) = typeSequence(engine, "nihon")
+        assertEquals(listOf(InputAction.SetComposingText("nihon", cursorPosition = 1)), typed.actions)
+        assertEquals(listOf("にほん", "ニホン"), typed.candidates)
 
         val spaceCommit = engine.onKey(
             event = EngineKeyEvent(KeyCodes.SPACE),
             state = state,
             editor = EditorContext(),
-            buffer = InputBufferContext(composingText = "にほn"),
+            buffer = InputBufferContext(composingText = "nihon"),
         )
         assertEquals(listOf(InputAction.CommitText("にほん")), spaceCommit.actions)
         assertTrue(spaceCommit.candidates.isEmpty())
+
+        val kanjiEngine = JapaneseEngine(
+            candidateProvider = KanaCandidateProvider { reading ->
+                if (reading == "まち") listOf("町", "街", "まち", "マチ") else listOf(reading)
+            },
+        )
+        val (machiState, machiTyped) = typeSequence(kanjiEngine, "machi")
+        assertEquals(listOf("町", "街", "まち", "マチ"), machiTyped.candidates)
+        val kanjiSpaceCommit = kanjiEngine.onKey(
+            event = EngineKeyEvent(KeyCodes.SPACE),
+            state = machiState,
+            editor = EditorContext(),
+            buffer = InputBufferContext(composingText = "machi"),
+        )
+        assertEquals(listOf(InputAction.CommitText("町")), kanjiSpaceCommit.actions)
 
         val emptySpace = engine.onKey(
             event = EngineKeyEvent(KeyCodes.SPACE),
@@ -128,7 +160,7 @@ class JapaneseEngineTest {
     }
 
     @Test
-    fun `candidate selection commits without trailing space and shift emits uppercase ASCII`() {
+    fun `candidate selection commits without trailing space and shift commits hiragana then uppercase ASCII`() {
         val engine = JapaneseEngine()
         val (state, typed) = typeSequence(engine, "ramenn")
         assertEquals(listOf("らめん", "ラメン"), typed.candidates)
@@ -137,7 +169,7 @@ class JapaneseEngineTest {
             candidate = "ラメン",
             state = state,
             editor = EditorContext(),
-            buffer = InputBufferContext(composingText = "らめん"),
+            buffer = InputBufferContext(composingText = "ramenn"),
         )
         assertEquals(listOf(InputAction.CommitText("ラメン")), chipCommit.actions)
         assertTrue(chipCommit.candidates.isEmpty())
@@ -147,7 +179,7 @@ class JapaneseEngineTest {
             event = EngineKeyEvent(KeyCodes.SHIFT),
             state = composingState,
             editor = EditorContext(),
-            buffer = InputBufferContext(composingText = "か"),
+            buffer = InputBufferContext(composingText = "ka"),
         )
         assertEquals(listOf(InputAction.CommitText("か")), shifted.actions)
         assertEquals(ShiftState.SHIFTED, shifted.nextState.shiftState)
@@ -164,35 +196,47 @@ class JapaneseEngineTest {
     }
 
     @Test
-    fun `punctuation and enter batch commit composing reading including trailing n`() {
+    fun `punctuation enter and engine switch commit converted hiragana reading including trailing n`() {
         val engine = JapaneseEngine()
-        val (state, _) = typeSequence(engine, "kan")
+        val (state, _) = typeSequence(engine, "machi")
         val periodResult = engine.onKey(
             event = EngineKeyEvent('。'.code),
             state = state,
             editor = EditorContext(),
-            buffer = InputBufferContext(composingText = "かn"),
+            buffer = InputBufferContext(composingText = "machi"),
         )
         assertEquals(
-            listOf(InputAction.CommitText("かん"), InputAction.CommitText("。")),
+            listOf(InputAction.CommitText("まち"), InputAction.CommitText("。")),
             periodResult.actions,
         )
 
-        val (state2, _) = typeSequence(engine, "a", periodResult.nextState)
+        val (state2, _) = typeSequence(engine, "kan", periodResult.nextState)
         val enterResult = engine.onKey(
             event = EngineKeyEvent(KeyCodes.ENTER),
             state = state2,
             editor = EditorContext(imeAction = ImeAction.SEARCH),
-            buffer = InputBufferContext(composingText = "あ"),
+            buffer = InputBufferContext(composingText = "kan"),
         )
         assertEquals(
-            listOf(InputAction.CommitText("あ"), InputAction.PerformEditorAction(ImeAction.SEARCH)),
+            listOf(InputAction.CommitText("かん"), InputAction.PerformEditorAction(ImeAction.SEARCH)),
             enterResult.actions,
+        )
+
+        val (state3, _) = typeSequence(engine, "nihon", enterResult.nextState)
+        val switchResult = engine.onKey(
+            event = EngineKeyEvent(KeyCodes.SWITCH_ENGINE, outputText = "en"),
+            state = state3,
+            editor = EditorContext(),
+            buffer = InputBufferContext(composingText = "nihon"),
+        )
+        assertEquals(
+            listOf(InputAction.CommitText("にほん"), InputAction.SwitchEngine(targetEngineId = "en")),
+            switchResult.actions,
         )
     }
 
     @Test
-    fun `backspace edits pending romaji then hiragana then emits DEL`() {
+    fun `backspace edits raw romaji char by char updating stub candidates until FinishComposingText and DEL`() {
         val engine = JapaneseEngine()
         val (state, _) = typeSequence(engine, "kak")
 
@@ -200,30 +244,39 @@ class JapaneseEngineTest {
             isMultiTapReplace = false,
             state = state,
             editor = EditorContext(),
-            buffer = InputBufferContext(composingText = "かk"),
+            buffer = InputBufferContext(composingText = "kak"),
         )
-        assertEquals(listOf(InputAction.SetComposingText("か", cursorPosition = 1)), step1.actions)
+        assertEquals(listOf(InputAction.SetComposingText("ka", cursorPosition = 1)), step1.actions)
         assertEquals(listOf("か", "カ"), step1.candidates)
 
         val step2 = engine.onBackspace(
             isMultiTapReplace = false,
             state = step1.nextState,
             editor = EditorContext(),
-            buffer = InputBufferContext(composingText = "か"),
+            buffer = InputBufferContext(composingText = "ka"),
         )
-        assertEquals(
-            listOf(InputAction.SetComposingText("", cursorPosition = 1), InputAction.FinishComposingText),
-            step2.actions,
-        )
+        assertEquals(listOf(InputAction.SetComposingText("k", cursorPosition = 1)), step2.actions)
         assertTrue(step2.candidates.isEmpty())
 
         val step3 = engine.onBackspace(
             isMultiTapReplace = false,
             state = step2.nextState,
             editor = EditorContext(),
+            buffer = InputBufferContext(composingText = "k"),
+        )
+        assertEquals(
+            listOf(InputAction.SetComposingText("", cursorPosition = 1), InputAction.FinishComposingText),
+            step3.actions,
+        )
+        assertTrue(step3.candidates.isEmpty())
+
+        val step4 = engine.onBackspace(
+            isMultiTapReplace = false,
+            state = step3.nextState,
+            editor = EditorContext(),
             buffer = InputBufferContext(),
         )
-        assertEquals(listOf(InputAction.SendKeyEvent(LogicalKeyCode.DEL)), step3.actions)
+        assertEquals(listOf(InputAction.SendKeyEvent(LogicalKeyCode.DEL)), step4.actions)
     }
 
     @Test
@@ -246,5 +299,17 @@ class JapaneseEngineTest {
             EditorContext(fieldType = FieldType.NUMBER, supportsComposing = false),
         )
         assertEquals(KeyboardLayer.SYMBOLS_NUMPAD, numberState.layer)
+    }
+
+    @Test
+    fun `empty outputText with non-positive code returns NoOp safely`() {
+        val engine = JapaneseEngine()
+        val result = engine.onKey(
+            EngineKeyEvent(code = 0, outputText = ""),
+            KeyboardState(activeEngineId = "ja"),
+            EditorContext(),
+            InputBufferContext(),
+        )
+        assertEquals(listOf(InputAction.NoOp), result.actions)
     }
 }

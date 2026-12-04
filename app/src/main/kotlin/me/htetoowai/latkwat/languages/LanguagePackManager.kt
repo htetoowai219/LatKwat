@@ -27,6 +27,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import me.htetoowai.latkwat.BuildConfig
 import me.htetoowai.latkwat.handwriting.AndroidNetworkConnectivityChecker
 import me.htetoowai.latkwat.handwriting.NetworkConnectivityChecker
 
@@ -303,8 +304,8 @@ internal class GitHubReleaseLanguagePackDownloader(
     }
 
     companion object {
-        const val DEFAULT_CONNECT_TIMEOUT_MS = 15_000
-        const val DEFAULT_READ_TIMEOUT_MS = 30_000
+        const val DEFAULT_CONNECT_TIMEOUT_MS = 30_000
+        const val DEFAULT_READ_TIMEOUT_MS = 60_000
         const val MAX_REDIRECTS = 5
         const val MAX_COMPRESSED_BYTES = 32L * 1024L * 1024L
         const val MAX_UNCOMPRESSED_BYTES = 64L * 1024L * 1024L
@@ -527,6 +528,26 @@ class DefaultLanguagePackManager(
     }
 
     companion object {
+        const val JA_DICT_PAYLOAD_FILE_NAME = "ja_kanji.db"
+        const val JA_DICT_TAG = "dict-ja-v1"
+        const val JA_DICT_ASSET_NAME = "ja_kanji_v1.db.gz"
+        val JA_DICT_DOWNLOAD_URL: String = buildProxyDownloadUrl(
+            baseUrl = BuildConfig.PROXY_BASE_URL,
+            tag = JA_DICT_TAG,
+            assetFileName = JA_DICT_ASSET_NAME,
+        )
+
+        /** Builds a proxy-routed release asset download URL without trailing-slash duplication. */
+        fun buildProxyDownloadUrl(
+            baseUrl: String,
+            tag: String,
+            assetFileName: String,
+        ): String {
+            val normalizedBase = baseUrl.trim().trimEnd('/')
+            require(normalizedBase.isNotEmpty()) { "Proxy base URL must not be blank" }
+            return "$normalizedBase/download/${tag.trim()}/${assetFileName.trim()}"
+        }
+
         val DefaultCatalog: List<LanguagePackManifestEntry> = listOf(
             LanguagePackManifestEntry(
                 id = "en",
@@ -562,10 +583,6 @@ class DefaultLanguagePackManager(
                 isGzipped = true,
             ),
         )
-
-        const val JA_DICT_PAYLOAD_FILE_NAME = "ja_kanji.db"
-        const val JA_DICT_DOWNLOAD_URL =
-            "https://github.com/htetoowai219/LatKwat/releases/download/dict-ja-v1/ja_kanji_v1.db.gz"
     }
 }
 

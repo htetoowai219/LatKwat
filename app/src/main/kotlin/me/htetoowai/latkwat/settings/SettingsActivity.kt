@@ -41,6 +41,8 @@ import me.htetoowai.latkwat.languages.LanguagePackManager
 import me.htetoowai.latkwat.languages.LanguagePackRegistry
 import me.htetoowai.latkwat.prefs.CustomThemeRegistry
 import me.htetoowai.latkwat.prefs.SharedPreferencesImePreferences
+import me.htetoowai.latkwat.updater.AppUpdateController
+import me.htetoowai.latkwat.updater.AppUpdaterRegistry
 
 /** Tabbed Compose settings host with live IME status, custom theme sync, language packs, and About links. */
 class SettingsActivity : ComponentActivity() {
@@ -49,6 +51,7 @@ class SettingsActivity : ComponentActivity() {
     private lateinit var controller: SettingsStateController
     private lateinit var handwritingModelManager: HandwritingModelManager
     private lateinit var languagePackManager: LanguagePackManager
+    private lateinit var updateController: AppUpdateController
     private val activityScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var imeStatus by mutableStateOf(ImeStatus(isEnabled = false, isSelected = false))
     private var handwritingModels by mutableStateOf<Map<HandwritingLanguage, HandwritingModelStatus>>(
@@ -80,6 +83,8 @@ class SettingsActivity : ComponentActivity() {
         handwritingModels = HandwritingLanguage.entries.associateWith { handwritingModelManager.getCachedStatus(it) }
         handwritingModelManager.addListener(handwritingModelListener)
         languagePackManager = LanguagePackRegistry.get(this)
+        updateController = AppUpdaterRegistry.get(this)
+        updateController.onAppLaunch()
         refreshImeStatus()
 
         setContent {
@@ -91,6 +96,7 @@ class SettingsActivity : ComponentActivity() {
 
                 var testText by rememberSaveable { mutableStateOf("") }
                 val languagePacks by languagePackManager.items.collectAsState()
+                val updateUiState by updateController.uiState.collectAsState()
                 val snackbarHostState = remember { SnackbarHostState() }
                 val uiScope = rememberCoroutineScope()
 
@@ -126,6 +132,15 @@ class SettingsActivity : ComponentActivity() {
                     onSendFeedback = { category, message ->
                         sendFeedbackEmail(category, message, snackbarHostState, uiScope)
                     },
+                    updateUiState = updateUiState,
+                    onCheckForUpdates = updateController::checkForUpdatesNow,
+                    onDismissUpdateBanner = updateController::dismissBannerForSession,
+                    onOpenUpdateDialog = updateController::openUpdateDialog,
+                    onDismissUpdateDialog = updateController::dismissUpdateDialog,
+                    onDownloadAndInstallUpdate = updateController::startDownloadAndInstall,
+                    onCancelUpdateDownload = updateController::cancelDownload,
+                    onGrantInstallPermission = updateController::requestInstallPermission,
+                    onLaunchReadyUpdateInstall = updateController::launchReadyApkInstall,
                     snackbarHostState = snackbarHostState,
                 )
             }
@@ -157,6 +172,9 @@ class SettingsActivity : ComponentActivity() {
         refreshHandwritingModels()
         if (::languagePackManager.isInitialized) {
             activityScope.launch { languagePackManager.refresh() }
+        }
+        if (::updateController.isInitialized) {
+            updateController.onReturnFromInstallPermission()
         }
     }
 

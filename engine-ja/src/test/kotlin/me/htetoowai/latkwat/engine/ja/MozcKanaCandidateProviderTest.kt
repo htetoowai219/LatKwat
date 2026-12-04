@@ -8,6 +8,7 @@ import me.htetoowai.latkwat.core.KeyCodes
 import me.htetoowai.latkwat.core.KeyboardState
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class MozcKanaCandidateProviderTest {
@@ -81,19 +82,101 @@ class MozcKanaCandidateProviderTest {
     }
 
     @Test
-    fun greedyLongestPrefixSegmentationConvertsMultiWordReadingWithoutExactMatch() {
+    fun dpLatticeConvertsMultiWordReadingAndSurfacesKBestHomophones() {
         val store = FakeKanjiDictionaryStore(
             entries = listOf(
                 KanjiDictionaryEntry("にほんご", "日本語", 2800),
+                KanjiDictionaryEntry("にほんご", "日本後", 6200),
                 KanjiDictionaryEntry("にほん", "日本", 2500),
                 KanjiDictionaryEntry("きょう", "今日", 2100),
             ),
         )
         val provider = MozcKanaCandidateProvider(store)
 
-        // Exact "にほんごきょう" does not exist; longest-prefix splits into にほんご + きょう -> 日本語今日
         val candidates = provider.candidatesFor("にほんごきょう")
-        assertEquals(listOf("日本語今日", "にほんごきょう", "ニホンゴキョウ"), candidates)
+        assertEquals(
+            listOf("日本語今日", "日本後今日", "にほんごきょう", "ニホンゴキョウ"),
+            candidates,
+        )
+    }
+
+    @Test
+    fun dpLatticeSegmentsNihonNoMachiNiWaPreservingParticlesAndRankingHomophones() {
+        val store = FakeKanjiDictionaryStore(
+            entries = listOf(
+                KanjiDictionaryEntry("にほん", "日本", 2500),
+                KanjiDictionaryEntry("にほん", "二本", 4500),
+                KanjiDictionaryEntry("まち", "町", 2500),
+                KanjiDictionaryEntry("まち", "街", 2900),
+                KanjiDictionaryEntry("まち", "待ち", 3800),
+                KanjiDictionaryEntry("の", "野", 3500),
+                KanjiDictionaryEntry("に", "二", 3000),
+                KanjiDictionaryEntry("は", "葉", 3200),
+                KanjiDictionaryEntry("には", "庭", 3000),
+            ),
+        )
+        val provider = MozcKanaCandidateProvider(store)
+
+        val machi = provider.candidatesFor("まち")
+        assertEquals(listOf("町", "街", "待ち", "まち", "マチ"), machi)
+
+        val phrase = provider.candidatesFor("にほんのまちには")
+        assertEquals("日本の町には", phrase[0])
+        assertEquals("日本の街には", phrase[1])
+        assertEquals("日本の待ちには", phrase[2])
+        assertTrue(phrase.indexOf("日本の町には") < phrase.indexOf("にほんのまちには"))
+        assertTrue(phrase.indexOf("にほんのまちには") < phrase.indexOf("ニホンノマチニハ"))
+    }
+
+    @Test
+    fun allThirteenParticlesStayHiraganaAfterWordWhileStandaloneReturnsKanjiFirst() {
+        val particlesWithKanji = listOf(
+            "は" to "葉",
+            "が" to "蛾",
+            "を" to "尾",
+            "に" to "二",
+            "で" to "出",
+            "と" to "戸",
+            "も" to "藻",
+            "の" to "野",
+            "へ" to "辺",
+            "には" to "庭",
+            "では" to "出葉",
+            "から" to "空",
+            "まで" to "迄",
+        )
+        val entries = buildList {
+            add(KanjiDictionaryEntry("まち", "町", 2500))
+            for ((reading, kanji) in particlesWithKanji) {
+                add(KanjiDictionaryEntry(reading, kanji, 3000))
+            }
+        }
+        val provider = MozcKanaCandidateProvider(FakeKanjiDictionaryStore(entries = entries))
+
+        for ((particle, kanji) in particlesWithKanji) {
+            val postWord = provider.candidatesFor("まち$particle")
+            assertEquals("Expected particle $particle after 町", "町$particle", postWord.first())
+
+            val standalone = provider.candidatesFor(particle)
+            assertEquals("Expected standalone $particle -> $kanji first", kanji, standalone.first())
+        }
+    }
+
+    @Test
+    fun segmentBoundaryPenaltyPrefersWholeDictionaryWordOverFragmentedSingleKana() {
+        val store = FakeKanjiDictionaryStore(
+            entries = listOf(
+                KanjiDictionaryEntry("にほん", "日本", 2500),
+                KanjiDictionaryEntry("に", "二", 2000),
+                KanjiDictionaryEntry("ほ", "帆", 2000),
+                KanjiDictionaryEntry("ん", "ん", 2000),
+                KanjiDictionaryEntry("きょう", "今日", 2100),
+            ),
+        )
+        val provider = MozcKanaCandidateProvider(store)
+
+        val candidates = provider.candidatesFor("にほんきょう")
+        assertEquals("日本今日", candidates.first())
     }
 
     @Test
@@ -107,12 +190,24 @@ class MozcKanaCandidateProviderTest {
 
         val candidates = provider.candidatesFor("いまいま")
         assertEquals(listOf("今今", "いまいま", "イマイマ"), candidates)
-        val firstCount = store.exactQueryCount
-        // Ensure repeated "いま" at offset 2 didn't re-query exact("いま")
-        // Substrings queried: "いまいま" (exact), "いまい", "いま", "ま", "いま" (cached) -> 4 exact calls max? Wait:
-        // exact("いまいま")=1; loop offset 0: "いまいま"(hit cache!), "いまい"=2, "いま"=3 -> match;
-        // offset 2: "いま"(cached!), "い"=not reached -> total 3!
-        assertEquals(3, firstCount)
+        // Unique substrings in "いまいま" of len 1..4:
+        // "いまいま" (exact), "い", "いま", "いまい", "ま", "まい", "まいま" = 7 distinct lookups.
+        // Repeated "いま", "い", and "ま" at offsets 2 and 3 reuse segmentCache.
+        assertEquals(7, store.exactQueryCount)
+    }
+
+    @Test
+    fun enforcesMaxLatticeCharsLimitLeavingTailInHiragana() {
+        val store = FakeKanjiDictionaryStore(
+            entries = listOf(
+                KanjiDictionaryEntry("まち", "町", 2500),
+            ),
+        )
+        val provider = MozcKanaCandidateProvider(store)
+        val longReading = "まち".repeat(26) // 52 chars > MAX_LATTICE_CHARS (48)
+
+        val candidates = provider.candidatesFor(longReading)
+        assertEquals("町".repeat(24) + "まちまち", candidates.first())
     }
 
     @Test
@@ -182,5 +277,69 @@ class MozcKanaCandidateProviderTest {
         assertEquals("にほんご".dropLast(1) + 'さ', KanjiDictionaryStore.prefixUpperBound("にほんご"))
         assertNull(KanjiDictionaryStore.prefixUpperBound(""))
         assertNull(KanjiDictionaryStore.prefixUpperBound("abc\uFFFF"))
+    }
+
+    @Test
+    fun reusesSubstringCacheAcrossKeystrokesAndInvalidatesWhenStoreUnavailableOrEpochChanges() {
+        var epoch = 1L
+        val dynamicEntries = mutableListOf(
+            KanjiDictionaryEntry("いま", "今", 2500),
+            KanjiDictionaryEntry("まち", "町", 2500),
+        )
+        val store = object : KanjiDictionaryStore {
+            var available: Boolean = true
+            var exactQueries: Int = 0
+            override fun isAvailable(): Boolean = available
+            override fun cacheEpoch(): Long = epoch
+            override fun lookupExact(reading: String, limit: Int): List<KanjiDictionaryEntry> {
+                exactQueries += 1
+                return dynamicEntries.filter { it.reading == reading }.sortedBy { it.cost }.take(limit)
+            }
+            override fun lookupPrefix(prefix: String, limit: Int): List<KanjiDictionaryEntry> = emptyList()
+        }
+        val provider = MozcKanaCandidateProvider(store)
+
+        assertEquals("今町", provider.candidatesFor("いままち").first())
+        val firstQueries = store.exactQueries
+
+        // Extending reading reuses cached "いま" and "まち" lookups.
+        provider.candidatesFor("いままちか")
+        assertTrue(store.exactQueries < firstQueries * 2)
+
+        // Epoch bump clears cached entries cleanly.
+        dynamicEntries[0] = KanjiDictionaryEntry("いま", "居間", 1500)
+        epoch = 2L
+        assertEquals("居間町", provider.candidatesFor("いままち").first())
+
+        // Unavailable store falls back cleanly and clears cache.
+        store.available = false
+        assertEquals(listOf("いま", "イマ"), provider.candidatesFor("いま"))
+    }
+
+    @Test
+    fun preservesExactKatakanaLoanwordsFirstWhileKeepingSegmentedKatakanaAfterHiragana() {
+        val store = FakeKanjiDictionaryStore(
+            entries = listOf(
+                KanjiDictionaryEntry("てれび", "テレビ", 2200),
+            ),
+        )
+        val provider = MozcKanaCandidateProvider(store)
+
+        assertEquals(listOf("テレビ", "てれび"), provider.candidatesFor("てれび"))
+    }
+
+    @Test
+    fun cleanPathsAreNotEvictedByCheaperUnknownFallbackPathsDuringBeamPruning() {
+        val entries = (1..9).map { idx ->
+            KanjiDictionaryEntry("あ", "亜$idx", 2000 + idx)
+        } + listOf(
+            KanjiDictionaryEntry("い", "胃", 19000),
+            KanjiDictionaryEntry("う", "宇", 19000),
+        )
+        val store = FakeKanjiDictionaryStore(entries = entries)
+        val provider = MozcKanaCandidateProvider(store)
+
+        val candidates = provider.candidatesFor("あいう")
+        assertTrue("Expected clean candidate 亜1胃宇 before Hiragana fallback", candidates.first() == "亜1胃宇")
     }
 }
