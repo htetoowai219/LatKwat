@@ -12,6 +12,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import me.htetoowai.latkwat.core.BurmeseTypingStyle
+import me.htetoowai.latkwat.core.QuickSwitchPair
 import me.htetoowai.latkwat.prefs.CustomThemeColorSlot
 import me.htetoowai.latkwat.prefs.CustomThemeColors
 import me.htetoowai.latkwat.prefs.CustomThemeRepository
@@ -221,22 +222,77 @@ class SettingsStateControllerTest {
         assertEquals(0xFF223344.toInt(), suspendedRepo.awaitLastWritten().keyColor)
     }
 
+    @Test
+    fun `japaneseEnabled defaults to false and setJapaneseEnabled syncs enabledLanguages and quickSwitchPair`() {
+        val prefs = FakeImePreferences()
+        val controller = SettingsStateController(prefs)
+
+        assertFalse(controller.currentState().japaneseEnabled)
+        assertEquals(listOf("en", "my"), controller.currentState().enabledLanguages.map { it.engineId })
+
+        controller.setJapaneseEnabled(true)
+        assertTrue(prefs.japaneseEnabled)
+        assertTrue(controller.currentState().japaneseEnabled)
+        assertEquals(listOf("en", "my", "ja"), controller.currentState().enabledLanguages.map { it.engineId })
+        assertEquals("日本語", controller.currentState().enabledLanguages.last().shortLabel)
+
+        controller.setQuickSwitchPair("en", "ja")
+        assertEquals(QuickSwitchPair("en", "ja"), controller.currentState().quickSwitchPair)
+
+        controller.setJapaneseEnabled(false)
+        assertFalse(prefs.japaneseEnabled)
+        assertFalse(controller.currentState().japaneseEnabled)
+        assertEquals(listOf("en", "my"), controller.currentState().enabledLanguages.map { it.engineId })
+        assertEquals(QuickSwitchPair("en", "my"), controller.currentState().quickSwitchPair)
+
+        prefs.japaneseEnabled = true
+        assertEquals(listOf("en", "my", "ja"), controller.currentState().enabledLanguages.map { it.engineId })
+        controller.dispose()
+    }
+
+    @Test
+    fun `disabling then re-enabling Japanese restores persisted en-ja quick-switch pair`() {
+        val prefs = FakeImePreferences(japaneseEnabled = true)
+        val repo = FakeCustomThemeRepository()
+        val controller = SettingsStateController(
+            preferences = prefs,
+            customThemeRepository = repo,
+            coroutineScope = CoroutineScope(UnconfinedTestDispatcher()),
+        )
+
+        controller.setQuickSwitchPair("en", "ja")
+        assertEquals(QuickSwitchPair("en", "ja"), controller.currentState().quickSwitchPair)
+        assertEquals(QuickSwitchPair("en", "ja"), repo.currentQuickSwitchPair())
+
+        controller.setJapaneseEnabled(false)
+        assertEquals(QuickSwitchPair("en", "my"), controller.currentState().quickSwitchPair)
+        assertEquals(QuickSwitchPair("en", "ja"), repo.currentQuickSwitchPair())
+
+        controller.setJapaneseEnabled(true)
+        assertEquals(QuickSwitchPair("en", "ja"), controller.currentState().quickSwitchPair)
+        controller.dispose()
+    }
+
     private class FakeCustomThemeRepository : CustomThemeRepository {
         private val flow = MutableStateFlow(CustomThemeColors.Default)
         private val fontSizeFlow = MutableStateFlow(KeyFontSizePreset.NORMAL)
         private val keyBordersFlow = MutableStateFlow(true)
+        private val switchPairFlow = MutableStateFlow(QuickSwitchPair())
         private var writeComplete = CompletableDeferred<CustomThemeColors>()
         var throwOnWrite: Boolean = false
         var onWriteSuspend: (suspend () -> Unit)? = null
         override val customColorsFlow: Flow<CustomThemeColors> = flow
         override val keyFontSizeFlow: Flow<KeyFontSizePreset> = fontSizeFlow
         override val showKeyBordersFlow: Flow<Boolean> = keyBordersFlow
+        override val quickSwitchPairFlow: Flow<QuickSwitchPair> = switchPairFlow
 
         fun current(): CustomThemeColors = flow.value
 
         fun currentFontSize(): KeyFontSizePreset = fontSizeFlow.value
 
         fun currentShowKeyBorders(): Boolean = keyBordersFlow.value
+
+        fun currentQuickSwitchPair(): QuickSwitchPair = switchPairFlow.value
 
         suspend fun awaitLastWritten(): CustomThemeColors = writeComplete.await()
 
@@ -265,6 +321,12 @@ class SettingsStateControllerTest {
             if (throwOnWrite) throw IOException("Disk full")
             keyBordersFlow.value = enabled
         }
+
+        override suspend fun updateQuickSwitchPair(firstEngineId: String, secondEngineId: String) {
+            onWriteSuspend?.invoke()
+            if (throwOnWrite) throw IOException("Disk full")
+            switchPairFlow.value = QuickSwitchPair(firstEngineId, secondEngineId)
+        }
     }
 
     private class FakeImePreferences(
@@ -278,6 +340,7 @@ class SettingsStateControllerTest {
         activeEngineId: String = "en",
         burmeseTypingStyle: BurmeseTypingStyle = BurmeseTypingStyle.BAGAN,
         doubleTapEnabled: Boolean = true,
+        japaneseEnabled: Boolean = false,
     ) : ImePreferences {
         private val listeners = linkedSetOf<(String) -> Unit>()
 
@@ -350,6 +413,12 @@ class SettingsStateControllerTest {
             set(value) {
                 field = value
                 notify(SharedPreferencesImePreferences.KEY_HANDWRITING_AUTO_SHIFT_DELAY)
+            }
+
+        override var japaneseEnabled: Boolean = japaneseEnabled
+            set(value) {
+                field = value
+                notify(SharedPreferencesImePreferences.KEY_JAPANESE_ENABLED)
             }
 
         override fun registerListener(listener: (key: String) -> Unit) {

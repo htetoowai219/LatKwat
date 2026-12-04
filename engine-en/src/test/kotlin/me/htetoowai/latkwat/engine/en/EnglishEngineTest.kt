@@ -89,15 +89,14 @@ class EnglishEngineTest {
         assertEquals(listOf(InputAction.PerformEditorAction(ImeAction.SEARCH)), enterRes.actions)
         assertEquals(KeyboardLayer.ALPHABET, enterRes.nextState.layer)
 
-        // Globe in symbol layer returns to ALPHABET without SwitchEngine
+        // Globe emits SwitchEngine(null) across symbol and alphabet layers
         val globeFromSym = engine.onKey(
             EngineKeyEvent(KeyCodes.GLOBE),
             KeyboardState(layer = KeyboardLayer.SYMBOLS_MAIN),
             standard,
             InputBufferContext(),
         )
-        assertTrue(globeFromSym.actions.isEmpty())
-        assertEquals(KeyboardLayer.ALPHABET, globeFromSym.nextState.layer)
+        assertEquals(listOf(InputAction.SwitchEngine(null)), globeFromSym.actions)
 
         // Globe in ALPHABET emits SwitchEngine
         val globeFromAlpha = engine.onKey(
@@ -107,6 +106,15 @@ class EnglishEngineTest {
             InputBufferContext(),
         )
         assertEquals(listOf(InputAction.SwitchEngine(null)), globeFromAlpha.actions)
+
+        // SETTINGS (long-press Spacebar) emits ShowChangeKeyboardDialog
+        val dialog = engine.onKey(
+            EngineKeyEvent(KeyCodes.SETTINGS),
+            KeyboardState(layer = KeyboardLayer.ALPHABET),
+            standard,
+            InputBufferContext(),
+        )
+        assertEquals(listOf(InputAction.ShowChangeKeyboardDialog), dialog.actions)
     }
 
     @Test

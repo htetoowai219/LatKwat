@@ -34,8 +34,8 @@ android {
         applicationId = "me.htetoowai.latkwat"
         minSdk = 26
         targetSdk = 35
-        versionCode = 4
-        versionName = "0.3.1"
+        versionCode = 5
+        versionName = "0.4.0"
     }
 
     if (hasReleaseSigning) {
@@ -81,6 +81,7 @@ dependencies {
     implementation(project(":core-ime"))
     implementation(project(":engine-en"))
     implementation(project(":engine-my"))
+    implementation(project(":engine-ja"))
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)
     implementation(platform(libs.androidx.compose.bom))

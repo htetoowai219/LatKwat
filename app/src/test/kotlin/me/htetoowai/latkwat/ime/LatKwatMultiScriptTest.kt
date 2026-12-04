@@ -228,6 +228,7 @@ class LatKwatMultiScriptTest {
             override var doubleTapEnabled: Boolean = false
             override var doubleSpacePeriodEnabled: Boolean = false
             override var handwritingAutoShiftDelay: HandwritingAutoShiftDelay = HandwritingAutoShiftDelay.SLOW
+            override var japaneseEnabled: Boolean = true
             override fun registerListener(listener: (key: String) -> Unit) = Unit
             override fun unregisterListener(listener: (key: String) -> Unit) = Unit
         }

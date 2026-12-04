@@ -43,10 +43,13 @@ import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withLink
 import androidx.compose.ui.unit.dp
 import me.htetoowai.latkwat.BuildConfig
 import me.htetoowai.latkwat.R
+import me.htetoowai.latkwat.core.QuickSwitchPair
+import me.htetoowai.latkwat.core.SwitchableLanguageOption
 import me.htetoowai.latkwat.prefs.HandwritingAutoShiftDelay
 
 private val HandwritingDelayOptions = listOf(
@@ -63,11 +66,13 @@ fun SettingsPreferencesTab(
     onNumberBarChanged: (Boolean) -> Unit,
     onHapticChanged: (Boolean) -> Unit,
     onSoundChanged: (Boolean) -> Unit,
+    onQuickSwitchPairChanged: (String, String) -> Unit,
     onHandwritingAutoShiftDelaySelected: (HandwritingAutoShiftDelay) -> Unit,
     onOpenUrl: (String) -> Unit,
     onSendFeedback: (FeedbackCategory, String) -> Unit,
     scrollState: ScrollState,
 ) {
+    var quickSwitchExpanded by rememberSaveable { mutableStateOf(false) }
     var handwritingExpanded by rememberSaveable { mutableStateOf(false) }
     var showFeedbackDialog by rememberSaveable { mutableStateOf(false) }
     var showLicensesDialog by rememberSaveable { mutableStateOf(false) }
@@ -107,6 +112,16 @@ fun SettingsPreferencesTab(
                     description = stringResource(R.string.sound_desc),
                     checked = uiState.soundEnabled,
                     onCheckedChange = onSoundChanged,
+                )
+                HorizontalDivider(
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+                )
+                QuickSwitchSettingRow(
+                    expanded = quickSwitchExpanded,
+                    onToggleExpanded = { quickSwitchExpanded = !quickSwitchExpanded },
+                    pair = uiState.quickSwitchPair,
+                    enabledLanguages = uiState.enabledLanguages,
+                    onQuickSwitchPairChanged = onQuickSwitchPairChanged,
                 )
             }
         }
@@ -252,44 +267,194 @@ private fun ExpandableHandwritingDelayCard(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             rowOptions.forEach { (option, labelRes) ->
-                                val selected = autoShiftDelay == option
-                                Surface(
+                                OptionChipSurface(
+                                    label = stringResource(labelRes),
+                                    selected = autoShiftDelay == option,
                                     onClick = { onAutoShiftDelaySelected(option) },
                                     modifier = Modifier.weight(1f),
-                                    shape = RoundedCornerShape(12.dp),
-                                    color = if (selected) {
-                                        MaterialTheme.colorScheme.secondaryContainer
-                                    } else {
-                                        Color.Transparent
-                                    },
-                                    contentColor = if (selected) {
-                                        MaterialTheme.colorScheme.onSecondaryContainer
-                                    } else {
-                                        MaterialTheme.colorScheme.onSurface
-                                    },
-                                    shadowElevation = 0.dp,
-                                    tonalElevation = 0.dp,
-                                    border = BorderStroke(
-                                        width = 1.dp,
-                                        color = if (selected) {
-                                            MaterialTheme.colorScheme.primary
-                                        } else {
-                                            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
-                                        },
-                                    ),
-                                ) {
-                                    Text(
-                                        text = stringResource(labelRes),
-                                        style = MaterialTheme.typography.labelMedium,
-                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                                    )
-                                }
+                                )
                             }
                         }
                     }
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun QuickSwitchSettingRow(
+    expanded: Boolean,
+    onToggleExpanded: () -> Unit,
+    pair: QuickSwitchPair,
+    enabledLanguages: List<SwitchableLanguageOption>,
+    onQuickSwitchPairChanged: (String, String) -> Unit,
+) {
+    val chevronRotation by animateFloatAsState(
+        targetValue = if (expanded) 180f else 0f,
+        label = "quick_switch_chevron",
+    )
+    val firstTitle = enabledLanguages.firstOrNull { it.engineId == pair.firstEngineId }?.displayName
+        ?: pair.firstEngineId
+    val secondTitle = enabledLanguages.firstOrNull { it.engineId == pair.secondEngineId }?.displayName
+        ?: pair.secondEngineId
+
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable(onClick = onToggleExpanded)
+                .padding(16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(end = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Text(
+                    text = stringResource(R.string.quick_switch_title),
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                Text(
+                    text = stringResource(R.string.quick_switch_desc),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Text(
+                    text = "$firstTitle ↔ $secondTitle",
+                    style = LatKwatMonoSmall,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+                Icon(
+                    imageVector = Icons.Default.KeyboardArrowDown,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.rotate(chevronRotation),
+                )
+            }
+        }
+
+        AnimatedVisibility(visible = expanded) {
+            Column {
+                HorizontalDivider(
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+                )
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.5f))
+                        .padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    QuickSwitchSlotRow(
+                        slotLabel = stringResource(R.string.quick_switch_first_label),
+                        selectedEngineId = pair.firstEngineId,
+                        enabledLanguages = enabledLanguages,
+                        onSelectEngine = { chosenId ->
+                            val nextSecond = if (chosenId == pair.secondEngineId) {
+                                pair.firstEngineId
+                            } else {
+                                pair.secondEngineId
+                            }
+                            onQuickSwitchPairChanged(chosenId, nextSecond)
+                        },
+                    )
+                    QuickSwitchSlotRow(
+                        slotLabel = stringResource(R.string.quick_switch_second_label),
+                        selectedEngineId = pair.secondEngineId,
+                        enabledLanguages = enabledLanguages,
+                        onSelectEngine = { chosenId ->
+                            val nextFirst = if (chosenId == pair.firstEngineId) {
+                                pair.secondEngineId
+                            } else {
+                                pair.firstEngineId
+                            }
+                            onQuickSwitchPairChanged(nextFirst, chosenId)
+                        },
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun QuickSwitchSlotRow(
+    slotLabel: String,
+    selectedEngineId: String,
+    enabledLanguages: List<SwitchableLanguageOption>,
+    onSelectEngine: (String) -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(
+            text = slotLabel,
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            enabledLanguages.forEach { option ->
+                OptionChipSurface(
+                    label = option.displayName,
+                    selected = option.engineId == selectedEngineId,
+                    onClick = { onSelectEngine(option.engineId) },
+                    modifier = Modifier.weight(1f),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun OptionChipSurface(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        onClick = onClick,
+        modifier = modifier,
+        shape = RoundedCornerShape(12.dp),
+        color = if (selected) {
+            MaterialTheme.colorScheme.secondaryContainer
+        } else {
+            Color.Transparent
+        },
+        contentColor = if (selected) {
+            MaterialTheme.colorScheme.onSecondaryContainer
+        } else {
+            MaterialTheme.colorScheme.onSurface
+        },
+        shadowElevation = 0.dp,
+        tonalElevation = 0.dp,
+        border = BorderStroke(
+            width = 1.dp,
+            color = if (selected) {
+                MaterialTheme.colorScheme.primary
+            } else {
+                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
+            },
+        ),
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+        )
     }
 }
 
@@ -302,10 +467,7 @@ private fun AboutHeaderCard(
     val linkColor = MaterialTheme.colorScheme.primary
     val authorAnnotated = remember(authorPrefix, portfolioLabel, linkColor) {
         buildAnnotatedString {
-            append(authorPrefix)
-            if (!authorPrefix.endsWith(" ")) {
-                append(' ')
-            }
+            append(FeedbackPayloadBuilder.formatAuthorCreditPrefix(authorPrefix))
             withLink(
                 LinkAnnotation.Clickable(
                     tag = "portfolio",

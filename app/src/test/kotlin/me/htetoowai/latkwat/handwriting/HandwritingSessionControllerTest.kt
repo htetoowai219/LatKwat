@@ -393,7 +393,7 @@ class HandwritingSessionControllerTest {
     }
 
     @Test
-    fun `formatAutoCommitText adds space for English and omits for Burmese`() {
+    fun `formatAutoCommitText adds space for English and omits for Burmese and Japanese`() {
         assertEquals(
             "hello ",
             HandwritingSessionController.formatAutoCommitText(
@@ -410,5 +410,28 @@ class HandwritingSessionControllerTest {
                 CommitTrigger.PAUSE,
             ),
         )
+        assertEquals(
+            "日本語",
+            HandwritingSessionController.formatAutoCommitText(
+                HandwritingLanguage.JAPANESE,
+                "日本語",
+                CommitTrigger.PAUSE,
+            ),
+        )
+        assertEquals(
+            "にほんご",
+            HandwritingSessionController.formatCommitText(
+                HandwritingLanguage.JAPANESE,
+                "にほんご",
+            ),
+        )
+    }
+
+    @Test
+    fun `HandwritingLanguage resolves ja engine id to Japanese`() {
+        val resolved = HandwritingLanguage.fromEngineId("ja")
+        assertEquals(HandwritingLanguage.JAPANESE, resolved)
+        assertEquals("ja", resolved.bcp47Tag)
+        assertEquals("日本語", resolved.shortLabel)
     }
 }

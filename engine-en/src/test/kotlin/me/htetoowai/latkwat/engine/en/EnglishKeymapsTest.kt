@@ -29,20 +29,24 @@ class EnglishKeymapsTest {
             assertEquals(100f, rowTotalWeight(row), 0.01f)
         }
 
-        // Row 0: OPEN_SETTINGS (20%) + HANDWRITING_TOGGLE (10%) + PASTE (10%) + NUM_BAR_EN (-82) + 5 punctuation keys
+        // Row 0: OPEN_SETTINGS (10%) + SWITCH_LAYOUT (10%) + HANDWRITING_TOGGLE (10%) + PASTE (10%) + NUM_BAR_EN (-82) + 5 punctuation keys
         val row0 = layout.rows[0]
-        assertEquals(9, row0.keys.size)
+        assertEquals(10, row0.keys.size)
         assertEquals(KeyCodes.OPEN_SETTINGS, row0.keys[0].code)
-        assertEquals(20f, row0.keys[0].widthWeight, 0.01f)
-        assertEquals("LatKwat", row0.keys[0].label)
-        assertEquals(KeyCodes.HANDWRITING_TOGGLE, row0.keys[1].code)
+        assertEquals(10f, row0.keys[0].widthWeight, 0.01f)
+        assertEquals("Settings", row0.keys[0].label)
+        assertEquals(KeyCodes.SWITCH_LAYOUT, row0.keys[1].code)
         assertEquals(10f, row0.keys[1].widthWeight, 0.01f)
-        assertEquals(KeyCodes.PASTE, row0.keys[2].code)
+        assertEquals("ABC", row0.keys[1].label)
+        assertTrue(!row0.keys[1].enabled)
+        assertEquals(KeyCodes.HANDWRITING_TOGGLE, row0.keys[2].code)
         assertEquals(10f, row0.keys[2].widthWeight, 0.01f)
-        assertEquals(KeyCodes.NUM_BAR_EN, row0.keys[3].code)
-        assertEquals(0f, row0.keys[3].leftGapWeight, 0.01f)
-        assertEquals(listOf("?", "@", "'", "(", ")"), row0.keys.drop(4).map { it.label })
-        assertEquals(listOf("!", "&", "\"", "#", "%"), row0.keys.drop(4).map { it.shiftedLabel })
+        assertEquals(KeyCodes.PASTE, row0.keys[3].code)
+        assertEquals(10f, row0.keys[3].widthWeight, 0.01f)
+        assertEquals(KeyCodes.NUM_BAR_EN, row0.keys[4].code)
+        assertEquals(0f, row0.keys[4].leftGapWeight, 0.01f)
+        assertEquals(listOf("?", "@", "'", "(", ")"), row0.keys.drop(5).map { it.label })
+        assertEquals(listOf("!", "&", "\"", "#", "%"), row0.keys.drop(5).map { it.shiftedLabel })
 
         // Row 2: 5% left gap on 'a' + 5% trailing gap
         val row2 = layout.rows[2]
@@ -64,7 +68,7 @@ class EnglishKeymapsTest {
         val row4 = layout.rows[4]
         assertEquals(5, row4.keys.size)
         assertEquals(50f, row4.keys[2].widthWeight, 0.01f)
-        assertEquals("English", layout.spaceLabel)
+        assertEquals("Lat Kwat", layout.spaceLabel)
     }
 
     @Test
@@ -89,7 +93,7 @@ class EnglishKeymapsTest {
         val urlLayout = EnglishKeymaps.alphabetLayout(EditorContext(fieldType = FieldType.URL))
         val urlBottom = urlLayout.rows.last()
         assertEquals(100f, rowTotalWeight(urlBottom), 0.01f)
-        assertEquals(listOf("Globe", ":", "/", "English", ".com", ".", "Enter"), urlBottom.keys.map { it.label })
+        assertEquals(listOf("Globe", ":", "/", "Lat Kwat", ".com", ".", "Enter"), urlBottom.keys.map { it.label })
         val urlDomain = urlBottom.keys.firstOrNull { it.code == KeyCodes.DOMAIN }
         assertNotNull(urlDomain)
         assertEquals(listOf(".net", ".org", ".gov", ".edu"), urlDomain!!.popupItems.map { it.outputText })
@@ -97,20 +101,20 @@ class EnglishKeymapsTest {
         val emailLayout = EnglishKeymaps.alphabetLayout(EditorContext(fieldType = FieldType.EMAIL))
         val emailBottom = emailLayout.rows.last()
         assertEquals(100f, rowTotalWeight(emailBottom), 0.01f)
-        assertEquals(listOf("Globe", "#12", "@", "English", ".com", ".", "Enter"), emailBottom.keys.map { it.label })
+        assertEquals(listOf("Globe", "#12", "@", "Lat Kwat", ".com", ".", "Enter"), emailBottom.keys.map { it.label })
     }
 
     @Test
     fun `symbol layers weights and labels match spec`() {
         val main = EnglishKeymaps.symbolsMainLayout(EditorContext())
         assertEquals(4, main.rows.size)
-        assertEquals("#12", main.spaceLabel)
+        assertEquals("Lat Kwat", main.spaceLabel)
         assertEquals("{}_", main.symbolsToggleLabel)
         main.rows.forEach { assertEquals(100f, rowTotalWeight(it), 0.01f) }
 
         val alt = EnglishKeymaps.symbolsAltLayout(EditorContext())
         assertEquals(4, alt.rows.size)
-        assertEquals("{}_", alt.spaceLabel)
+        assertEquals("Lat Kwat", alt.spaceLabel)
         assertEquals("123", alt.symbolsToggleLabel)
         alt.rows.forEach { assertEquals(100f, rowTotalWeight(it), 0.01f) }
         val arrowKeys = alt.rows[1].keys.filter { it.code in listOf(KeyCodes.ARROW_LEFT, KeyCodes.ARROW_UP, KeyCodes.ARROW_DOWN, KeyCodes.ARROW_RIGHT) }

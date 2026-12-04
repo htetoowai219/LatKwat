@@ -12,6 +12,9 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import me.htetoowai.latkwat.core.BurmeseTypingStyle
+import me.htetoowai.latkwat.core.QuickSwitchPair
+import me.htetoowai.latkwat.core.QuickSwitchPolicy
+import me.htetoowai.latkwat.core.SwitchableLanguageOption
 import me.htetoowai.latkwat.prefs.CustomThemeColorSlot
 import me.htetoowai.latkwat.prefs.CustomThemeColors
 import me.htetoowai.latkwat.prefs.CustomThemeRepository
@@ -36,7 +39,37 @@ data class SettingsUiState(
     val keyFontSizePreset: KeyFontSizePreset = KeyFontSizePreset.NORMAL,
     val showKeyBorders: Boolean = true,
     val customThemeColors: CustomThemeColors = CustomThemeColors.Default,
+    val quickSwitchPair: QuickSwitchPair = QuickSwitchPair(),
+    val japaneseEnabled: Boolean = false,
+    val enabledLanguages: List<SwitchableLanguageOption> = buildSwitchableLanguages(japaneseEnabled = false),
 )
+
+private fun buildSwitchableLanguages(japaneseEnabled: Boolean): List<SwitchableLanguageOption> =
+    buildList {
+        add(
+            SwitchableLanguageOption(
+                engineId = "en",
+                displayName = "English",
+                shortLabel = QuickSwitchPolicy.shortLabelForEngine("en"),
+            ),
+        )
+        add(
+            SwitchableLanguageOption(
+                engineId = "my",
+                displayName = "Burmese",
+                shortLabel = QuickSwitchPolicy.shortLabelForEngine("my"),
+            ),
+        )
+        if (japaneseEnabled) {
+            add(
+                SwitchableLanguageOption(
+                    engineId = "ja",
+                    displayName = "Japanese",
+                    shortLabel = QuickSwitchPolicy.shortLabelForEngine("ja"),
+                ),
+            )
+        }
+    }
 
 /** Plain state bridge keeping [SettingsUiState], [ImePreferences], and [CustomThemeRepository] synchronized. */
 class SettingsStateController(
@@ -51,6 +84,8 @@ class SettingsStateController(
         else -> null
     }
 
+    private var rawQuickSwitchPair: QuickSwitchPair = QuickSwitchPair()
+
     var uiState: SettingsUiState by mutableStateOf(readSnapshot())
         private set
 
@@ -60,6 +95,7 @@ class SettingsStateController(
                 customColors = uiState.customThemeColors,
                 keyFontSizePreset = uiState.keyFontSizePreset,
                 showKeyBorders = uiState.showKeyBorders,
+                quickSwitchPair = rawQuickSwitchPair,
             )
         }
     }
@@ -82,6 +118,16 @@ class SettingsStateController(
                     uiState = uiState.copy(showKeyBorders = showBorders)
                 }
             }
+            scope.launch {
+                customThemeRepository.quickSwitchPairFlow.collect { pair ->
+                    rawQuickSwitchPair = pair
+                    val normalized = QuickSwitchPolicy.normalize(
+                        pair = pair,
+                        enabledEngineIds = uiState.enabledLanguages.map { it.engineId },
+                    )
+                    uiState = uiState.copy(quickSwitchPair = normalized)
+                }
+            }
         }
     }
 
@@ -92,6 +138,7 @@ class SettingsStateController(
             customColors = uiState.customThemeColors,
             keyFontSizePreset = uiState.keyFontSizePreset,
             showKeyBorders = uiState.showKeyBorders,
+            quickSwitchPair = rawQuickSwitchPair,
         )
     }
 
@@ -112,6 +159,11 @@ class SettingsStateController(
 
     fun setDoubleSpacePeriodEnabled(enabled: Boolean) {
         preferences.doubleSpacePeriodEnabled = enabled
+        refreshPrefsSnapshot()
+    }
+
+    fun setJapaneseEnabled(enabled: Boolean) {
+        preferences.japaneseEnabled = enabled
         refreshPrefsSnapshot()
     }
 
@@ -197,6 +249,28 @@ class SettingsStateController(
         }
     }
 
+    fun setQuickSwitchPair(firstEngineId: String, secondEngineId: String) {
+        val normalized = QuickSwitchPolicy.normalize(
+            pair = QuickSwitchPair(firstEngineId, secondEngineId),
+            enabledEngineIds = uiState.enabledLanguages.map { it.engineId },
+        )
+        rawQuickSwitchPair = normalized
+        uiState = uiState.copy(quickSwitchPair = normalized)
+        val repo = customThemeRepository ?: return
+        scope?.launch {
+            withContext(NonCancellable) {
+                try {
+                    repo.updateQuickSwitchPair(
+                        firstEngineId = normalized.firstEngineId,
+                        secondEngineId = normalized.secondEngineId,
+                    )
+                } catch (_: IOException) {
+                    // Best-effort persistence; UI state remains consistent.
+                }
+            }
+        }
+    }
+
     fun dispose() {
         preferences.unregisterListener(listener)
         if (ownsScope) {
@@ -208,18 +282,30 @@ class SettingsStateController(
         customColors: CustomThemeColors = CustomThemeColors.Default,
         keyFontSizePreset: KeyFontSizePreset = KeyFontSizePreset.NORMAL,
         showKeyBorders: Boolean = true,
-    ): SettingsUiState = SettingsUiState(
-        burmeseTypingStyle = preferences.burmeseTypingStyle,
-        doubleTapEnabled = preferences.doubleTapEnabled,
-        numberBarVisible = preferences.numberBarVisible,
-        doubleSpacePeriodEnabled = preferences.doubleSpacePeriodEnabled,
-        hapticEnabled = preferences.hapticEnabled,
-        soundEnabled = preferences.soundEnabled,
-        handwritingAutoShiftDelay = preferences.handwritingAutoShiftDelay,
-        themeMode = preferences.themeMode,
-        keyboardHeightPreset = preferences.keyboardHeightPreset,
-        keyFontSizePreset = keyFontSizePreset,
-        showKeyBorders = showKeyBorders,
-        customThemeColors = customColors,
-    )
+        quickSwitchPair: QuickSwitchPair = QuickSwitchPair(),
+    ): SettingsUiState {
+        val japaneseEnabled = preferences.japaneseEnabled
+        val enabled = buildSwitchableLanguages(japaneseEnabled = japaneseEnabled)
+        val normalizedPair = QuickSwitchPolicy.normalize(
+            pair = quickSwitchPair,
+            enabledEngineIds = enabled.map { it.engineId },
+        )
+        return SettingsUiState(
+            burmeseTypingStyle = preferences.burmeseTypingStyle,
+            doubleTapEnabled = preferences.doubleTapEnabled,
+            numberBarVisible = preferences.numberBarVisible,
+            doubleSpacePeriodEnabled = preferences.doubleSpacePeriodEnabled,
+            hapticEnabled = preferences.hapticEnabled,
+            soundEnabled = preferences.soundEnabled,
+            handwritingAutoShiftDelay = preferences.handwritingAutoShiftDelay,
+            themeMode = preferences.themeMode,
+            keyboardHeightPreset = preferences.keyboardHeightPreset,
+            keyFontSizePreset = keyFontSizePreset,
+            showKeyBorders = showKeyBorders,
+            customThemeColors = customColors,
+            quickSwitchPair = normalizedPair,
+            japaneseEnabled = japaneseEnabled,
+            enabledLanguages = enabled,
+        )
+    }
 }

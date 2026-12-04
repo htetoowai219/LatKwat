@@ -67,6 +67,8 @@ object FeedbackPayloadBuilder {
 
     fun isMessageValid(message: String): Boolean = message.isNotBlank()
 
+    fun formatAuthorCreditPrefix(prefix: String): String = "${prefix.trimEnd()} "
+
     fun buildMailtoUriString(payload: FeedbackEmailPayload): String =
         "${payload.recipientUri}?subject=${encodeQueryParam(payload.subject)}&body=${encodeQueryParam(payload.body)}"
 

@@ -68,7 +68,10 @@ object BurmeseKeymaps {
     }
 
     private val alphabetRow0 = KeyRow(
-        keys = SymbolKeymaps.row0LeftActionKeys() + listOf(
+        keys = SymbolKeymaps.row0LeftActionKeys(
+            layoutBadge = "မြန်",
+            hasMultipleLayouts = false,
+        ) + listOf(
             KeySpec(
                 code = KeyCodes.NUM_BAR_MY,
                 label = "၁၂၃",
@@ -163,7 +166,7 @@ object BurmeseKeymaps {
             alphabetBottomRow(editor),
         ),
         numberBarDigits = numberBarDigits,
-        spaceLabel = "Unicode",
+        spaceLabel = SymbolKeymaps.SPACEBAR_BRAND_LABEL,
         symbolsToggleLabel = "#12",
     )
 
@@ -172,7 +175,7 @@ object BurmeseKeymaps {
         bottomRow = SymbolKeymaps.standardSymbolsBottomRow(
             editor = editor,
             symbolsToggleLabel = "{}_",
-            spaceLabel = "#12",
+            spaceLabel = SymbolKeymaps.SPACEBAR_BRAND_LABEL,
             isBurmeseUrl = true,
         ),
     )
@@ -182,7 +185,7 @@ object BurmeseKeymaps {
         bottomRow = SymbolKeymaps.standardSymbolsBottomRow(
             editor = editor,
             symbolsToggleLabel = "123",
-            spaceLabel = "{}_",
+            spaceLabel = SymbolKeymaps.SPACEBAR_BRAND_LABEL,
             isBurmeseUrl = true,
         ),
     )
@@ -207,7 +210,10 @@ object BurmeseKeymaps {
                     SymbolKeymaps.globeKey(),
                     viramaKey,
                     SymbolKeymaps.domainKey(),
-                    SymbolKeymaps.spaceKey(label = "Unicode", widthWeight = 40f),
+                    SymbolKeymaps.spaceKey(
+                        label = SymbolKeymaps.SPACEBAR_BRAND_LABEL,
+                        widthWeight = 40f,
+                    ),
                     SymbolKeymaps.periodKey(),
                     SymbolKeymaps.enterKey(),
                 ),
@@ -216,7 +222,7 @@ object BurmeseKeymaps {
             FieldType.EMAIL -> SymbolKeymaps.standardSymbolsBottomRow(
                 editor = editor,
                 symbolsToggleLabel = "#12",
-                spaceLabel = "Unicode",
+                spaceLabel = SymbolKeymaps.SPACEBAR_BRAND_LABEL,
                 isBurmeseUrl = true,
             )
 
@@ -227,7 +233,10 @@ object BurmeseKeymaps {
                 keys = listOf(
                     SymbolKeymaps.globeKey(),
                     viramaKey,
-                    SymbolKeymaps.spaceKey(label = "Unicode", widthWeight = 50f),
+                    SymbolKeymaps.spaceKey(
+                        label = SymbolKeymaps.SPACEBAR_BRAND_LABEL,
+                        widthWeight = 50f,
+                    ),
                     SymbolKeymaps.periodKey(),
                     SymbolKeymaps.enterKey(),
                 ),

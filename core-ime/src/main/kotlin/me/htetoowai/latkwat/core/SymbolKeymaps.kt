@@ -185,7 +185,7 @@ object SymbolKeymaps {
                 charKey('3', widthWeight = 20f),
                 KeySpec(
                     code = KeyCodes.SPACE,
-                    label = "Space",
+                    label = SPACEBAR_BRAND_LABEL,
                     longPressCode = KeyCodes.SETTINGS,
                     widthWeight = 20f,
                     keyType = KeyType.SPACE,
@@ -240,21 +240,32 @@ object SymbolKeymaps {
         ),
     )
 
+    const val SPACEBAR_BRAND_LABEL: String = "Lat Kwat"
+
     fun globeKey(): KeySpec = KeySpec(
         code = KeyCodes.GLOBE,
         label = "Globe",
-        longPressCode = KeyCodes.CANCEL,
         widthWeight = 15f,
         keyType = KeyType.MODIFIER,
     )
 
-    /** Row 0 left-slot action keys (Cols 0-3): LatKwat wordmark (20%), Handwriting (10%), Paste (10%). */
-    fun row0LeftActionKeys(): List<KeySpec> = listOf(
+    /** Row 0 left-slot action keys (Cols 0-3): Settings (10%), Layout (10%), Draw (10%), Paste (10%). */
+    fun row0LeftActionKeys(
+        layoutBadge: String = "",
+        hasMultipleLayouts: Boolean = false,
+    ): List<KeySpec> = listOf(
         KeySpec(
             code = KeyCodes.OPEN_SETTINGS,
-            label = "LatKwat",
-            widthWeight = 20f,
+            label = "Settings",
+            widthWeight = 10f,
             keyType = KeyType.ACTION,
+        ),
+        KeySpec(
+            code = KeyCodes.SWITCH_LAYOUT,
+            label = layoutBadge,
+            widthWeight = 10f,
+            keyType = KeyType.ACTION,
+            enabled = hasMultipleLayouts,
         ),
         KeySpec(
             code = KeyCodes.HANDWRITING_TOGGLE,
@@ -321,7 +332,7 @@ object SymbolKeymaps {
             bottomRow,
         ),
         numberBarDigits = numberBarDigits,
-        spaceLabel = "#12",
+        spaceLabel = SPACEBAR_BRAND_LABEL,
         symbolsToggleLabel = "{}_",
     )
 
@@ -336,14 +347,14 @@ object SymbolKeymaps {
             bottomRow,
         ),
         numberBarDigits = numberBarDigits,
-        spaceLabel = "{}_",
+        spaceLabel = SPACEBAR_BRAND_LABEL,
         symbolsToggleLabel = "123",
     )
 
     fun symbolsNumpadLayout(numberBarDigits: List<KeySpec>): KeyboardLayout = KeyboardLayout(
         rows = numpadRows,
         numberBarDigits = numberBarDigits,
-        spaceLabel = "Space",
+        spaceLabel = SPACEBAR_BRAND_LABEL,
         symbolsToggleLabel = "...",
     )
 

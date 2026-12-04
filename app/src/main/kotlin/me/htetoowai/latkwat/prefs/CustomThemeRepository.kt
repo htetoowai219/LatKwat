@@ -16,6 +16,8 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
+import me.htetoowai.latkwat.core.QuickSwitchPair
+import me.htetoowai.latkwat.core.QuickSwitchPolicy
 
 /** Editable custom theme color slots matching the 6 user-configurable keyboard channels. */
 enum class CustomThemeColorSlot {
@@ -100,15 +102,17 @@ object HexColorCodec {
         String.format(Locale.ROOT, "#%06X", argb and 0x00FFFFFF)
 }
 
-/** Persistence contract for [CustomThemeColors], [KeyFontSizePreset], and key borders observed by Settings and the IME. */
+/** Persistence contract for [CustomThemeColors], [KeyFontSizePreset], key borders, and [QuickSwitchPair]. */
 interface CustomThemeRepository {
     val customColorsFlow: Flow<CustomThemeColors>
     val keyFontSizeFlow: Flow<KeyFontSizePreset>
     val showKeyBordersFlow: Flow<Boolean>
+    val quickSwitchPairFlow: Flow<QuickSwitchPair>
     suspend fun updateColor(slot: CustomThemeColorSlot, argb: Int)
     suspend fun resetToDefault()
     suspend fun updateKeyFontSize(preset: KeyFontSizePreset)
     suspend fun updateShowKeyBorders(enabled: Boolean)
+    suspend fun updateQuickSwitchPair(firstEngineId: String, secondEngineId: String)
 }
 
 /** Jetpack DataStore Preferences implementation storing custom theme colors and key font scale. */
@@ -158,6 +162,23 @@ class DataStoreCustomThemeRepository(
         }
         .map { prefs ->
             prefs[KEY_SHOW_KEY_BORDERS] ?: true
+        }
+
+    override val quickSwitchPairFlow: Flow<QuickSwitchPair> = dataStore.data
+        .catch { error ->
+            if (error is IOException) {
+                emit(emptyPreferences())
+            } else {
+                throw error
+            }
+        }
+        .map { prefs ->
+            QuickSwitchPair(
+                firstEngineId = prefs[KEY_QUICK_SWITCH_FIRST]
+                    ?: QuickSwitchPolicy.DEFAULT_FIRST_ENGINE_ID,
+                secondEngineId = prefs[KEY_QUICK_SWITCH_SECOND]
+                    ?: QuickSwitchPolicy.DEFAULT_SECOND_ENGINE_ID,
+            )
         }
 
     override suspend fun updateColor(slot: CustomThemeColorSlot, argb: Int) {
@@ -214,6 +235,19 @@ class DataStoreCustomThemeRepository(
         }
     }
 
+    override suspend fun updateQuickSwitchPair(firstEngineId: String, secondEngineId: String) {
+        withContext(NonCancellable) {
+            try {
+                dataStore.edit { prefs ->
+                    prefs[KEY_QUICK_SWITCH_FIRST] = firstEngineId
+                    prefs[KEY_QUICK_SWITCH_SECOND] = secondEngineId
+                }
+            } catch (_: IOException) {
+                // Preserve in-memory state if disk persistence fails.
+            }
+        }
+    }
+
     private fun keyForSlot(slot: CustomThemeColorSlot): Preferences.Key<Int> =
         when (slot) {
             CustomThemeColorSlot.BACKGROUND -> KEY_BACKGROUND
@@ -234,6 +268,8 @@ class DataStoreCustomThemeRepository(
         val KEY_ACCENT_COLOR = intPreferencesKey("custom_theme_accent_color")
         val KEY_FONT_SIZE_PRESET = stringPreferencesKey("key_font_size_preset")
         val KEY_SHOW_KEY_BORDERS = booleanPreferencesKey("show_key_borders")
+        val KEY_QUICK_SWITCH_FIRST = stringPreferencesKey("quick_switch_first_engine")
+        val KEY_QUICK_SWITCH_SECOND = stringPreferencesKey("quick_switch_second_engine")
     }
 }
 

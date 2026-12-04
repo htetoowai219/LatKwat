@@ -87,7 +87,13 @@ enum class SettingsTab(
     SETTINGS(R.string.tab_settings, R.drawable.ic_tab_settings),
 }
 
-/** 3-tab LatKwat companion host with Burmese sub-screen and Test Keyboard bottom sheet. */
+private enum class LanguageSubScreen {
+    NONE,
+    BURMESE,
+    JAPANESE,
+}
+
+/** 3-tab LatKwat companion host with contextual language sub-screens and Test Keyboard sheet. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsScreen(
@@ -99,10 +105,12 @@ fun SettingsScreen(
     onSelectIme: () -> Unit,
     onTypingStyleSelected: (BurmeseTypingStyle) -> Unit,
     onDoubleTapChanged: (Boolean) -> Unit,
+    onJapaneseEnabledChanged: (Boolean) -> Unit = {},
     onNumberBarChanged: (Boolean) -> Unit,
     onDoubleSpacePeriodChanged: (Boolean) -> Unit = {},
     onHapticChanged: (Boolean) -> Unit,
     onSoundChanged: (Boolean) -> Unit,
+    onQuickSwitchPairChanged: (String, String) -> Unit = { _, _ -> },
     onHandwritingAutoShiftDelaySelected: (HandwritingAutoShiftDelay) -> Unit = {},
     onThemeModeSelected: (ThemeMode) -> Unit,
     onKeyboardHeightSelected: (KeyboardHeightPreset) -> Unit,
@@ -121,16 +129,17 @@ fun SettingsScreen(
     snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
 ) {
     var selectedTab by rememberSaveable { mutableStateOf(SettingsTab.LANGUAGES) }
-    var showBurmeseSettings by rememberSaveable { mutableStateOf(false) }
+    var activeLanguageSubScreen by rememberSaveable { mutableStateOf(LanguageSubScreen.NONE) }
     var showTestSheet by rememberSaveable { mutableStateOf(false) }
 
     val languagesScrollState = rememberScrollState()
     val themesScrollState = rememberScrollState()
     val settingsScrollState = rememberScrollState()
     val burmeseScrollState = rememberScrollState()
+    val japaneseScrollState = rememberScrollState()
 
-    BackHandler(enabled = showBurmeseSettings) {
-        showBurmeseSettings = false
+    BackHandler(enabled = activeLanguageSubScreen != LanguageSubScreen.NONE) {
+        activeLanguageSubScreen = LanguageSubScreen.NONE
     }
 
     Scaffold(
@@ -138,19 +147,28 @@ fun SettingsScreen(
         contentWindowInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal),
         snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
         topBar = {
-            if (showBurmeseSettings) {
-                BurmeseTopBar(
-                    onBack = { showBurmeseSettings = false },
+            when (activeLanguageSubScreen) {
+                LanguageSubScreen.BURMESE -> LanguageSubScreenTopBar(
+                    title = stringResource(R.string.burmese_settings_title),
+                    subtitle = stringResource(R.string.burmese_settings_subtitle),
+                    onBack = { activeLanguageSubScreen = LanguageSubScreen.NONE },
                     onOpenTestSheet = { showTestSheet = true },
                 )
-            } else {
-                RootTopBar(
+
+                LanguageSubScreen.JAPANESE -> LanguageSubScreenTopBar(
+                    title = stringResource(R.string.japanese_settings_title),
+                    subtitle = stringResource(R.string.japanese_settings_subtitle),
+                    onBack = { activeLanguageSubScreen = LanguageSubScreen.NONE },
+                    onOpenTestSheet = { showTestSheet = true },
+                )
+
+                LanguageSubScreen.NONE -> RootTopBar(
                     onOpenTestSheet = { showTestSheet = true },
                 )
             }
         },
         bottomBar = {
-            if (!showBurmeseSettings) {
+            if (activeLanguageSubScreen == LanguageSubScreen.NONE) {
                 Column(modifier = Modifier.fillMaxWidth()) {
                     HorizontalDivider(
                         color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
@@ -202,26 +220,37 @@ fun SettingsScreen(
                 .fillMaxSize()
                 .padding(innerPadding),
         ) {
-            if (showBurmeseSettings) {
-                BurmeseSettingsScreen(
+            when (activeLanguageSubScreen) {
+                LanguageSubScreen.BURMESE -> BurmeseSettingsScreen(
                     typingStyle = uiState.burmeseTypingStyle,
                     doubleTapEnabled = uiState.doubleTapEnabled,
                     onTypingStyleSelected = onTypingStyleSelected,
                     onDoubleTapChanged = onDoubleTapChanged,
                     scrollState = burmeseScrollState,
                 )
-            } else {
-                when (selectedTab) {
+
+                LanguageSubScreen.JAPANESE -> JapaneseSettingsScreen(
+                    japaneseEnabled = uiState.japaneseEnabled,
+                    kanjiPackItem = findJapaneseKanjiPack(languagePacks),
+                    onJapaneseEnabledChanged = onJapaneseEnabledChanged,
+                    onDownloadKanjiPack = { onDownloadLanguagePack("ja") },
+                    onDeleteKanjiPack = { onDeleteLanguagePack("ja") },
+                    scrollState = japaneseScrollState,
+                )
+
+                LanguageSubScreen.NONE -> when (selectedTab) {
                     SettingsTab.LANGUAGES -> LanguagesTab(
                         imeStatus = imeStatus,
                         doubleSpacePeriodEnabled = uiState.doubleSpacePeriodEnabled,
                         burmeseTypingStyle = uiState.burmeseTypingStyle,
+                        japaneseEnabled = uiState.japaneseEnabled,
                         languagePacks = languagePacks,
                         handwritingModels = handwritingModels,
                         onEnableIme = onEnableIme,
                         onSelectIme = onSelectIme,
                         onDoubleSpacePeriodChanged = onDoubleSpacePeriodChanged,
-                        onOpenBurmeseSettings = { showBurmeseSettings = true },
+                        onOpenBurmeseSettings = { activeLanguageSubScreen = LanguageSubScreen.BURMESE },
+                        onOpenJapaneseSettings = { activeLanguageSubScreen = LanguageSubScreen.JAPANESE },
                         onDownloadLanguagePack = onDownloadLanguagePack,
                         onDeleteLanguagePack = onDeleteLanguagePack,
                         onDownloadHandwritingModel = onDownloadHandwritingModel,
@@ -245,6 +274,7 @@ fun SettingsScreen(
                         onNumberBarChanged = onNumberBarChanged,
                         onHapticChanged = onHapticChanged,
                         onSoundChanged = onSoundChanged,
+                        onQuickSwitchPairChanged = onQuickSwitchPairChanged,
                         onHandwritingAutoShiftDelaySelected = onHandwritingAutoShiftDelaySelected,
                         onOpenUrl = onOpenUrl,
                         onSendFeedback = onSendFeedback,
@@ -282,25 +312,21 @@ private fun RootTopBar(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = stringResource(R.string.app_name),
-                    style = MaterialTheme.typography.headlineMedium,
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
-                Text(
-                    text = stringResource(R.string.settings_subtitle),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
+            Text(
+                text = stringResource(R.string.app_name),
+                style = MaterialTheme.typography.headlineMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.weight(1f),
+            )
             TestPillButton(onClick = onOpenTestSheet)
         }
     }
 }
 
 @Composable
-private fun BurmeseTopBar(
+private fun LanguageSubScreenTopBar(
+    title: String,
+    subtitle: String,
     onBack: () -> Unit,
     onOpenTestSheet: () -> Unit,
 ) {
@@ -336,12 +362,12 @@ private fun BurmeseTopBar(
                     }
                     Column {
                         Text(
-                            text = stringResource(R.string.burmese_settings_title),
+                            text = title,
                             style = MaterialTheme.typography.titleLarge,
                             color = MaterialTheme.colorScheme.onSurface,
                         )
                         Text(
-                            text = stringResource(R.string.burmese_settings_subtitle),
+                            text = subtitle,
                             style = LatKwatMonoSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )

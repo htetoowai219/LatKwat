@@ -38,6 +38,10 @@ sealed interface InputAction {
 
     data object ShowImePicker : InputAction
 
+    data object ShowChangeKeyboardDialog : InputAction
+
+    data object SwitchLayout : InputAction
+
     data object OpenSettings : InputAction
 
     data object ToggleHandwriting : InputAction

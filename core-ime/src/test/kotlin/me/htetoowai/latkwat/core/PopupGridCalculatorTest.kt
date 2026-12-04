@@ -150,4 +150,35 @@ class PopupGridCalculatorTest {
         assertTrue(shortGrid.left >= paddingLeft + edgePad)
         assertTrue(shortGrid.left + shortGrid.width <= anchorWidth - paddingRight - edgePad + 0.01f)
     }
+
+    @Test
+    fun `left-edge globe popup extends rightward from item 0 at col 0`() {
+        val density = 3f
+        val anchorWidth = (360f * density).toInt()
+        val edgePad = 4f * density
+        val globeCenterX = anchorWidth * 0.075f // Globe key centered inside left 15% slot
+
+        val grid = PopupGridCalculator.compute(
+            itemCount = 3,
+            anchorWidth = anchorWidth,
+            keyCenterX = globeCenterX,
+            keyTopY = 500f,
+            preferredCellWidth = 56f * density,
+            cellHeight = 46f * density,
+            horizontalPad = 6f * density,
+            verticalPad = 5f * density,
+            verticalGapFromKey = 6f * density,
+            edgePad = edgePad,
+        )
+
+        assertEquals(3, grid.colCount)
+        assertEquals(1, grid.rowCount)
+        assertEquals(0, grid.defaultSelectedIndex)
+        assertEquals(0, grid.cells[0].col)
+        assertEquals(1, grid.cells[1].col)
+        assertEquals(2, grid.cells[2].col)
+        assertTrue(grid.cells[0].left < grid.cells[1].left)
+        assertTrue(grid.cells[1].left < grid.cells[2].left)
+        assertTrue(grid.left >= edgePad)
+    }
 }

@@ -323,8 +323,7 @@ class BurmeseEngineTest {
             standard,
             InputBufferContext(),
         )
-        assertEquals(KeyboardLayer.ALPHABET, globeSym.nextState.layer)
-        assertTrue(globeSym.actions.none { it is InputAction.SwitchEngine })
+        assertEquals(listOf(InputAction.SwitchEngine(null)), globeSym.actions)
 
         val picker = engine.onKey(
             EngineKeyEvent(code = KeyCodes.SETTINGS),
@@ -332,7 +331,7 @@ class BurmeseEngineTest {
             standard,
             InputBufferContext(),
         )
-        assertEquals(listOf(InputAction.ShowImePicker), picker.actions)
+        assertEquals(listOf(InputAction.ShowChangeKeyboardDialog), picker.actions)
 
         val deleteWord = engine.onKey(
             EngineKeyEvent(code = KeyCodes.DELETE_WORD),

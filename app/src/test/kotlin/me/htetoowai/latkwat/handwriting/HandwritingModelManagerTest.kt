@@ -252,6 +252,7 @@ class HandwritingModelManagerTest {
         val gateway = FakeRemoteModelGateway().apply {
             downloaded.add(HandwritingLanguage.ENGLISH)
             downloaded.add(HandwritingLanguage.BURMESE)
+            downloaded.add(HandwritingLanguage.JAPANESE)
         }
         val manager = DefaultHandwritingModelManager(
             gateway = gateway,
@@ -259,12 +260,14 @@ class HandwritingModelManagerTest {
                 when (lang) {
                     HandwritingLanguage.ENGLISH -> 22_000_000L
                     HandwritingLanguage.BURMESE -> null
+                    HandwritingLanguage.JAPANESE -> 18_500_000L
                 }
             },
         )
 
         manager.checkStatus(HandwritingLanguage.ENGLISH)
         manager.checkStatus(HandwritingLanguage.BURMESE)
+        manager.checkStatus(HandwritingLanguage.JAPANESE)
 
         assertEquals(
             HandwritingModelStatus.Installed(sizeBytes = 22_000_000L),
@@ -273,6 +276,10 @@ class HandwritingModelManagerTest {
         assertEquals(
             HandwritingModelStatus.Installed(sizeBytes = null),
             manager.getCachedStatus(HandwritingLanguage.BURMESE),
+        )
+        assertEquals(
+            HandwritingModelStatus.Installed(sizeBytes = 18_500_000L),
+            manager.getCachedStatus(HandwritingLanguage.JAPANESE),
         )
     }
 
@@ -320,5 +327,26 @@ class HandwritingModelManagerTest {
         val status = manager.getCachedStatus(HandwritingLanguage.BURMESE)
         assertTrue(status is HandwritingModelStatus.Error)
         assertEquals(HandwritingModelErrorKind.DELETE, (status as HandwritingModelStatus.Error).kind)
+    }
+
+    @Test
+    fun `Japanese handwriting model downloads and deletes cleanly`() {
+        val gateway = FakeRemoteModelGateway()
+        val manager = DefaultHandwritingModelManager(
+            gateway = gateway,
+            diskSizeCalculator = { 20_480_000L },
+        )
+
+        manager.checkStatus(HandwritingLanguage.JAPANESE)
+        assertEquals(HandwritingModelStatus.NotInstalled, manager.getCachedStatus(HandwritingLanguage.JAPANESE))
+
+        manager.download(HandwritingLanguage.JAPANESE)
+        assertEquals(
+            HandwritingModelStatus.Installed(sizeBytes = 20_480_000L),
+            manager.getCachedStatus(HandwritingLanguage.JAPANESE),
+        )
+
+        manager.delete(HandwritingLanguage.JAPANESE)
+        assertEquals(HandwritingModelStatus.NotInstalled, manager.getCachedStatus(HandwritingLanguage.JAPANESE))
     }
 }

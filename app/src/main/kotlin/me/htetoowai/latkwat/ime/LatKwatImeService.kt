@@ -1,5 +1,6 @@
 package me.htetoowai.latkwat.ime
 
+import android.app.Dialog
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
@@ -12,12 +13,14 @@ import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.view.inputmethod.InputMethodSubtype
 import androidx.core.view.WindowCompat
+import java.io.File
 import java.util.Locale
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import me.htetoowai.latkwat.R
 import me.htetoowai.latkwat.core.EditorContext
 import me.htetoowai.latkwat.core.EngineKeyEvent
@@ -26,14 +29,21 @@ import me.htetoowai.latkwat.core.EngineResult
 import me.htetoowai.latkwat.core.FieldType
 import me.htetoowai.latkwat.core.InputAction
 import me.htetoowai.latkwat.core.InputBufferContext
+import me.htetoowai.latkwat.core.InputEngine
 import me.htetoowai.latkwat.core.KeyCodes
 import me.htetoowai.latkwat.core.KeySpec
 import me.htetoowai.latkwat.core.KeyboardLayer
+import me.htetoowai.latkwat.core.KeyboardLayout
 import me.htetoowai.latkwat.core.KeyboardState
 import me.htetoowai.latkwat.core.PopupItem
+import me.htetoowai.latkwat.core.QuickSwitchPair
+import me.htetoowai.latkwat.core.QuickSwitchPolicy
 import me.htetoowai.latkwat.core.ShiftState
 import me.htetoowai.latkwat.core.SmartPunctuation
+import me.htetoowai.latkwat.core.SwitchableLanguageOption
 import me.htetoowai.latkwat.engine.en.EnglishEngine
+import me.htetoowai.latkwat.engine.ja.JapaneseEngine
+import me.htetoowai.latkwat.engine.ja.MozcKanaCandidateProvider
 import me.htetoowai.latkwat.engine.my.BurmeseEngine
 import me.htetoowai.latkwat.handwriting.HandlerDebounceScheduler
 import me.htetoowai.latkwat.handwriting.HandwritingLanguage
@@ -44,6 +54,11 @@ import me.htetoowai.latkwat.handwriting.HandwritingRecognizerClient
 import me.htetoowai.latkwat.handwriting.HandwritingSessionController
 import me.htetoowai.latkwat.handwriting.InkStroke
 import me.htetoowai.latkwat.handwriting.MlKitHandwritingRecognizerClient
+import me.htetoowai.latkwat.languages.LanguagePackManager
+import me.htetoowai.latkwat.languages.LanguagePackRegistry
+import me.htetoowai.latkwat.languages.LanguagePackStatus
+import me.htetoowai.latkwat.languages.LanguagePackStorage
+import me.htetoowai.latkwat.languages.SqliteKanjiDictionaryStore
 import me.htetoowai.latkwat.prefs.CustomThemeColors
 import me.htetoowai.latkwat.prefs.CustomThemeRegistry
 import me.htetoowai.latkwat.prefs.ImePreferences
@@ -51,6 +66,9 @@ import me.htetoowai.latkwat.prefs.KeyFontSizePreset
 import me.htetoowai.latkwat.prefs.SharedPreferencesImePreferences
 import me.htetoowai.latkwat.prefs.ThemeMode
 import me.htetoowai.latkwat.settings.SettingsActivity
+import me.htetoowai.latkwat.ui.ChangeKeyboardDialog
+import me.htetoowai.latkwat.ui.ChangeKeyboardModeItem
+import me.htetoowai.latkwat.ui.ExternalImeFilter
 import me.htetoowai.latkwat.ui.HandwritingDownloadPromptView
 import me.htetoowai.latkwat.ui.HandwritingPadView
 import me.htetoowai.latkwat.ui.ImeContainerView
@@ -79,6 +97,8 @@ class LatKwatImeService : InputMethodService() {
     private val selectionSyncTracker = SelectionSyncTracker()
 
     private lateinit var handwritingModelManager: HandwritingModelManager
+    private lateinit var languagePackManager: LanguagePackManager
+    private var kanjiDictionaryStore: SqliteKanjiDictionaryStore? = null
     private var handwritingRecognizer: HandwritingRecognizerClient? = null
     private lateinit var handwritingSession: HandwritingSessionController
     private var surfaceMode: ImeSurfaceMode = ImeSurfaceMode.KEYBOARD
@@ -87,6 +107,8 @@ class LatKwatImeService : InputMethodService() {
     private var cachedCustomColors: CustomThemeColors = CustomThemeColors.Default
     private var cachedKeyFontSizePreset: KeyFontSizePreset = KeyFontSizePreset.NORMAL
     private var cachedShowKeyBorders: Boolean = true
+    private var cachedQuickSwitchPair: QuickSwitchPair = QuickSwitchPair()
+    private var changeKeyboardDialog: Dialog? = null
 
     private val handwritingModelListener: (HandwritingLanguage, HandwritingModelStatus) -> Unit =
         { language, status ->
@@ -117,15 +139,38 @@ class LatKwatImeService : InputMethodService() {
 
     private val preferenceListener: (String) -> Unit = { key ->
         if (!suppressPrefRender) {
-            if (PreferenceSyncPolicy.shouldResetComposing(key)) {
-                if (actionExecutor.composingText.isNotEmpty()) {
-                    currentInputConnection?.finishComposingText()
+            if (key == SharedPreferencesImePreferences.KEY_JAPANESE_ENABLED &&
+                !preferences.japaneseEnabled &&
+                ::registry.isInitialized &&
+                keyboardState.activeEngineId == "ja"
+            ) {
+                val wasHandwriting = surfaceMode != ImeSurfaceMode.KEYBOARD
+                clearComposingMirrorAndCandidates(outgoingEngineId = "ja")
+                handwritingTrailingSpacePending = false
+                selectionSyncTracker.reset()
+                dismissChangeKeyboardDialog()
+                val fallback = resolveActiveEnabledEngine("en")
+                suppressPrefRender = true
+                try {
+                    preferences.activeEngineId = fallback.id
+                } finally {
+                    suppressPrefRender = false
                 }
-                actionExecutor.resetComposingMirror()
-                updateCandidates(emptyList())
-                if (::registry.isInitialized) {
-                    registry.activeEngine(keyboardState.activeEngineId).onCursorMoved()
+                keyboardState = fallback.onReset(
+                    state = keyboardState.copy(activeEngineId = fallback.id),
+                    editor = editorContext,
+                )
+                syncSystemSubtype(fallback.id, fallback.localeTag)
+                if (::handwritingSession.isInitialized) {
+                    handwritingSession.setLanguage(activeHandwritingLanguage())
                 }
+                if (wasHandwriting) {
+                    exitHandwritingToKeyboard()
+                }
+            } else if (PreferenceSyncPolicy.shouldResetComposing(key)) {
+                clearComposingMirrorAndCandidates(
+                    outgoingEngineId = keyboardState.activeEngineId.takeIf { ::registry.isInitialized },
+                )
                 imeContainerView?.cancelTransientInteractions()
             }
             applyPreferenceFlags()
@@ -133,14 +178,31 @@ class LatKwatImeService : InputMethodService() {
         }
     }
 
+    private fun clearComposingMirrorAndCandidates(outgoingEngineId: String?) {
+        if (actionExecutor.composingText.isNotEmpty()) {
+            currentInputConnection?.finishComposingText()
+        }
+        actionExecutor.resetComposingMirror()
+        updateCandidates(emptyList())
+        if (outgoingEngineId != null && ::registry.isInitialized) {
+            registry.get(outgoingEngineId)?.onCursorMoved()
+        }
+    }
+
     private val serviceCallbacks = object : ImeActionExecutor.ServiceActionCallbacks {
         override fun onSwitchEngine(targetEngineId: String?) {
-            val available = registry.all()
-            if (available.size == 1) {
+            val available = enabledEngines()
+            if (available.size == 1 && (targetEngineId == null || targetEngineId == keyboardState.activeEngineId)) {
                 switchToSystemNextIme()
                 return
             }
-            val nextId = targetEngineId ?: registry.nextEngineId(keyboardState.activeEngineId)
+            val enabledIds = available.map { it.id }
+            val nextId = targetEngineId?.takeIf { registry.get(it) != null && it in enabledIds }
+                ?: QuickSwitchPolicy.nextOnQuickTap(
+                    currentEngineId = keyboardState.activeEngineId,
+                    enabledEngineIds = enabledIds,
+                    configuredPair = cachedQuickSwitchPair,
+                )
             suppressPrefRender = true
             try {
                 preferences.activeEngineId = nextId
@@ -149,6 +211,8 @@ class LatKwatImeService : InputMethodService() {
             }
             imeContainerView?.cancelTransientInteractions()
             imeContainerView?.clearStatusHint()
+            val outgoingEngineId = keyboardState.activeEngineId
+            clearComposingMirrorAndCandidates(outgoingEngineId = outgoingEngineId)
             val nextEngine = registry.activeEngine(nextId)
             keyboardState = nextEngine.onReset(
                 state = keyboardState.copy(
@@ -160,10 +224,17 @@ class LatKwatImeService : InputMethodService() {
                 editor = editorContext,
             )
             handwritingTrailingSpacePending = false
-            actionExecutor.resetComposingMirror()
             selectionSyncTracker.reset()
-            updateCandidates(emptyList())
             syncSystemSubtype(nextEngine.id, nextEngine.localeTag)
+        }
+
+        override fun onSwitchLayout() {
+            val engine = registry.activeEngine(keyboardState.activeEngineId)
+            val nextLayoutId = QuickSwitchPolicy.nextLayoutId(engine, keyboardState) ?: return
+            imeContainerView?.cancelTransientInteractions()
+            keyboardState = keyboardState.copy(
+                activeLayoutIds = keyboardState.activeLayoutIds + (engine.id to nextLayoutId),
+            )
         }
 
         override fun onHideKeyboard() {
@@ -174,6 +245,56 @@ class LatKwatImeService : InputMethodService() {
         override fun onShowImePicker() {
             val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
             imm?.showInputMethodPicker()
+        }
+
+        override fun onShowChangeKeyboardDialog() {
+            imeContainerView?.cancelTransientInteractions()
+            val token = imeContainerView?.windowToken
+                ?: window?.window?.decorView?.windowToken
+                ?: window?.window?.attributes?.token
+            if (token == null) {
+                onShowImePicker()
+                return
+            }
+            dismissChangeKeyboardDialog()
+            val engineModes = enabledEngines().map { engine ->
+                ChangeKeyboardModeItem.LatKwatEngineMode(
+                    engineId = engine.id,
+                    title = ExternalImeFilter.dialogTitleForEngine(engine.id, engine.displayName),
+                )
+            }
+            val otherKeyboards = ExternalImeFilter.loadOtherKeyboards(this@LatKwatImeService)
+            changeKeyboardDialog = ChangeKeyboardDialog.show(
+                context = this@LatKwatImeService,
+                imeWindowToken = token,
+                themeMode = preferences.themeMode,
+                internalModes = engineModes + ChangeKeyboardModeItem.HandwritingMode,
+                activeEngineId = keyboardState.activeEngineId,
+                isHandwritingActive = surfaceMode != ImeSurfaceMode.KEYBOARD,
+                otherKeyboards = otherKeyboards,
+                onSelectEngine = { engineId ->
+                    if (surfaceMode != ImeSurfaceMode.KEYBOARD) {
+                        exitHandwritingToKeyboard()
+                        onSwitchEngine(engineId)
+                        renderKeyboard()
+                    } else {
+                        dispatchEngineKeyEvent(
+                            EngineKeyEvent(code = KeyCodes.SWITCH_ENGINE, outputText = engineId),
+                        )
+                    }
+                },
+                onSelectHandwriting = {
+                    if (surfaceMode == ImeSurfaceMode.KEYBOARD) {
+                        openHandwritingSurface()
+                    }
+                },
+                onSelectExternalIme = { imeId ->
+                    switchToExternalIme(imeId)
+                },
+                onDismissed = {
+                    changeKeyboardDialog = null
+                },
+            )
         }
 
         override fun onToggleNumberBar(visible: Boolean) {
@@ -408,10 +529,46 @@ class LatKwatImeService : InputMethodService() {
                 renderKeyboard()
             }
         }
+        serviceScope.launch {
+            customThemeRepository.quickSwitchPairFlow.collect { pair ->
+                cachedQuickSwitchPair = pair
+            }
+        }
         handwritingModelManager = HandwritingModelRegistry.get(this)
-        registry = EngineRegistry(listOf(EnglishEngine(), BurmeseEngine()))
+        languagePackManager = LanguagePackRegistry.get(this)
+        val packStorage = LanguagePackStorage(File(filesDir, LanguagePackStorage.ROOT_DIR_NAME))
+        val jaStore = SqliteKanjiDictionaryStore(packStorage).also { kanjiDictionaryStore = it }
+        serviceScope.launch {
+            languagePackManager.refresh()
+        }
+        serviceScope.launch {
+            var previousInstalled: Boolean? = null
+            languagePackManager.items.collect { items ->
+                val jaStatus = items.firstOrNull {
+                    it.manifest.id == SqliteKanjiDictionaryStore.DEFAULT_PACK_ID
+                }?.status
+                val isInstalled = jaStatus is LanguagePackStatus.Installed
+                if (isInstalled != previousInstalled) {
+                    previousInstalled = isInstalled
+                    withContext(Dispatchers.IO) {
+                        if (isInstalled) {
+                            jaStore.reload()
+                        } else {
+                            jaStore.close()
+                        }
+                    }
+                }
+            }
+        }
+        registry = EngineRegistry(
+            listOf(
+                EnglishEngine(),
+                BurmeseEngine(),
+                JapaneseEngine(MozcKanaCandidateProvider(jaStore)),
+            ),
+        )
         keyboardState = KeyboardState(
-            activeEngineId = registry.activeEngine(preferences.activeEngineId).id,
+            activeEngineId = resolveActiveEnabledEngine(preferences.activeEngineId).id,
             numberBarVisible = preferences.numberBarVisible,
             burmeseTypingStyle = preferences.burmeseTypingStyle,
             doubleTapEnabled = preferences.doubleTapEnabled,
@@ -478,7 +635,7 @@ class LatKwatImeService : InputMethodService() {
         handwritingTrailingSpacePending = false
 
         editorContext = EditorContextMapper.map(info, currentInputConnection)
-        val engine = registry.activeEngine(preferences.activeEngineId)
+        val engine = resolveActiveEnabledEngine(preferences.activeEngineId)
         keyboardState = engine.onReset(
             state = keyboardState.copy(
                 activeEngineId = engine.id,
@@ -577,6 +734,7 @@ class LatKwatImeService : InputMethodService() {
             it.languageTag.ifEmpty { it.locale }
         } ?: return
         val target = registry.engineForLocale(locale) ?: return
+        if (target.id == "ja" && !preferences.japaneseEnabled) return
         if (!subtypeSyncGuard.shouldApplyCallback(target.id, keyboardState.activeEngineId, SystemClock.uptimeMillis())) {
             return
         }
@@ -618,6 +776,7 @@ class LatKwatImeService : InputMethodService() {
     }
 
     override fun onFinishInputView(finishingInput: Boolean) {
+        dismissChangeKeyboardDialog()
         handwritingTrailingSpacePending = false
         exitHandwritingToKeyboard()
         imeContainerView?.cancelTransientInteractions()
@@ -636,6 +795,7 @@ class LatKwatImeService : InputMethodService() {
     }
 
     override fun onDestroy() {
+        dismissChangeKeyboardDialog()
         serviceScope.cancel()
         if (::handwritingModelManager.isInitialized) {
             handwritingModelManager.removeListener(handwritingModelListener)
@@ -645,6 +805,8 @@ class LatKwatImeService : InputMethodService() {
         }
         handwritingRecognizer?.close()
         handwritingRecognizer = null
+        kanjiDictionaryStore?.close()
+        kanjiDictionaryStore = null
         imeContainerView?.cancelTransientInteractions()
         if (::preferences.isInitialized) {
             preferences.unregisterListener(preferenceListener)
@@ -834,7 +996,7 @@ class LatKwatImeService : InputMethodService() {
     private fun renderKeyboard() {
         val container = imeContainerView ?: return
         val engine = registry.activeEngine(keyboardState.activeEngineId)
-        val layout = engine.getLayout(keyboardState, editorContext)
+        val layout = injectHoldGlobePopups(engine.getLayout(keyboardState, editorContext))
         val theme = KeyboardTheme.fromConfiguration(
             configuration = resources.configuration,
             themeMode = preferences.themeMode,
@@ -884,6 +1046,81 @@ class LatKwatImeService : InputMethodService() {
         } catch (_: Exception) {
             // Best-effort subtype sync; ignore if window token is not yet attached.
             subtypeSyncGuard.clear()
+        }
+    }
+
+    private fun enabledEngines(): List<InputEngine> =
+        registry.all().filter { it.id != "ja" || preferences.japaneseEnabled }
+
+    private fun resolveActiveEnabledEngine(requestedId: String): InputEngine {
+        val enabled = enabledEngines()
+        return enabled.firstOrNull { it.id == requestedId }
+            ?: enabled.firstOrNull()
+            ?: registry.activeEngine(requestedId)
+    }
+
+    private fun buildEnabledLanguageOptions(): List<SwitchableLanguageOption> =
+        enabledEngines().map { engine ->
+            SwitchableLanguageOption(
+                engineId = engine.id,
+                displayName = ExternalImeFilter.dialogTitleForEngine(engine.id, engine.displayName),
+                shortLabel = QuickSwitchPolicy.shortLabelForEngine(engine.id, engine.displayName),
+            )
+        }
+
+    private fun injectHoldGlobePopups(layout: KeyboardLayout): KeyboardLayout {
+        val options = buildEnabledLanguageOptions()
+        if (options.isEmpty()) return layout
+        val globePopups = options.map { option ->
+            PopupItem(
+                code = KeyCodes.SWITCH_ENGINE,
+                label = option.shortLabel,
+                outputText = option.engineId,
+            )
+        }
+        val updatedRows = layout.rows.map { row ->
+            var modified = false
+            val updatedKeys = row.keys.map { key ->
+                if (key.code == KeyCodes.GLOBE) {
+                    modified = true
+                    key.copy(
+                        popupItems = globePopups,
+                        longPressCode = null,
+                    )
+                } else {
+                    key
+                }
+            }
+            if (modified) row.copy(keys = updatedKeys) else row
+        }
+        return layout.copy(rows = updatedRows)
+    }
+
+    private fun dismissChangeKeyboardDialog() {
+        val dialog = changeKeyboardDialog ?: return
+        changeKeyboardDialog = null
+        try {
+            if (dialog.isShowing) {
+                dialog.dismiss()
+            }
+        } catch (_: IllegalArgumentException) {
+            // Ignore if window was already detached.
+        }
+    }
+
+    private fun switchToExternalIme(imeId: String) {
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                switchInputMethod(imeId)
+            } else {
+                val token = window?.window?.attributes?.token ?: return
+                @Suppress("DEPRECATION")
+                val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+                @Suppress("DEPRECATION")
+                imm?.setInputMethod(token, imeId)
+            }
+        } catch (_: RuntimeException) {
+            // Ignore if system rejects switching during teardown.
         }
     }
 

@@ -12,8 +12,10 @@ class ImeActionExecutor {
 
     interface ServiceActionCallbacks {
         fun onSwitchEngine(targetEngineId: String?)
+        fun onSwitchLayout()
         fun onHideKeyboard()
         fun onShowImePicker()
+        fun onShowChangeKeyboardDialog()
         fun onToggleNumberBar(visible: Boolean)
         fun onOpenSettings()
         fun onToggleHandwriting()
@@ -98,8 +100,10 @@ class ImeActionExecutor {
             }
 
             is InputAction.SwitchEngine -> callbacks.onSwitchEngine(action.targetEngineId)
+            InputAction.SwitchLayout -> callbacks.onSwitchLayout()
             InputAction.HideKeyboard -> callbacks.onHideKeyboard()
             InputAction.ShowImePicker -> callbacks.onShowImePicker()
+            InputAction.ShowChangeKeyboardDialog -> callbacks.onShowChangeKeyboardDialog()
             InputAction.OpenSettings -> callbacks.onOpenSettings()
             InputAction.ToggleHandwriting -> callbacks.onToggleHandwriting()
             InputAction.PasteClipboard -> callbacks.onPasteClipboard()
@@ -114,8 +118,10 @@ class ImeActionExecutor {
     ) {
         when (action) {
             is InputAction.SwitchEngine -> callbacks.onSwitchEngine(action.targetEngineId)
+            InputAction.SwitchLayout -> callbacks.onSwitchLayout()
             InputAction.HideKeyboard -> callbacks.onHideKeyboard()
             InputAction.ShowImePicker -> callbacks.onShowImePicker()
+            InputAction.ShowChangeKeyboardDialog -> callbacks.onShowChangeKeyboardDialog()
             InputAction.OpenSettings -> callbacks.onOpenSettings()
             InputAction.ToggleHandwriting -> callbacks.onToggleHandwriting()
             InputAction.PasteClipboard -> callbacks.onPasteClipboard()

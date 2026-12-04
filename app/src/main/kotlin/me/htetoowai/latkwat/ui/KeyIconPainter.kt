@@ -413,6 +413,59 @@ object KeyIconPainter {
         canvas.drawRoundRect(tempRect, size * 0.04f, size * 0.04f, strokePaint)
     }
 
+    /** Draws a crisp 8-tooth gear icon for Row 0 Settings. */
+    fun drawSettings(
+        canvas: Canvas,
+        cx: Float,
+        cy: Float,
+        size: Float,
+        color: Int,
+    ) {
+        val sw = maxStroke(size) * 0.88f
+        strokePaint.color = color
+        strokePaint.strokeWidth = sw
+
+        // Inner axle ring
+        canvas.drawCircle(cx, cy, size * 0.14f, strokePaint)
+
+        // Outer 8-tooth gear contour
+        val teeth = 8
+        val outerR = size * 0.39f
+        val innerR = size * 0.285f
+        val stepRad = (Math.PI * 2.0) / teeth
+        val toothHalfArc = stepRad * 0.18
+        val valleyHalfArc = stepRad * 0.22
+
+        path.reset()
+        for (i in 0 until teeth) {
+            val centerAngle = i * stepRad - Math.PI / 2.0
+            val a1 = centerAngle - toothHalfArc
+            val a2 = centerAngle + toothHalfArc
+            val a3 = centerAngle + stepRad * 0.5 - valleyHalfArc
+            val a4 = centerAngle + stepRad * 0.5 + valleyHalfArc
+
+            val x1 = cx + (outerR * kotlin.math.cos(a1)).toFloat()
+            val y1 = cy + (outerR * kotlin.math.sin(a1)).toFloat()
+            val x2 = cx + (outerR * kotlin.math.cos(a2)).toFloat()
+            val y2 = cy + (outerR * kotlin.math.sin(a2)).toFloat()
+            val x3 = cx + (innerR * kotlin.math.cos(a3)).toFloat()
+            val y3 = cy + (innerR * kotlin.math.sin(a3)).toFloat()
+            val x4 = cx + (innerR * kotlin.math.cos(a4)).toFloat()
+            val y4 = cy + (innerR * kotlin.math.sin(a4)).toFloat()
+
+            if (i == 0) {
+                path.moveTo(x1, y1)
+            } else {
+                path.lineTo(x1, y1)
+            }
+            path.lineTo(x2, y2)
+            path.lineTo(x3, y3)
+            path.lineTo(x4, y4)
+        }
+        path.close()
+        canvas.drawPath(path, strokePaint)
+    }
+
     private fun drawHorizontalArrow(
         canvas: Canvas,
         cx: Float,

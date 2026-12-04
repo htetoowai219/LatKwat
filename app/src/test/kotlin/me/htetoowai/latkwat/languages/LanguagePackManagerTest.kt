@@ -22,7 +22,7 @@ class LanguagePackManagerTest {
     val tempFolder = TemporaryFolder()
 
     @Test
-    fun `default catalog exposes bundled English and Burmese plus Japanese coming soon`() {
+    fun `default catalog exposes bundled English and Burmese plus Japanese downloadable`() {
         val manager = DefaultLanguagePackManager(storage = LanguagePackStorage(tempFolder.newFolder("packs")))
         val items = manager.items.value
 
@@ -33,12 +33,15 @@ class LanguagePackManagerTest {
         assertEquals(LanguagePackStatus.Bundled, en.status)
         assertEquals(LanguagePackStatus.Bundled, my.status)
         assertEquals("မြန်မာ", my.manifest.nativeName)
-        assertEquals(LanguagePackStatus.ComingSoon, ja.status)
+        assertEquals(LanguagePackStatus.Available, ja.status)
         assertEquals("日本語", ja.manifest.nativeName)
+        assertEquals(DefaultLanguagePackManager.JA_DICT_PAYLOAD_FILE_NAME, ja.manifest.payloadFileName)
+        assertEquals(DefaultLanguagePackManager.JA_DICT_DOWNLOAD_URL, ja.manifest.downloadUrl)
+        assertTrue(ja.manifest.isGzipped)
     }
 
     @Test
-    fun `manifest codec round-trips UTF-8 metadata cleanly`() {
+    fun `manifest codec round-trips UTF-8 metadata and legacy manifests cleanly`() {
         val entry = LanguagePackManifestEntry(
             id = "ja",
             displayName = "Japanese",
@@ -47,8 +50,11 @@ class LanguagePackManagerTest {
             version = 2,
             estimatedSizeMb = 12,
             source = LanguagePackSource.DOWNLOADABLE,
-            payloadFileName = "ja_pack.bin",
+            payloadFileName = "ja_kanji.db",
             isComingSoon = false,
+            downloadUrl = "https://github.com/htetoowai219/LatKwat/releases/download/dict-ja-v1/ja_kanji_v1.db.gz",
+            sha256 = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+            isGzipped = true,
         )
 
         val encoded = LanguagePackManifestCodec.encode(entry)
@@ -56,6 +62,14 @@ class LanguagePackManagerTest {
 
         assertNotNull(decoded)
         assertEquals(entry, decoded)
+
+        // Legacy manifest JSON without downloadUrl / sha256 / isGzipped defaults cleanly.
+        val legacyJson = """{"id":"ja","displayName":"Japanese","nativeName":"日本語","localeTag":"ja_JP","version":1,"estimatedSizeMb":12,"source":"DOWNLOADABLE","payloadFileName":"ja_pack.bin","isComingSoon":false}"""
+        val legacyDecoded = LanguagePackManifestCodec.decode(legacyJson)
+        assertNotNull(legacyDecoded)
+        assertEquals(null, legacyDecoded!!.downloadUrl)
+        assertEquals(null, legacyDecoded.sha256)
+        assertFalse(legacyDecoded.isGzipped)
     }
 
     @Test
@@ -283,5 +297,84 @@ class LanguagePackManagerTest {
             LanguagePackStatus.Available,
             manager.items.value.first { it.manifest.id == "th" }.status,
         )
+    }
+
+    @Test
+    fun `japanese catalog pack installs ja_kanji db, persists across refresh, and deletes cleanly`() = runTest {
+        val root = tempFolder.newFolder("packs_ja")
+        val storage = LanguagePackStorage(root)
+        val dispatcher = UnconfinedTestDispatcher(testScheduler)
+        val downloader = LanguagePackDownloader { _, _ ->
+            Result.success("SQLite format 3\u0000fixture".toByteArray(Charsets.US_ASCII))
+        }
+
+        val manager1 = DefaultLanguagePackManager(
+            storage = storage,
+            catalog = DefaultLanguagePackManager.DefaultCatalog,
+            downloader = downloader,
+            ioDispatcher = dispatcher,
+        )
+        manager1.refresh()
+        assertEquals(LanguagePackStatus.Available, manager1.items.value.first { it.manifest.id == "ja" }.status)
+        assertEquals(null, storage.packPayloadFile("ja"))
+
+        manager1.downloadPack("ja")
+        val installed = manager1.items.value.first { it.manifest.id == "ja" }.status
+        assertTrue(installed is LanguagePackStatus.Installed)
+        val payloadFile = storage.packPayloadFile("ja")
+        assertNotNull(payloadFile)
+        assertEquals(DefaultLanguagePackManager.JA_DICT_PAYLOAD_FILE_NAME, payloadFile!!.name)
+
+        // Fresh manager restores Installed status from disk.
+        val manager2 = DefaultLanguagePackManager(
+            storage = storage,
+            catalog = DefaultLanguagePackManager.DefaultCatalog,
+            downloader = downloader,
+            ioDispatcher = dispatcher,
+        )
+        manager2.refresh()
+        assertTrue(manager2.items.value.first { it.manifest.id == "ja" }.status is LanguagePackStatus.Installed)
+
+        // Deleting removes ja_kanji.db and returns status to Available.
+        assertTrue(manager2.deletePack("ja"))
+        assertEquals(LanguagePackStatus.Available, manager2.items.value.first { it.manifest.id == "ja" }.status)
+        assertEquals(null, storage.packPayloadFile("ja"))
+    }
+
+    @Test
+    fun `rejects dot payloadFileName and preserves Installed across concurrent refresh`() = runTest {
+        val root = tempFolder.newFolder("packs_race")
+        val storage = LanguagePackStorage(root)
+        val dotEntry = DefaultLanguagePackManager.DefaultCatalog.first { it.id == "ja" }
+            .copy(payloadFileName = ".")
+        val dispatcher = UnconfinedTestDispatcher(testScheduler)
+        val failManager = DefaultLanguagePackManager(
+            storage = storage,
+            catalog = listOf(dotEntry),
+            downloader = LanguagePackDownloader { _, _ -> Result.success(ByteArray(8)) },
+            ioDispatcher = dispatcher,
+        )
+        failManager.downloadPack("ja")
+        assertTrue(failManager.items.value.first { it.manifest.id == "ja" }.status is LanguagePackStatus.Error)
+
+        val saveGate = CompletableDeferred<Unit>()
+        val manager = DefaultLanguagePackManager(
+            storage = storage,
+            catalog = DefaultLanguagePackManager.DefaultCatalog,
+            downloader = LanguagePackDownloader { _, _ ->
+                saveGate.await()
+                Result.success("SQLite format 3\u0000fixture".toByteArray(Charsets.US_ASCII))
+            },
+            ioDispatcher = dispatcher,
+        )
+
+        val downloadJob = launch(dispatcher) { manager.downloadPack("ja") }
+        val refreshJob = launch(dispatcher) { manager.refresh() }
+        saveGate.complete(Unit)
+        downloadJob.join()
+        refreshJob.join()
+
+        val status = manager.items.value.first { it.manifest.id == "ja" }.status
+        assertTrue("Expected Installed, got $status", status is LanguagePackStatus.Installed)
     }
 }

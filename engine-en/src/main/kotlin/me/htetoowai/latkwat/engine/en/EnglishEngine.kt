@@ -12,6 +12,7 @@ import me.htetoowai.latkwat.core.KeyCodes
 import me.htetoowai.latkwat.core.KeySpec
 import me.htetoowai.latkwat.core.KeyboardLayer
 import me.htetoowai.latkwat.core.KeyboardLayout
+import me.htetoowai.latkwat.core.KeyboardLayoutVariant
 import me.htetoowai.latkwat.core.KeyboardState
 import me.htetoowai.latkwat.core.LogicalKeyCode
 import me.htetoowai.latkwat.core.PrefixTrieSuggestionProvider
@@ -36,6 +37,8 @@ class EnglishEngine(
     override val localeTag: String = "en_US"
     override val supportsAutoCaps: Boolean = true
     override val numberBarDigits: List<KeySpec> = EnglishKeymaps.numberBarDigits
+
+    override fun supportedLayouts(): List<KeyboardLayoutVariant> = LAYOUTS
 
     private var lastSpaceTapTimeMs: Long? = null
     private var candidateTrailingSpacePending: Boolean = false
@@ -95,6 +98,7 @@ class EnglishEngine(
             KeyCodes.ALT_SYMBOLS -> handleAltSymbolsToggle(state, buffer)
             KeyCodes.NUM_BAR_EN,
             KeyCodes.NUM_BAR_MY,
+            KeyCodes.NUM_BAR_JA,
             -> {
                 val nextVisible = !state.numberBarVisible
                 EngineResult(
@@ -104,11 +108,12 @@ class EnglishEngine(
                 )
             }
 
-            KeyCodes.GLOBE -> handleGlobe(state, buffer)
+            KeyCodes.GLOBE -> handleGlobe(buffer, state)
             KeyCodes.SWITCH_ENGINE -> {
                 candidateTrailingSpacePending = false
                 EngineResult(
-                    actions = finishComposingIfActive(buffer) + InputAction.SwitchEngine(targetEngineId = null),
+                    actions = finishComposingIfActive(buffer) +
+                        InputAction.SwitchEngine(targetEngineId = event.outputText),
                     nextState = state,
                 )
             }
@@ -119,7 +124,13 @@ class EnglishEngine(
             )
 
             KeyCodes.SETTINGS -> EngineResult(
-                actions = listOf(InputAction.ShowImePicker),
+                actions = listOf(InputAction.ShowChangeKeyboardDialog),
+                nextState = state,
+                candidates = suggestFor(buffer.composingText, editor),
+            )
+
+            KeyCodes.SWITCH_LAYOUT -> EngineResult(
+                actions = listOf(InputAction.SwitchLayout),
                 nextState = state,
                 candidates = suggestFor(buffer.composingText, editor),
             )
@@ -289,15 +300,9 @@ class EnglishEngine(
     }
 
     private fun handleGlobe(
-        state: KeyboardState,
         buffer: InputBufferContext,
+        state: KeyboardState,
     ): EngineResult {
-        if (state.layer != KeyboardLayer.ALPHABET) {
-            return EngineResult(
-                actions = finishComposingIfActive(buffer),
-                nextState = state.copy(layer = KeyboardLayer.ALPHABET),
-            )
-        }
         candidateTrailingSpacePending = false
         return EngineResult(
             actions = finishComposingIfActive(buffer) + InputAction.SwitchEngine(targetEngineId = null),
@@ -519,5 +524,6 @@ class EnglishEngine(
 
     companion object {
         const val DOUBLE_SPACE_PERIOD_TIMEOUT_MS: Long = 450L
+        private val LAYOUTS = listOf(KeyboardLayoutVariant(id = "qwerty", badgeLabel = "ABC"))
     }
 }

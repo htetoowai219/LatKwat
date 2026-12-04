@@ -33,6 +33,13 @@ data class KeySpec(
     val keyType: KeyType = KeyType.CHARACTER,
     val repeatable: Boolean = false,
     val sticky: Boolean = false,
+    val enabled: Boolean = true,
+)
+
+/** Per-language keyboard layout variant selectable via the Row 0 Layout Switcher. */
+data class KeyboardLayoutVariant(
+    val id: String,
+    val badgeLabel: String,
 )
 
 /** Horizontal row of keys whose gaps and key weights sum to 100f (or trailing-padded). */

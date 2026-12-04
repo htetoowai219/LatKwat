@@ -39,10 +39,19 @@ class HandwritingModelDiskSizeCalculatorTest {
         val englishFile = File(filesMlkitDir, "en.tflite")
         englishFile.writeBytes(ByteArray(3456))
 
+        // Japanese model under ML Kit models directory plus false substring lookalike ("java").
+        val japaneseModelDir = File(mlkitDir, "ja").apply { mkdirs() }
+        File(japaneseModelDir, "ja_recognizer.tflite").writeBytes(ByteArray(4100))
+        val javaLookalikeDir = File(mlkitDir, "java").apply { mkdirs() }
+        File(javaLookalikeDir, "rt.bin").writeBytes(ByteArray(9999))
+        val jaPackDir = File(filesDir, "language_packs/ja").apply { mkdirs() }
+        File(jaPackDir, "ja_kanji.db").writeBytes(ByteArray(12_000))
+
         val calculator = AndroidHandwritingModelDiskSizeCalculator(listOf(noBackupDir, filesDir))
 
         assertEquals(2000L, calculator.calculateSizeBytes(HandwritingLanguage.BURMESE))
         assertEquals(3456L, calculator.calculateSizeBytes(HandwritingLanguage.ENGLISH))
+        assertEquals(4100L, calculator.calculateSizeBytes(HandwritingLanguage.JAPANESE))
     }
 
     @Test
@@ -52,6 +61,7 @@ class HandwritingModelDiskSizeCalculatorTest {
 
         assertNull(calculator.calculateSizeBytes(HandwritingLanguage.BURMESE))
         assertNull(calculator.calculateSizeBytes(HandwritingLanguage.ENGLISH))
+        assertNull(calculator.calculateSizeBytes(HandwritingLanguage.JAPANESE))
     }
 
     @Test

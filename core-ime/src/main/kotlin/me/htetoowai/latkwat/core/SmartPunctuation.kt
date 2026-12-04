@@ -23,18 +23,18 @@ object SmartPunctuation {
     }
 
     /** Key codes that only switch shift/layer/UI state and preserve pending trailing-space state. */
-    fun preservesTrailingSpace(code: Int, currentLayer: KeyboardLayer): Boolean = when (code) {
+    fun preservesTrailingSpace(code: Int, currentLayer: KeyboardLayer = KeyboardLayer.ALPHABET): Boolean = when (code) {
         KeyCodes.SHIFT,
         KeyCodes.SHIFT_LOCK,
         KeyCodes.SYMBOLS,
         KeyCodes.ALT_SYMBOLS,
         KeyCodes.NUM_BAR_EN,
         KeyCodes.NUM_BAR_MY,
+        KeyCodes.NUM_BAR_JA,
         KeyCodes.CANCEL,
         KeyCodes.SETTINGS,
         -> true
 
-        KeyCodes.GLOBE -> currentLayer != KeyboardLayer.ALPHABET
         else -> false
     }
 

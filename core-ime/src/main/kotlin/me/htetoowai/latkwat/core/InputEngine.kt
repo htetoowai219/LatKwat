@@ -32,6 +32,9 @@ interface InputEngine {
     val supportsAutoCaps: Boolean get() = false
     val numberBarDigits: List<KeySpec>
 
+    /** Supported layout variants for this language (empty or single-element disables switcher). */
+    fun supportedLayouts(): List<KeyboardLayoutVariant> = emptyList()
+
     fun getLayout(state: KeyboardState, editor: EditorContext): KeyboardLayout
 
     fun onKey(

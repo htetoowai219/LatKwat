@@ -4,8 +4,7 @@
     <string name="ime_name">LatKwat</string>
     <string name="subtype_en_us">English (LatKwat)</string>
     <string name="subtype_my_mm">Burmese Unicode (LatKwat)</string>
-
-    <string name="settings_subtitle">English &amp; Burmese Unicode</string>
+    <string name="subtype_ja_jp">Japanese (LatKwat)</string>
 
     <string name="setup_card_title">Set up LatKwat</string>
     <string name="setup_step_1_title">1. Enable LatKwat</string>
@@ -32,18 +31,36 @@
 
     <string name="section_active_languages">Active Languages</string>
     <string name="lang_badge_active">Active</string>
+    <string name="lang_badge_off">Off</string>
     <string name="lang_english_title">English</string>
     <string name="lang_english_meta">en_US · QWERTY</string>
     <string name="lang_burmese_title">Burmese</string>
     <string name="lang_burmese_meta_fmt">မြန်မာ · my_MM · %1$s</string>
     <string name="lang_japanese_title">Japanese</string>
-    <string name="lang_japanese_meta">日本語 · ja_JP · Romaji / 12-Key</string>
-    <string name="language_status_coming_soon">Coming in v0.4.0</string>
+    <string name="lang_japanese_meta">日本語 · ja_JP · Romaji QWERTY</string>
     <string name="language_action_download">Download</string>
     <string name="language_action_delete">Delete</string>
 
     <string name="burmese_settings_title">Burmese Settings</string>
     <string name="burmese_settings_subtitle">မြန်မာ · my_MM</string>
+    <string name="japanese_settings_title">Japanese Settings</string>
+    <string name="japanese_settings_subtitle">日本語 · ja_JP</string>
+    <string name="japanese_enable_title">Enable Japanese</string>
+    <string name="japanese_enable_desc">Include Japanese (日本語) in Globe, Quick-Switch, and Change Keyboard</string>
+    <string name="japanese_style_romaji_title">Romaji QWERTY</string>
+    <string name="japanese_style_romaji_desc">Type Japanese using Roman letters (e.g. nihongo → にほんご / 日本語)</string>
+    <string name="japanese_style_flick_title">12-Key Flick</string>
+    <string name="japanese_style_flick_desc">Traditional Japanese kana keypad with directional flick gestures</string>
+    <string name="japanese_style_coming_soon">Coming soon</string>
+    <string name="section_kanji_dictionary">Kanji Dictionary</string>
+    <string name="kanji_pack_title">Mozc Kanji Pack</string>
+    <string name="kanji_pack_meta">Offline Kana-to-Kanji conversion (~%1$d MB)</string>
+    <string name="kanji_pack_downloading_pct">Downloading Mozc Kanji Pack… %1$d%%</string>
+    <string name="kanji_pack_downloading">Downloading Mozc Kanji Pack…</string>
+    <string name="kanji_pack_installed_size">Installed · %1$s</string>
+    <string name="kanji_pack_installed_fallback">Installed · ~%1$d MB</string>
+    <string name="kanji_pack_error">Download failed</string>
+    <string name="kanji_pack_action_retry">Retry</string>
     <string name="section_shortcuts">Shortcuts</string>
     <string name="navigate_back">Back to Languages</string>
 
@@ -67,6 +84,16 @@
     <string name="haptic_desc">Vibrate lightly on key press</string>
     <string name="sound_title">Key-Press Sound</string>
     <string name="sound_desc">Play system click sound on key press</string>
+    <string name="quick_switch_title">Quick-Switch Languages</string>
+    <string name="quick_switch_desc">2-language pair toggled on Globe key tap</string>
+    <string name="quick_switch_first_label">First language</string>
+    <string name="quick_switch_second_label">Second language</string>
+
+    <string name="change_keyboard_title">Change keyboard</string>
+    <string name="change_keyboard_section_latkwat">LatKwat</string>
+    <string name="change_keyboard_section_other">Other keyboards</string>
+    <string name="change_keyboard_handwriting">Handwriting</string>
+    <string name="change_keyboard_other_empty">No other keyboards enabled</string>
 
     <string name="section_handwriting">Handwriting</string>
     <string name="handwriting_auto_shift_label">Auto-Shift Delay</string>
@@ -113,7 +140,7 @@
 
     <string name="section_about_support">About &amp; Support</string>
     <string name="about_version_label">v%1$s</string>
-    <string name="about_description">Minimalist offline English &amp; Burmese Unicode keyboard for fast mobile typing.</string>
+    <string name="about_description">Minimalist offline English &amp; Burmese Unicode keyboard, with modular downloadable support for additional languages.</string>
     <string name="about_author_prefix">Crafted by Htet Oo Wai — explore more projects at</string>
     <string name="about_portfolio_link_label">htetoowai.me</string>
     <string name="about_github_title">GitHub Source</string>
@@ -137,6 +164,10 @@
     <string name="section_handwriting_models">Handwriting Models</string>
     <string name="handwriting_lang_english">English</string>
     <string name="handwriting_lang_burmese">Burmese</string>
+    <string name="handwriting_lang_japanese">Japanese</string>
+    <string name="handwriting_ja_prereq_title">Activate Japanese first</string>
+    <string name="handwriting_ja_prereq_body">Turn on Japanese (and optionally download the Mozc Kanji Pack) in Japanese Settings before downloading the offline Japanese handwriting model (~20 MB).</string>
+    <string name="handwriting_ja_prereq_open_settings">Open Japanese Settings</string>
     <string name="handwriting_prompt_title">Download %1$s handwriting pack (~20 MB)?</string>
     <string name="handwriting_prompt_subtitle">Works completely offline after download.</string>
     <string name="handwriting_downloading_progress">Downloading %1$s (~20 MB)… %2$ds</string>
@@ -157,6 +188,6 @@
     <string name="handwriting_status_check_error">Status check failed</string>
     <string name="handwriting_status_checking">Checking…</string>
 
-    <string name="test_input_placeholder">Try typing English or မြန်မာ here...</string>
+    <string name="test_input_placeholder">Try typing English, မြန်မာ, or 日本語 here...</string>
     <string name="test_input_clear">Clear test text</string>
 </resources>

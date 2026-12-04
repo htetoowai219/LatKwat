@@ -22,6 +22,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -38,7 +39,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -58,12 +58,14 @@ fun LanguagesTab(
     imeStatus: ImeStatus,
     doubleSpacePeriodEnabled: Boolean,
     burmeseTypingStyle: BurmeseTypingStyle,
+    japaneseEnabled: Boolean,
     languagePacks: List<LanguagePackItem>,
     handwritingModels: Map<HandwritingLanguage, HandwritingModelStatus>,
     onEnableIme: () -> Unit,
     onSelectIme: () -> Unit,
     onDoubleSpacePeriodChanged: (Boolean) -> Unit,
     onOpenBurmeseSettings: () -> Unit,
+    onOpenJapaneseSettings: () -> Unit,
     onDownloadLanguagePack: (String) -> Unit,
     onDeleteLanguagePack: (String) -> Unit,
     onDownloadHandwritingModel: (HandwritingLanguage) -> Unit,
@@ -71,6 +73,7 @@ fun LanguagesTab(
     scrollState: ScrollState,
 ) {
     var englishExpanded by rememberSaveable { mutableStateOf(true) }
+    var showJapanesePrerequisiteDialog by rememberSaveable { mutableStateOf(false) }
     val extraPacks = languagePacks.filter { it.manifest.id !in setOf("en", "my", "ja") }
 
     Column(
@@ -100,7 +103,10 @@ fun LanguagesTab(
                     onClick = onOpenBurmeseSettings,
                 )
 
-                JapanesePreviewCard()
+                JapaneseLanguageCard(
+                    japaneseEnabled = japaneseEnabled,
+                    onClick = onOpenJapaneseSettings,
+                )
 
                 extraPacks.forEach { item ->
                     ExtraLanguagePackCard(
@@ -114,11 +120,40 @@ fun LanguagesTab(
 
         HandwritingModelsSection(
             handwritingModels = handwritingModels,
-            onDownload = onDownloadHandwritingModel,
+            onDownload = { language ->
+                if (language == HandwritingLanguage.JAPANESE && !japaneseEnabled) {
+                    showJapanesePrerequisiteDialog = true
+                } else {
+                    onDownloadHandwritingModel(language)
+                }
+            },
             onDelete = onDeleteHandwritingModel,
         )
 
         Spacer(modifier = Modifier.height(4.dp))
+    }
+
+    if (showJapanesePrerequisiteDialog) {
+        AlertDialog(
+            onDismissRequest = { showJapanesePrerequisiteDialog = false },
+            title = { Text(text = stringResource(R.string.handwriting_ja_prereq_title)) },
+            text = { Text(text = stringResource(R.string.handwriting_ja_prereq_body)) },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showJapanesePrerequisiteDialog = false
+                        onOpenJapaneseSettings()
+                    },
+                ) {
+                    Text(text = stringResource(R.string.handwriting_ja_prereq_open_settings))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showJapanesePrerequisiteDialog = false }) {
+                    Text(text = stringResource(R.string.action_cancel))
+                }
+            },
+        )
     }
 }
 
@@ -353,15 +388,18 @@ private fun BurmeseLanguageCard(
 }
 
 @Composable
-private fun JapanesePreviewCard() {
+private fun JapaneseLanguageCard(
+    japaneseEnabled: Boolean,
+    onClick: () -> Unit,
+) {
     SettingsCard(
-        modifier = Modifier.alpha(0.8f),
-        borderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
-        containerColor = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.6f),
+        borderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .clickable(onClick = onClick)
                 .padding(16.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -381,21 +419,40 @@ private fun JapanesePreviewCard() {
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            Surface(
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.surfaceContainerLow,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                shadowElevation = 0.dp,
-                tonalElevation = 0.dp,
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Text(
-                    text = stringResource(R.string.language_status_coming_soon),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+                if (japaneseEnabled) {
+                    ActivePillBadge()
+                } else {
+                    OffPillBadge()
+                }
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun OffPillBadge() {
+    Surface(
+        shape = CircleShape,
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        shadowElevation = 0.dp,
+        tonalElevation = 0.dp,
+    ) {
+        Text(
+            text = stringResource(R.string.lang_badge_off),
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+        )
     }
 }
 

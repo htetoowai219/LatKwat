@@ -22,6 +22,12 @@ enum class HandwritingLanguage(
         displayNameRes = R.string.handwriting_lang_burmese,
         shortLabel = "မြန်မာ",
     ),
+    JAPANESE(
+        engineId = "ja",
+        bcp47Tag = "ja",
+        displayNameRes = R.string.handwriting_lang_japanese,
+        shortLabel = "日本語",
+    ),
     ;
 
     companion object {

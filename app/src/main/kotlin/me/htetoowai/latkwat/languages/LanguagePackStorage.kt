@@ -29,6 +29,9 @@ data class LanguagePackManifestEntry(
     val source: LanguagePackSource,
     val payloadFileName: String? = null,
     val isComingSoon: Boolean = false,
+    val downloadUrl: String? = null,
+    val sha256: String? = null,
+    val isGzipped: Boolean = false,
 )
 
 /** Paired manifest metadata and resolved runtime status for UI presentation. */
@@ -52,12 +55,11 @@ object LanguagePackManifestCodec {
         append("\"version\":").append(entry.version).append(',')
         append("\"estimatedSizeMb\":").append(entry.estimatedSizeMb).append(',')
         appendStringField("source", entry.source.name, trailingComma = true)
-        if (entry.payloadFileName != null) {
-            appendStringField("payloadFileName", entry.payloadFileName, trailingComma = true)
-        } else {
-            append("\"payloadFileName\":null,")
-        }
-        append("\"isComingSoon\":").append(entry.isComingSoon)
+        appendNullableStringField("payloadFileName", entry.payloadFileName, trailingComma = true)
+        append("\"isComingSoon\":").append(entry.isComingSoon).append(',')
+        appendNullableStringField("downloadUrl", entry.downloadUrl, trailingComma = true)
+        appendNullableStringField("sha256", entry.sha256, trailingComma = true)
+        append("\"isGzipped\":").append(entry.isGzipped)
         append('}')
     }
 
@@ -73,6 +75,9 @@ object LanguagePackManifestCodec {
         val source = LanguagePackSource.entries.firstOrNull { it.name == sourceRaw } ?: return null
         val payloadFileName = fields["payloadFileName"] as? String
         val isComingSoon = (fields["isComingSoon"] as? Boolean) ?: false
+        val downloadUrl = fields["downloadUrl"] as? String
+        val sha256 = fields["sha256"] as? String
+        val isGzipped = (fields["isGzipped"] as? Boolean) ?: false
         return LanguagePackManifestEntry(
             id = id,
             displayName = displayName,
@@ -83,7 +88,23 @@ object LanguagePackManifestCodec {
             source = source,
             payloadFileName = payloadFileName,
             isComingSoon = isComingSoon,
+            downloadUrl = downloadUrl,
+            sha256 = sha256,
+            isGzipped = isGzipped,
         )
+    }
+
+    private fun StringBuilder.appendNullableStringField(
+        key: String,
+        value: String?,
+        trailingComma: Boolean,
+    ) {
+        if (value != null) {
+            appendStringField(key, value, trailingComma = trailingComma)
+        } else {
+            append('"').append(escapeJson(key)).append("\":null")
+            if (trailingComma) append(',')
+        }
     }
 
     private fun StringBuilder.appendStringField(
@@ -218,39 +239,78 @@ class LanguagePackStorage(
     }
 
     fun savePack(manifest: LanguagePackManifestEntry, payloadBytes: ByteArray): Long {
-        requireValidPackId(manifest.id)
-        val dir = packDir(manifest.id)
-        if (!dir.exists() && !dir.mkdirs()) {
-            throw IllegalStateException("Unable to create language pack directory for ${manifest.id}")
-        }
-
+        val dir = preparePackDir(manifest.id)
         val payloadName = manifest.payloadFileName ?: DEFAULT_PAYLOAD_FILE_NAME
         requireValidFileName(payloadName)
         writeAtomic(File(dir, payloadName), payloadBytes)
-
-        val manifestJson = LanguagePackManifestCodec.encode(manifest)
-        writeAtomic(File(dir, MANIFEST_FILE_NAME), manifestJson.toByteArray(Charsets.UTF_8))
+        writeManifestAtomic(dir, manifest)
         return calculatePackSizeBytes(manifest.id)
+    }
+
+    fun savePackFromFile(manifest: LanguagePackManifestEntry, sourceFile: File): Long {
+        require(sourceFile.isFile) { "Source payload file does not exist: ${sourceFile.name}" }
+        val dir = preparePackDir(manifest.id)
+        val payloadName = manifest.payloadFileName ?: DEFAULT_PAYLOAD_FILE_NAME
+        requireValidFileName(payloadName)
+        val targetPayload = File(dir, payloadName)
+        val tempPayload = File(dir, "$payloadName.tmp")
+        try {
+            sourceFile.inputStream().use { input ->
+                tempPayload.outputStream().use { output ->
+                    input.copyTo(output)
+                }
+            }
+            replaceAtomically(tempPayload, targetPayload)
+        } catch (t: Throwable) {
+            tempPayload.delete()
+            throw t
+        }
+        writeManifestAtomic(dir, manifest)
+        return calculatePackSizeBytes(manifest.id)
+    }
+
+    fun packPayloadFile(packId: String): File? {
+        if (!isValidPackId(packId)) return null
+        val dir = File(rootDir, packId)
+        val parsed = readValidManifest(dir) ?: return null
+        val expectedPayload = parsed.payloadFileName ?: DEFAULT_PAYLOAD_FILE_NAME
+        if (!isValidFileName(expectedPayload)) return null
+        return File(dir, expectedPayload).takeIf { it.isFile }
     }
 
     fun readInstalledManifests(): List<LanguagePackManifestEntry> {
         val children = rootDir.listFiles() ?: return emptyList()
         return children.mapNotNull { dir ->
-            if (!dir.isDirectory) return@mapNotNull null
-            if (!isValidPackId(dir.name)) return@mapNotNull null
-            val manifestFile = File(dir, MANIFEST_FILE_NAME)
-            if (!manifestFile.isFile) return@mapNotNull null
-            val jsonText = runCatching { manifestFile.readText(Charsets.UTF_8) }.getOrNull()
-                ?: return@mapNotNull null
-            val parsed = LanguagePackManifestCodec.decode(jsonText)
-                ?: return@mapNotNull null
-            if (parsed.id != dir.name) return@mapNotNull null
+            val parsed = readValidManifest(dir) ?: return@mapNotNull null
             val expectedPayload = parsed.payloadFileName ?: DEFAULT_PAYLOAD_FILE_NAME
             if (!isValidFileName(expectedPayload)) return@mapNotNull null
-            val payloadFile = File(dir, expectedPayload)
-            if (!payloadFile.isFile) return@mapNotNull null
+            if (!File(dir, expectedPayload).isFile) return@mapNotNull null
             parsed
         }
+    }
+
+    private fun preparePackDir(packId: String): File {
+        requireValidPackId(packId)
+        val dir = packDir(packId)
+        if (!dir.exists() && !dir.mkdirs()) {
+            throw IllegalStateException("Unable to create language pack directory for $packId")
+        }
+        return dir
+    }
+
+    private fun writeManifestAtomic(dir: File, manifest: LanguagePackManifestEntry) {
+        val manifestJson = LanguagePackManifestCodec.encode(manifest)
+        writeAtomic(File(dir, MANIFEST_FILE_NAME), manifestJson.toByteArray(Charsets.UTF_8))
+    }
+
+    private fun readValidManifest(dir: File): LanguagePackManifestEntry? {
+        if (!dir.isDirectory || !isValidPackId(dir.name)) return null
+        val manifestFile = File(dir, MANIFEST_FILE_NAME)
+        if (!manifestFile.isFile) return null
+        val jsonText = runCatching { manifestFile.readText(Charsets.UTF_8) }.getOrNull()
+            ?: return null
+        val parsed = LanguagePackManifestCodec.decode(jsonText) ?: return null
+        return parsed.takeIf { it.id == dir.name }
     }
 
     fun isPackInstalled(packId: String): Boolean {
@@ -272,7 +332,16 @@ class LanguagePackStorage(
 
     private fun writeAtomic(targetFile: File, bytes: ByteArray) {
         val tempFile = File(targetFile.parentFile, "${targetFile.name}.tmp")
-        tempFile.writeBytes(bytes)
+        try {
+            tempFile.writeBytes(bytes)
+            replaceAtomically(tempFile, targetFile)
+        } catch (t: Throwable) {
+            tempFile.delete()
+            throw t
+        }
+    }
+
+    private fun replaceAtomically(tempFile: File, targetFile: File) {
         if (tempFile.renameTo(targetFile)) {
             return
         }
@@ -313,7 +382,7 @@ class LanguagePackStorage(
         }
 
         private fun isValidFileName(fileName: String): Boolean =
-            VALID_FILE_NAME_REGEX.matches(fileName) && !fileName.contains("..")
+            VALID_FILE_NAME_REGEX.matches(fileName) && fileName != "." && !fileName.contains("..")
 
         private fun requireValidFileName(fileName: String) {
             require(isValidFileName(fileName)) {

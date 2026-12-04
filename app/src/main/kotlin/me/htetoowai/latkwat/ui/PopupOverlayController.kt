@@ -61,7 +61,13 @@ class PopupOverlayController(private val context: Context) {
     ) {
         if (items.isEmpty() || !isAnchorReady(anchor)) return
 
-        val preferredCellWidth = (PREFERRED_CELL_WIDTH_DP * density).coerceAtLeast(keyRect.width() * 0.9f)
+        val baseCellWidth = (PREFERRED_CELL_WIDTH_DP * density).coerceAtLeast(keyRect.width() * 0.9f)
+        val hasWideLabel = items.any { it.label.length > 2 }
+        val preferredCellWidth = if (hasWideLabel) {
+            maxOf(baseCellWidth, WIDE_CELL_WIDTH_DP * density)
+        } else {
+            baseCellWidth
+        }
         val gridLayout = computePopupGrid(
             anchorWidth = anchor.width,
             keyCenterX = keyRect.centerX(),
@@ -249,7 +255,14 @@ class PopupOverlayController(private val context: Context) {
                     val cx = (cell.left + cell.right) * 0.5f
                     val cy = (cell.top + cell.bottom) * 0.5f
                     val baseTextSize = if (item.label.length > 2) 14f * density else 19f * density
-                    textPaint.textSize = min(baseTextSize, activeGrid.cellWidth * 0.62f).coerceAtLeast(10f * density)
+                    var resolvedSize = min(baseTextSize, activeGrid.cellWidth * 0.62f).coerceAtLeast(9.5f * density)
+                    textPaint.textSize = resolvedSize
+                    val maxItemWidth = (cell.right - cell.left - cellInset * 2f - 4f * density).coerceAtLeast(1f)
+                    val measured = textPaint.measureText(item.label)
+                    if (measured > maxItemWidth) {
+                        resolvedSize = (resolvedSize * (maxItemWidth / measured)).coerceAtLeast(8.5f * density)
+                        textPaint.textSize = resolvedSize
+                    }
                     val itemBaseline = cy - (textPaint.descent() + textPaint.ascent()) * 0.5f
                     canvas.drawText(item.label, cx, itemBaseline, textPaint)
                 }
@@ -262,6 +275,7 @@ class PopupOverlayController(private val context: Context) {
         private const val HORIZONTAL_PAD_DP = 6f
         private const val VERTICAL_PAD_DP = 5f
         private const val PREFERRED_CELL_WIDTH_DP = 42f
+        private const val WIDE_CELL_WIDTH_DP = 64f
         private const val CELL_HEIGHT_DP = 46f
         private const val VERTICAL_GAP_FROM_KEY_DP = 6f
 

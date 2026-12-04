@@ -39,7 +39,10 @@ object EnglishKeymaps {
     }
 
     private val alphabetRow0 = KeyRow(
-        keys = SymbolKeymaps.row0LeftActionKeys() + listOf(
+        keys = SymbolKeymaps.row0LeftActionKeys(
+            layoutBadge = "ABC",
+            hasMultipleLayouts = false,
+        ) + listOf(
             KeySpec(
                 code = KeyCodes.NUM_BAR_EN,
                 label = "123",
@@ -119,21 +122,33 @@ object EnglishKeymaps {
             alphabetRow1,
             alphabetRow2,
             alphabetRow3,
-            bottomRow(editor = editor, symbolsToggleLabel = "#12", spaceLabel = "English"),
+            bottomRow(
+                editor = editor,
+                symbolsToggleLabel = "#12",
+                spaceLabel = SymbolKeymaps.SPACEBAR_BRAND_LABEL,
+            ),
         ),
         numberBarDigits = numberBarDigits,
-        spaceLabel = "English",
+        spaceLabel = SymbolKeymaps.SPACEBAR_BRAND_LABEL,
         symbolsToggleLabel = "#12",
     )
 
     fun symbolsMainLayout(editor: EditorContext): KeyboardLayout = SymbolKeymaps.symbolsMainLayout(
         numberBarDigits = numberBarDigits,
-        bottomRow = bottomRow(editor = editor, symbolsToggleLabel = "{}_", spaceLabel = "#12"),
+        bottomRow = bottomRow(
+            editor = editor,
+            symbolsToggleLabel = "{}_",
+            spaceLabel = SymbolKeymaps.SPACEBAR_BRAND_LABEL,
+        ),
     )
 
     fun symbolsAltLayout(editor: EditorContext): KeyboardLayout = SymbolKeymaps.symbolsAltLayout(
         numberBarDigits = numberBarDigits,
-        bottomRow = bottomRow(editor = editor, symbolsToggleLabel = "123", spaceLabel = "{}_"),
+        bottomRow = bottomRow(
+            editor = editor,
+            symbolsToggleLabel = "123",
+            spaceLabel = SymbolKeymaps.SPACEBAR_BRAND_LABEL,
+        ),
     )
 
     fun symbolsNumpadLayout(): KeyboardLayout = SymbolKeymaps.symbolsNumpadLayout(

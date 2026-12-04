@@ -12,6 +12,7 @@ import me.htetoowai.latkwat.core.KeyCodes
 import me.htetoowai.latkwat.core.KeySpec
 import me.htetoowai.latkwat.core.KeyboardLayer
 import me.htetoowai.latkwat.core.KeyboardLayout
+import me.htetoowai.latkwat.core.KeyboardLayoutVariant
 import me.htetoowai.latkwat.core.KeyboardState
 import me.htetoowai.latkwat.core.LogicalKeyCode
 import me.htetoowai.latkwat.core.PrefixTrieSuggestionProvider
@@ -37,6 +38,8 @@ class BurmeseEngine(
     override val localeTag: String = "my_MM"
     override val supportsAutoCaps: Boolean = false
     override val numberBarDigits: List<KeySpec> = BurmeseKeymaps.numberBarDigits
+
+    override fun supportedLayouts(): List<KeyboardLayoutVariant> = LAYOUTS
 
     override fun getLayout(state: KeyboardState, editor: EditorContext): KeyboardLayout =
         when (state.layer) {
@@ -129,6 +132,7 @@ class BurmeseEngine(
 
         KeyCodes.NUM_BAR_EN,
         KeyCodes.NUM_BAR_MY,
+        KeyCodes.NUM_BAR_JA,
         -> {
             multiTapTracker.reset()
             val nextVisible = !state.numberBarVisible
@@ -141,23 +145,17 @@ class BurmeseEngine(
 
         KeyCodes.GLOBE -> {
             multiTapTracker.reset()
-            if (state.layer != KeyboardLayer.ALPHABET) {
-                EngineResult(
-                    actions = finishComposingIfActive(buffer),
-                    nextState = state.copy(layer = KeyboardLayer.ALPHABET),
-                )
-            } else {
-                EngineResult(
-                    actions = finishComposingIfActive(buffer) + InputAction.SwitchEngine(targetEngineId = null),
-                    nextState = state,
-                )
-            }
+            EngineResult(
+                actions = finishComposingIfActive(buffer) + InputAction.SwitchEngine(targetEngineId = null),
+                nextState = state,
+            )
         }
 
         KeyCodes.SWITCH_ENGINE -> {
             multiTapTracker.reset()
             EngineResult(
-                actions = finishComposingIfActive(buffer) + InputAction.SwitchEngine(targetEngineId = null),
+                actions = finishComposingIfActive(buffer) +
+                    InputAction.SwitchEngine(targetEngineId = event.outputText),
                 nextState = state,
             )
         }
@@ -174,11 +172,17 @@ class BurmeseEngine(
         KeyCodes.SETTINGS -> {
             multiTapTracker.reset()
             EngineResult(
-                actions = listOf(InputAction.ShowImePicker),
+                actions = listOf(InputAction.ShowChangeKeyboardDialog),
                 nextState = state,
                 candidates = suggestFor(buffer.composingText, editor),
             )
         }
+
+        KeyCodes.SWITCH_LAYOUT -> EngineResult(
+            actions = listOf(InputAction.SwitchLayout),
+            nextState = state,
+            candidates = suggestFor(buffer.composingText, editor),
+        )
 
         KeyCodes.OPEN_SETTINGS -> {
             multiTapTracker.reset()
@@ -520,4 +524,8 @@ class BurmeseEngine(
             code == KeyCodes.MACRO_TTA_TTHA ||
             code == KeyCodes.MACRO_NNA_DDA ||
             code == KeyCodes.MACRO_LAKAUNG
+
+    private companion object {
+        val LAYOUTS = listOf(KeyboardLayoutVariant(id = "unicode", badgeLabel = "မြန်"))
+    }
 }

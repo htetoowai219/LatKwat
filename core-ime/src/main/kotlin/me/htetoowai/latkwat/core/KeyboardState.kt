@@ -40,4 +40,5 @@ data class KeyboardState(
     val burmeseTypingStyle: BurmeseTypingStyle = BurmeseTypingStyle.BAGAN,
     val doubleTapEnabled: Boolean = true,
     val doubleSpacePeriodEnabled: Boolean = true,
+    val activeLayoutIds: Map<String, String> = emptyMap(),
 )

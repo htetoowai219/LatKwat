@@ -76,4 +76,17 @@ class FeedbackPayloadBuilderTest {
         assertTrue(uri.contains("&body=Line%201%0ALine%202%20%26%20more"))
         assertFalse(uri.contains("+"))
     }
+
+    @Test
+    fun `formatAuthorCreditPrefix always separates prefix from portfolio domain with a single space`() {
+        val base = "Crafted by Htet Oo Wai — explore more projects at"
+        assertEquals(
+            "Crafted by Htet Oo Wai — explore more projects at htetoowai.me",
+            FeedbackPayloadBuilder.formatAuthorCreditPrefix(base) + "htetoowai.me",
+        )
+        assertEquals(
+            "Crafted by Htet Oo Wai — explore more projects at htetoowai.me",
+            FeedbackPayloadBuilder.formatAuthorCreditPrefix("$base   \n") + "htetoowai.me",
+        )
+    }
 }

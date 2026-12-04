@@ -60,6 +60,7 @@ interface ImePreferences {
     var doubleTapEnabled: Boolean
     var doubleSpacePeriodEnabled: Boolean
     var handwritingAutoShiftDelay: HandwritingAutoShiftDelay
+    var japaneseEnabled: Boolean
 
     fun registerListener(listener: (key: String) -> Unit)
     fun unregisterListener(listener: (key: String) -> Unit)
@@ -150,6 +151,13 @@ class SharedPreferencesImePreferences(context: Context) : ImePreferences {
             prefs.edit().putString(KEY_HANDWRITING_AUTO_SHIFT_DELAY, value.name).apply()
         }
 
+    // Opt-in Japanese mode (off by default; enabled via JapaneseSettingsScreen).
+    override var japaneseEnabled: Boolean
+        get() = prefs.getBoolean(KEY_JAPANESE_ENABLED, false)
+        set(value) {
+            prefs.edit().putBoolean(KEY_JAPANESE_ENABLED, value).apply()
+        }
+
     override fun registerListener(listener: (key: String) -> Unit) {
         listeners.add(listener)
     }
@@ -170,6 +178,7 @@ class SharedPreferencesImePreferences(context: Context) : ImePreferences {
         const val KEY_DOUBLE_TAP_ENABLED = "pref_double_tap_enabled"
         const val KEY_DOUBLE_SPACE_PERIOD = "pref_double_space_period"
         const val KEY_HANDWRITING_AUTO_SHIFT_DELAY = "pref_handwriting_auto_shift_delay"
+        const val KEY_JAPANESE_ENABLED = "pref_japanese_enabled"
         private const val DEFAULT_ENGINE_ID = "en"
     }
 }

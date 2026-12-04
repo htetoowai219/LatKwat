@@ -103,10 +103,12 @@ class SettingsActivity : ComponentActivity() {
                     onSelectIme = ::showInputMethodPicker,
                     onTypingStyleSelected = controller::setBurmeseTypingStyle,
                     onDoubleTapChanged = controller::setDoubleTapEnabled,
+                    onJapaneseEnabledChanged = controller::setJapaneseEnabled,
                     onNumberBarChanged = controller::setNumberBarVisible,
                     onDoubleSpacePeriodChanged = controller::setDoubleSpacePeriodEnabled,
                     onHapticChanged = controller::setHapticEnabled,
                     onSoundChanged = controller::setSoundEnabled,
+                    onQuickSwitchPairChanged = controller::setQuickSwitchPair,
                     onHandwritingAutoShiftDelaySelected = controller::setHandwritingAutoShiftDelay,
                     onThemeModeSelected = controller::setThemeMode,
                     onKeyboardHeightSelected = controller::setKeyboardHeightPreset,
@@ -115,12 +117,8 @@ class SettingsActivity : ComponentActivity() {
                     onUpdateCustomColor = controller::updateCustomColor,
                     onResetCustomTheme = controller::resetCustomTheme,
                     languagePacks = languagePacks,
-                    onDownloadLanguagePack = { packId ->
-                        uiScope.launch { languagePackManager.downloadPack(packId) }
-                    },
-                    onDeleteLanguagePack = { packId ->
-                        uiScope.launch { languagePackManager.deletePack(packId) }
-                    },
+                    onDownloadLanguagePack = languagePackManager::download,
+                    onDeleteLanguagePack = languagePackManager::delete,
                     handwritingModels = handwritingModels,
                     onDownloadHandwritingModel = { handwritingModelManager.download(it) },
                     onDeleteHandwritingModel = { handwritingModelManager.delete(it) },
