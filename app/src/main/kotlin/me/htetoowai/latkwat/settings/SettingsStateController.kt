@@ -1,5 +1,6 @@
 package me.htetoowai.latkwat.settings
 
+import android.os.Build
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -36,6 +37,9 @@ data class SettingsUiState(
     val handwritingAutoShiftDelay: HandwritingAutoShiftDelay = HandwritingAutoShiftDelay.NORMAL,
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val keyboardHeightPreset: KeyboardHeightPreset = KeyboardHeightPreset.NORMAL,
+    val keyboardBottomPaddingDp: Int = 0,
+    val frostedSupported: Boolean = Build.VERSION.SDK_INT >= ThemeMode.FROSTED_MIN_API,
+    val isCrossWindowBlurEnabled: Boolean = true,
     val keyFontSizePreset: KeyFontSizePreset = KeyFontSizePreset.NORMAL,
     val showKeyBorders: Boolean = true,
     val customThemeColors: CustomThemeColors = CustomThemeColors.Default,
@@ -76,6 +80,8 @@ class SettingsStateController(
     private val preferences: ImePreferences,
     private val customThemeRepository: CustomThemeRepository? = null,
     coroutineScope: CoroutineScope? = null,
+    private val sdkInt: Int = Build.VERSION.SDK_INT,
+    private val blurEnabledProvider: () -> Boolean = { true },
 ) {
     private val ownsScope = customThemeRepository != null && coroutineScope == null
     private val scope: CoroutineScope? = when {
@@ -183,13 +189,30 @@ class SettingsStateController(
     }
 
     fun setThemeMode(mode: ThemeMode) {
-        preferences.themeMode = mode
+        preferences.themeMode = mode.resolveForApi(sdkInt)
         refreshPrefsSnapshot()
     }
 
     fun setKeyboardHeightPreset(preset: KeyboardHeightPreset) {
         preferences.keyboardHeightPreset = preset
         refreshPrefsSnapshot()
+    }
+
+    fun setKeyboardBottomPaddingDp(valueDp: Int) {
+        val clamped = ImePreferences.clampBottomPaddingDp(valueDp)
+        if (uiState.keyboardBottomPaddingDp == clamped &&
+            preferences.keyboardBottomPaddingDp == clamped
+        ) {
+            return
+        }
+        preferences.keyboardBottomPaddingDp = clamped
+        refreshPrefsSnapshot()
+    }
+
+    fun setCrossWindowBlurEnabled(enabled: Boolean) {
+        if (uiState.isCrossWindowBlurEnabled != enabled) {
+            uiState = uiState.copy(isCrossWindowBlurEnabled = enabled)
+        }
     }
 
     fun setKeyFontSizePreset(preset: KeyFontSizePreset) {
@@ -298,8 +321,13 @@ class SettingsStateController(
             hapticEnabled = preferences.hapticEnabled,
             soundEnabled = preferences.soundEnabled,
             handwritingAutoShiftDelay = preferences.handwritingAutoShiftDelay,
-            themeMode = preferences.themeMode,
+            themeMode = preferences.themeMode.resolveForApi(sdkInt),
             keyboardHeightPreset = preferences.keyboardHeightPreset,
+            keyboardBottomPaddingDp = ImePreferences.clampBottomPaddingDp(
+                preferences.keyboardBottomPaddingDp,
+            ),
+            frostedSupported = sdkInt >= ThemeMode.FROSTED_MIN_API,
+            isCrossWindowBlurEnabled = blurEnabledProvider(),
             keyFontSizePreset = keyFontSizePreset,
             showKeyBorders = showKeyBorders,
             customThemeColors = customColors,

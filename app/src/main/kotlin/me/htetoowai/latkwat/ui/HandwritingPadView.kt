@@ -244,7 +244,6 @@ class HandwritingPadView(context: Context) : View(context) {
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
-        canvas.drawColor(theme.background)
 
         val w = width.toFloat()
         val h = height.toFloat()

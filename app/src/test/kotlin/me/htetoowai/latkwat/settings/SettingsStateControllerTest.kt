@@ -131,13 +131,45 @@ class SettingsStateControllerTest {
     }
 
     @Test
-    fun `resolveDarkTheme honors system dark mode, custom chrome fallback, and explicit overrides`() {
+    fun `resolveDarkTheme honors system dark mode, frosted variants, custom chrome fallback, and explicit overrides`() {
         assertFalse(resolveDarkTheme(ThemeMode.SYSTEM, isSystemDark = false))
         assertTrue(resolveDarkTheme(ThemeMode.SYSTEM, isSystemDark = true))
         assertFalse(resolveDarkTheme(ThemeMode.CUSTOM, isSystemDark = false))
         assertTrue(resolveDarkTheme(ThemeMode.CUSTOM, isSystemDark = true))
         assertTrue(resolveDarkTheme(ThemeMode.DARK, isSystemDark = false))
         assertFalse(resolveDarkTheme(ThemeMode.LIGHT, isSystemDark = true))
+        assertTrue(resolveDarkTheme(ThemeMode.FROSTED_DARK, isSystemDark = false))
+        assertFalse(resolveDarkTheme(ThemeMode.FROSTED_LIGHT, isSystemDark = true))
+    }
+
+    @Test
+    fun `frosted themes gate cleanly below API 31 and track blur plus bottom padding on API 31+`() {
+        val prefs30Dark = FakeImePreferences(themeMode = ThemeMode.FROSTED_DARK)
+        val controller30 = SettingsStateController(prefs30Dark, sdkInt = 30, blurEnabledProvider = { false })
+        assertFalse(controller30.uiState.frostedSupported)
+        assertEquals(ThemeMode.DARK, controller30.uiState.themeMode)
+        controller30.setThemeMode(ThemeMode.FROSTED_LIGHT)
+        assertEquals(ThemeMode.LIGHT, controller30.uiState.themeMode)
+        controller30.dispose()
+
+        val prefs31 = FakeImePreferences(themeMode = ThemeMode.SYSTEM)
+        val controller31 = SettingsStateController(prefs31, sdkInt = 31, blurEnabledProvider = { true })
+        assertTrue(controller31.uiState.frostedSupported)
+        assertTrue(controller31.uiState.isCrossWindowBlurEnabled)
+        controller31.setThemeMode(ThemeMode.FROSTED_DARK)
+        assertEquals(ThemeMode.FROSTED_DARK, controller31.uiState.themeMode)
+
+        controller31.setCrossWindowBlurEnabled(false)
+        assertFalse(controller31.uiState.isCrossWindowBlurEnabled)
+
+        controller31.setKeyboardBottomPaddingDp(18)
+        assertEquals(20, controller31.uiState.keyboardBottomPaddingDp)
+        assertEquals(20, prefs31.keyboardBottomPaddingDp)
+        controller31.setKeyboardBottomPaddingDp(72)
+        assertEquals(48, controller31.uiState.keyboardBottomPaddingDp)
+        controller31.setKeyboardBottomPaddingDp(-4)
+        assertEquals(0, controller31.uiState.keyboardBottomPaddingDp)
+        controller31.dispose()
     }
 
     @Test
@@ -332,6 +364,7 @@ class SettingsStateControllerTest {
     private class FakeImePreferences(
         themeMode: ThemeMode = ThemeMode.SYSTEM,
         keyboardHeightPreset: KeyboardHeightPreset = KeyboardHeightPreset.NORMAL,
+        keyboardBottomPaddingDp: Int = 0,
         numberBarVisible: Boolean = false,
         doubleSpacePeriodEnabled: Boolean = true,
         hapticEnabled: Boolean = true,
@@ -360,6 +393,12 @@ class SettingsStateControllerTest {
             set(value) {
                 field = value
                 notify(SharedPreferencesImePreferences.KEY_KEYBOARD_HEIGHT)
+            }
+
+        override var keyboardBottomPaddingDp: Int = keyboardBottomPaddingDp
+            set(value) {
+                field = value
+                notify(SharedPreferencesImePreferences.KEY_KEYBOARD_BOTTOM_PADDING_DP)
             }
 
         private var storedNumberBarVisible: Boolean = numberBarVisible

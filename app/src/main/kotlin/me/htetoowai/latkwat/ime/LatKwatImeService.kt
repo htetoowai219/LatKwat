@@ -5,16 +5,21 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.res.Configuration
+import android.graphics.Color
 import android.inputmethodservice.InputMethodService
 import android.os.Build
 import android.os.SystemClock
 import android.view.View
+import android.view.Window
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.view.inputmethod.InputMethodSubtype
+import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import java.io.File
 import java.util.Locale
+import java.util.function.Consumer
+import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -68,6 +73,7 @@ import me.htetoowai.latkwat.prefs.ThemeMode
 import me.htetoowai.latkwat.settings.SettingsActivity
 import me.htetoowai.latkwat.ui.ChangeKeyboardDialog
 import me.htetoowai.latkwat.ui.ChangeKeyboardModeItem
+import me.htetoowai.latkwat.ui.CrossWindowBlurCompat
 import me.htetoowai.latkwat.ui.ExternalImeFilter
 import me.htetoowai.latkwat.ui.HandwritingDownloadPromptView
 import me.htetoowai.latkwat.ui.HandwritingPadView
@@ -109,6 +115,9 @@ class LatKwatImeService : InputMethodService() {
     private var cachedShowKeyBorders: Boolean = true
     private var cachedQuickSwitchPair: QuickSwitchPair = QuickSwitchPair()
     private var changeKeyboardDialog: Dialog? = null
+    private var isCrossWindowBlurEnabled: Boolean = true
+    private var crossWindowBlurListener: Consumer<Boolean>? = null
+    private var lastDecorFitsSystemWindows: Boolean? = null
 
     private val handwritingModelListener: (HandwritingLanguage, HandwritingModelStatus) -> Unit =
         { language, status ->
@@ -264,6 +273,7 @@ class LatKwatImeService : InputMethodService() {
                 )
             }
             val otherKeyboards = ExternalImeFilter.loadOtherKeyboards(this@LatKwatImeService)
+            refreshCrossWindowBlurState()
             changeKeyboardDialog = ChangeKeyboardDialog.show(
                 context = this@LatKwatImeService,
                 imeWindowToken = token,
@@ -294,6 +304,7 @@ class LatKwatImeService : InputMethodService() {
                 onDismissed = {
                     changeKeyboardDialog = null
                 },
+                isCrossWindowBlurEnabled = isCrossWindowBlurEnabled,
             )
         }
 
@@ -508,6 +519,7 @@ class LatKwatImeService : InputMethodService() {
         super.onCreate()
         preferences = SharedPreferencesImePreferences(this)
         preferences.registerListener(preferenceListener)
+        initCrossWindowBlurTracking()
         val customThemeRepository = CustomThemeRegistry.get(this)
         serviceScope.launch {
             customThemeRepository.customColorsFlow.collect { customColors ->
@@ -610,6 +622,7 @@ class LatKwatImeService : InputMethodService() {
             }
         }
         imeContainerView = container
+        lastDecorFitsSystemWindows = null
         container.setSurfaceMode(surfaceMode)
         applyPreferenceFlags()
         renderKeyboard()
@@ -794,6 +807,23 @@ class LatKwatImeService : InputMethodService() {
         renderKeyboard()
     }
 
+    override fun onConfigureWindow(
+        win: Window,
+        isFullscreen: Boolean,
+        isCandidatesOnly: Boolean,
+    ) {
+        super.onConfigureWindow(win, isFullscreen, isCandidatesOnly)
+        if (!::preferences.isInitialized) return
+        val (effectiveThemeMode, theme) = resolveCurrentTheme()
+        applyImeWindowStyle(
+            imeWindow = win,
+            anchorView = imeContainerView ?: win.decorView,
+            effectiveThemeMode = effectiveThemeMode,
+            theme = theme,
+            isFullscreen = isFullscreen,
+        )
+    }
+
     override fun onDestroy() {
         dismissChangeKeyboardDialog()
         serviceScope.cancel()
@@ -808,6 +838,9 @@ class LatKwatImeService : InputMethodService() {
         kanjiDictionaryStore?.close()
         kanjiDictionaryStore = null
         imeContainerView?.cancelTransientInteractions()
+        imeContainerView = null
+        lastDecorFitsSystemWindows = null
+        unregisterCrossWindowBlurTracking()
         if (::preferences.isInitialized) {
             preferences.unregisterListener(preferenceListener)
         }
@@ -993,15 +1026,54 @@ class LatKwatImeService : InputMethodService() {
         )
     }
 
-    private fun renderKeyboard() {
-        val container = imeContainerView ?: return
-        val engine = registry.activeEngine(keyboardState.activeEngineId)
-        val layout = injectHoldGlobePopups(engine.getLayout(keyboardState, editorContext))
+    private fun resolveCurrentTheme(): Pair<ThemeMode, KeyboardTheme> {
+        refreshCrossWindowBlurState()
+        val effectiveThemeMode = preferences.themeMode.resolveForApi()
         val theme = KeyboardTheme.fromConfiguration(
             configuration = resources.configuration,
-            themeMode = preferences.themeMode,
+            themeMode = effectiveThemeMode,
             customColors = cachedCustomColors,
+            isCrossWindowBlurEnabled = isCrossWindowBlurEnabled,
         )
+        return effectiveThemeMode to theme
+    }
+
+    private fun applyImeWindowStyle(
+        imeWindow: Window,
+        anchorView: View,
+        effectiveThemeMode: ThemeMode,
+        theme: KeyboardTheme,
+        isFullscreen: Boolean,
+    ) {
+        if (lastDecorFitsSystemWindows != isFullscreen) {
+            lastDecorFitsSystemWindows = isFullscreen
+            WindowCompat.setDecorFitsSystemWindows(imeWindow, isFullscreen)
+            imeContainerView?.let(ViewCompat::requestApplyInsets)
+        }
+        @Suppress("DEPRECATION")
+        imeWindow.navigationBarColor = Color.TRANSPARENT
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            imeWindow.isNavigationBarContrastEnforced = false
+        }
+        WindowCompat.getInsetsController(imeWindow, anchorView).isAppearanceLightNavigationBars =
+            theme.isLightBackground()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val blurActive = effectiveThemeMode.isFrosted && isCrossWindowBlurEnabled
+            val blurRadiusPx =
+                (KeyboardTheme.FROSTED_BLUR_RADIUS_DP * resources.displayMetrics.density).roundToInt()
+            CrossWindowBlurCompat.applyImeWindowBlur(
+                window = imeWindow,
+                blurEnabled = blurActive,
+                blurRadiusPx = blurRadiusPx,
+            )
+        }
+    }
+
+    private fun renderKeyboard() {
+        val container = imeContainerView ?: return
+        val (effectiveThemeMode, theme) = resolveCurrentTheme()
+        val engine = registry.activeEngine(keyboardState.activeEngineId)
+        val layout = injectHoldGlobePopups(engine.getLayout(keyboardState, editorContext))
         val hwLang = activeHandwritingLanguage()
         container.updateState(
             layout = layout,
@@ -1011,13 +1083,44 @@ class LatKwatImeService : InputMethodService() {
             heightPreset = preferences.keyboardHeightPreset,
             keyFontSizePreset = cachedKeyFontSizePreset,
             showKeyBorders = cachedShowKeyBorders,
+            bottomPaddingDp = preferences.keyboardBottomPaddingDp,
             handwritingLanguage = hwLang,
             handwritingModelStatus = handwritingModelManager.getCachedStatus(hwLang),
         )
         window?.window?.let { imeWindow ->
-            WindowCompat.getInsetsController(imeWindow, container).isAppearanceLightNavigationBars =
-                theme.isLightBackground()
+            applyImeWindowStyle(
+                imeWindow = imeWindow,
+                anchorView = container,
+                effectiveThemeMode = effectiveThemeMode,
+                theme = theme,
+                isFullscreen = isFullscreenMode,
+            )
         }
+    }
+
+    private fun initCrossWindowBlurTracking() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
+        refreshCrossWindowBlurState()
+        val listener = Consumer<Boolean> { enabled ->
+            if (crossWindowBlurListener == null) return@Consumer
+            if (isCrossWindowBlurEnabled != enabled) {
+                isCrossWindowBlurEnabled = enabled
+                renderKeyboard()
+            }
+        }
+        crossWindowBlurListener = CrossWindowBlurCompat.registerListener(this, listener)
+    }
+
+    private fun refreshCrossWindowBlurState() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            isCrossWindowBlurEnabled = CrossWindowBlurCompat.isBlurEnabled(this)
+        }
+    }
+
+    private fun unregisterCrossWindowBlurTracking() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
+        CrossWindowBlurCompat.unregisterListener(this, crossWindowBlurListener)
+        crossWindowBlurListener = null
     }
 
     private fun syncSystemSubtype(targetEngineId: String, localeTag: String) {

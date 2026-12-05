@@ -220,6 +220,7 @@ class LatKwatMultiScriptTest {
         val stubPrefs = object : ImePreferences {
             override var themeMode: ThemeMode = ThemeMode.DARK
             override var keyboardHeightPreset: KeyboardHeightPreset = KeyboardHeightPreset.TALL
+            override var keyboardBottomPaddingDp: Int = 0
             override var numberBarVisible: Boolean = true
             override var hapticEnabled: Boolean = false
             override var soundEnabled: Boolean = true

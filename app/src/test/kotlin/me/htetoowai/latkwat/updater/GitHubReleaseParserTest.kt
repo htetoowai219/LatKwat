@@ -7,7 +7,7 @@ import org.junit.Test
 
 class GitHubReleaseParserTest {
 
-    private val proxyUrl = "https://latkwat-proxy.latkwat-proxy.workers.dev/"
+    private val proxyUrl = "https://dl.htetoowai.me/"
 
     @Test
     fun `parses standard release JSON, prefers universal release apk, and builds proxy URL`() {
@@ -47,7 +47,7 @@ class GitHubReleaseParserTest {
         assertEquals("LatKwat-0.4.1-universal-release.apk", available.apkAssetName)
         assertEquals(9500123L, available.apkSizeBytes)
         assertEquals(
-            "https://latkwat-proxy.latkwat-proxy.workers.dev/download/v0.4.1/LatKwat-0.4.1-universal-release.apk",
+            "https://dl.htetoowai.me/download/v0.4.1/LatKwat-0.4.1-universal-release.apk",
             available.downloadUrl,
         )
         assertEquals("## What's New\r\n- Added updater & \"Romaji\" polish!", available.releaseNotes)
@@ -80,7 +80,7 @@ class GitHubReleaseParserTest {
         assertNotNull(available)
         assertNull(available!!.apkSizeBytes)
         assertEquals(
-            "https://latkwat-proxy.latkwat-proxy.workers.dev/download/v0.10.0/LatKwat-v0.10.0.apk",
+            "https://dl.htetoowai.me/download/v0.10.0/LatKwat-v0.10.0.apk",
             available.downloadUrl,
         )
     }

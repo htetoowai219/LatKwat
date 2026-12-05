@@ -41,6 +41,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.compose.ui.res.stringResource
@@ -185,7 +186,9 @@ object ChangeKeyboardDialog {
         onSelectHandwriting: () -> Unit,
         onSelectExternalIme: (String) -> Unit,
         onDismissed: () -> Unit,
+        isCrossWindowBlurEnabled: Boolean = true,
     ): Dialog? {
+        val resolvedMode = themeMode.resolveForApi()
         val lifecycleOwner = ImeDialogLifecycleOwner()
         val dialog = Dialog(context)
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
@@ -195,7 +198,24 @@ object ChangeKeyboardDialog {
             setViewTreeLifecycleOwner(lifecycleOwner)
             setViewTreeSavedStateRegistryOwner(lifecycleOwner)
             setContent {
-                LatKwatSettingsTheme(themeMode = themeMode) {
+                LatKwatSettingsTheme(themeMode = resolvedMode) {
+                    val cardSurfaceColor = when (resolvedMode) {
+                        ThemeMode.FROSTED_DARK -> Color(
+                            if (isCrossWindowBlurEnabled) {
+                                KeyboardTheme.FrostedDark.popupBackground
+                            } else {
+                                KeyboardTheme.FrostedDarkOpaque.popupBackground
+                            },
+                        )
+                        ThemeMode.FROSTED_LIGHT -> Color(
+                            if (isCrossWindowBlurEnabled) {
+                                KeyboardTheme.FrostedLight.popupBackground
+                            } else {
+                                KeyboardTheme.FrostedLightOpaque.popupBackground
+                            },
+                        )
+                        else -> MaterialTheme.colorScheme.surfaceContainerHigh
+                    }
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -208,6 +228,7 @@ object ChangeKeyboardDialog {
                         contentAlignment = Alignment.Center,
                     ) {
                         ChangeKeyboardCard(
+                            cardSurfaceColor = cardSurfaceColor,
                             internalModes = internalModes,
                             activeEngineId = activeEngineId,
                             isHandwritingActive = isHandwritingActive,
@@ -269,6 +290,7 @@ object ChangeKeyboardDialog {
 
 @Composable
 private fun ChangeKeyboardCard(
+    cardSurfaceColor: Color,
     internalModes: List<ChangeKeyboardModeItem>,
     activeEngineId: String,
     isHandwritingActive: Boolean,
@@ -293,7 +315,7 @@ private fun ChangeKeyboardCard(
                 onClick = {},
             ),
         shape = RoundedCornerShape(24.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        color = cardSurfaceColor,
         shadowElevation = 0.dp,
         tonalElevation = 0.dp,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)),

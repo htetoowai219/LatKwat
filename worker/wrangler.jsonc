@@ -4,6 +4,12 @@
   "main": "src/index.ts",
   "compatibility_date": "2026-12-04",
   "compatibility_flags": ["nodejs_compat"],
+  "routes": [
+    {
+      "pattern": "dl.htetoowai.me",
+      "custom_domain": true
+    }
+  ],
   "observability": {
     "enabled": true,
     "logs": {

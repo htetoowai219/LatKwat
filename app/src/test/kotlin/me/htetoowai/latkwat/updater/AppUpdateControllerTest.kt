@@ -260,7 +260,7 @@ class AppUpdateControllerTest {
             releaseNotes = "Newer",
             apkAssetName = "LatKwat-0.4.2-release.apk",
             apkSizeBytes = 10_000_000L,
-            downloadUrl = "https://latkwat-proxy.latkwat-proxy.workers.dev/download/v0.4.2/LatKwat-0.4.2-release.apk",
+            downloadUrl = "https://dl.htetoowai.me/download/v0.4.2/LatKwat-0.4.2-release.apk",
         )
         var nextResult: LatestReleaseCheckResult = LatestReleaseCheckResult.UpdateAvailable(oldRelease)
 
@@ -357,7 +357,7 @@ class AppUpdateControllerTest {
     }
 
     private fun sampleAvailableRelease(
-        downloadUrl: String = "https://latkwat-proxy.latkwat-proxy.workers.dev/download/v0.4.1/LatKwat-0.4.1-release.apk",
+        downloadUrl: String = "https://dl.htetoowai.me/download/v0.4.1/LatKwat-0.4.1-release.apk",
     ) = AvailableRelease(
         tagName = "v0.4.1",
         version = ReleaseVersion(0, 4, 1),

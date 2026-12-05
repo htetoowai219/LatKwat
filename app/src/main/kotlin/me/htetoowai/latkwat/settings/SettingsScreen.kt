@@ -118,6 +118,7 @@ fun SettingsScreen(
     onHandwritingAutoShiftDelaySelected: (HandwritingAutoShiftDelay) -> Unit = {},
     onThemeModeSelected: (ThemeMode) -> Unit,
     onKeyboardHeightSelected: (KeyboardHeightPreset) -> Unit,
+    onKeyboardBottomPaddingChanged: (Int) -> Unit = {},
     onKeyFontSizeSelected: (KeyFontSizePreset) -> Unit = {},
     onShowKeyBordersChanged: (Boolean) -> Unit = {},
     onUpdateCustomColor: (CustomThemeColorSlot, Int) -> Unit = { _, _ -> },
@@ -289,6 +290,7 @@ fun SettingsScreen(
                     SettingsTab.THEMES -> ThemeTab(
                         uiState = uiState,
                         onKeyboardHeightSelected = onKeyboardHeightSelected,
+                        onKeyboardBottomPaddingChanged = onKeyboardBottomPaddingChanged,
                         onKeyFontSizeSelected = onKeyFontSizeSelected,
                         onShowKeyBordersChanged = onShowKeyBordersChanged,
                         onThemeModeSelected = onThemeModeSelected,

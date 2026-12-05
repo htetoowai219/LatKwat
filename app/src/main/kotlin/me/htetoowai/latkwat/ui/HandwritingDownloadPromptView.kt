@@ -171,7 +171,6 @@ class HandwritingDownloadPromptView(context: Context) : FrameLayout(context) {
     }
 
     private fun applyTheme() {
-        setBackgroundColor(currentTheme.background)
         titleView.setTextColor(currentTheme.keyText)
         subtitleView.setTextColor(currentTheme.hintText)
         progressBar.indeterminateTintList = ColorStateList.valueOf(currentTheme.keyText)

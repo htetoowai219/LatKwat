@@ -30,7 +30,7 @@ val rawProxyBaseUrl = (providers.gradleProperty("latkwat.proxyBaseUrl").orNull
     ?: System.getenv("LATKWAT_PROXY_BASE_URL"))
     ?.trim()
     ?.takeIf { it.isNotEmpty() }
-    ?: "https://latkwat-proxy.latkwat-proxy.workers.dev"
+    ?: "https://dl.htetoowai.me"
 val proxyBaseUrl = rawProxyBaseUrl.trimEnd('/')
 val escapedProxyBaseUrl = proxyBaseUrl.replace("\\", "\\\\").replace("\"", "\\\"")
 
@@ -42,8 +42,8 @@ android {
         applicationId = "me.htetoowai.latkwat"
         minSdk = 26
         targetSdk = 35
-        versionCode = 6
-        versionName = "0.4.1"
+        versionCode = 7
+        versionName = "0.4.2"
         buildConfigField("String", "PROXY_BASE_URL", "\"$escapedProxyBaseUrl\"")
     }
 

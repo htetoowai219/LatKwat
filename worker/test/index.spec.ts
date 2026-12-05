@@ -20,7 +20,7 @@ describe("LatKwat Cloudflare download proxy", () => {
   it("rejects non-GET/HEAD methods with 405 and Allow header without calling upstream", async () => {
     const fetchSpy = vi.spyOn(globalThis, "fetch");
 
-    const response = await exports.default.fetch("https://latkwat-proxy.example.workers.dev/latest", {
+    const response = await exports.default.fetch("https://dl.htetoowai.me/latest", {
       method: "POST",
     });
 
@@ -34,21 +34,21 @@ describe("LatKwat Cloudflare download proxy", () => {
     const fetchSpy = vi.spyOn(globalThis, "fetch");
 
     const badRequests: Array<{ url: string; expectedStatus: number }> = [
-      { url: "https://latkwat-proxy.example.workers.dev/unknown", expectedStatus: 404 },
-      { url: "https://latkwat-proxy.example.workers.dev/latest/", expectedStatus: 404 },
-      { url: "https://latkwat-proxy.example.workers.dev/latest?repo=other/repo", expectedStatus: 400 },
-      { url: "https://latkwat-proxy.example.workers.dev/download/owner/repo/file.gz", expectedStatus: 400 },
-      { url: "https://latkwat-proxy.example.workers.dev/download/../other/file.gz", expectedStatus: 404 },
-      { url: "https://latkwat-proxy.example.workers.dev/download/%2e%2e/file.gz", expectedStatus: 404 },
-      { url: "https://latkwat-proxy.example.workers.dev/download/v1..v2/file.gz", expectedStatus: 400 },
-      { url: "https://latkwat-proxy.example.workers.dev/download/dict-ja-v1/..", expectedStatus: 400 },
-      { url: "https://latkwat-proxy.example.workers.dev/download/./file.gz", expectedStatus: 400 },
-      { url: "https://latkwat-proxy.example.workers.dev/download/dict%2fja/file.gz", expectedStatus: 400 },
-      { url: "https://latkwat-proxy.example.workers.dev/download/dict%5cja/file.gz", expectedStatus: 400 },
-      { url: "https://latkwat-proxy.example.workers.dev/download/only-tag", expectedStatus: 400 },
-      { url: "https://latkwat-proxy.example.workers.dev/download/v1.0/bad$file.gz", expectedStatus: 400 },
+      { url: "https://dl.htetoowai.me/unknown", expectedStatus: 404 },
+      { url: "https://dl.htetoowai.me/latest/", expectedStatus: 404 },
+      { url: "https://dl.htetoowai.me/latest?repo=other/repo", expectedStatus: 400 },
+      { url: "https://dl.htetoowai.me/download/owner/repo/file.gz", expectedStatus: 400 },
+      { url: "https://dl.htetoowai.me/download/../other/file.gz", expectedStatus: 404 },
+      { url: "https://dl.htetoowai.me/download/%2e%2e/file.gz", expectedStatus: 404 },
+      { url: "https://dl.htetoowai.me/download/v1..v2/file.gz", expectedStatus: 400 },
+      { url: "https://dl.htetoowai.me/download/dict-ja-v1/..", expectedStatus: 400 },
+      { url: "https://dl.htetoowai.me/download/./file.gz", expectedStatus: 400 },
+      { url: "https://dl.htetoowai.me/download/dict%2fja/file.gz", expectedStatus: 400 },
+      { url: "https://dl.htetoowai.me/download/dict%5cja/file.gz", expectedStatus: 400 },
+      { url: "https://dl.htetoowai.me/download/only-tag", expectedStatus: 400 },
+      { url: "https://dl.htetoowai.me/download/v1.0/bad$file.gz", expectedStatus: 400 },
       {
-        url: "https://latkwat-proxy.example.workers.dev/download/dict-ja-v1/ja_kanji_v1.db.gz?url=https://evil.test",
+        url: "https://dl.htetoowai.me/download/dict-ja-v1/ja_kanji_v1.db.gz?url=https://evil.test",
         expectedStatus: 400,
       },
     ];
@@ -61,7 +61,7 @@ describe("LatKwat Cloudflare download proxy", () => {
     expect(fetchSpy).not.toHaveBeenCalled();
   });
 
-  it("proxies GET /latest pass-through JSON from locked repo and caches 200 OK for 300s", async () => {
+  it("proxies GET /latest JSON, rewrites asset URLs to request origin, and caches 200 OK for 300s", async () => {
     const releasePayload = {
       tag_name: "v0.4.1",
       name: "LatKwat v0.4.1",
@@ -74,6 +74,16 @@ describe("LatKwat Cloudflare download proxy", () => {
           size: 12345678,
           browser_download_url:
             "https://github.com/htetoowai219/LatKwat/releases/download/v0.4.1/LatKwat-v0.4.1.apk",
+        },
+      ],
+    };
+    const expectedRewrittenPayload = {
+      ...releasePayload,
+      assets: [
+        {
+          name: "LatKwat-v0.4.1.apk",
+          size: 12345678,
+          browser_download_url: "https://dl.htetoowai.me/download/v0.4.1/LatKwat-v0.4.1.apk",
         },
       ],
     };
@@ -93,17 +103,18 @@ describe("LatKwat Cloudflare download proxy", () => {
       });
     });
 
-    const first = await exports.default.fetch("https://latkwat-proxy.example.workers.dev/latest");
+    const first = await exports.default.fetch("https://dl.htetoowai.me/latest");
     expect(first.status).toBe(200);
     expect(first.headers.get("Cache-Control")).toBe("public, max-age=300");
     expect(first.headers.get("Content-Type")).toBe("application/json; charset=utf-8");
-    expect(await first.json()).toEqual(releasePayload);
+    expect(first.headers.get("ETag")).toBeNull();
+    expect(await first.json()).toEqual(expectedRewrittenPayload);
 
-    const second = await exports.default.fetch("https://latkwat-proxy.example.workers.dev/latest");
+    const second = await exports.default.fetch("https://dl.htetoowai.me/latest");
     expect(second.status).toBe(200);
-    expect(await second.json()).toEqual(releasePayload);
+    expect(await second.json()).toEqual(expectedRewrittenPayload);
 
-    const head = await exports.default.fetch("https://latkwat-proxy.example.workers.dev/latest", {
+    const head = await exports.default.fetch("https://dl.htetoowai.me/latest", {
       method: "HEAD",
     });
     expect(head.status).toBe(200);
@@ -115,12 +126,12 @@ describe("LatKwat Cloudflare download proxy", () => {
     vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
       new Response(JSON.stringify({ message: "Not Found" }), { status: 404 }),
     );
-    const notFound = await exports.default.fetch("https://latkwat-proxy.uncached1.workers.dev/latest");
+    const notFound = await exports.default.fetch("https://dl-uncached1.htetoowai.me/latest");
     expect(notFound.status).toBe(404);
     expect(await notFound.json()).toEqual({ error: "No published release found" });
 
     vi.spyOn(globalThis, "fetch").mockRejectedValueOnce(new Error("connect ETIMEDOUT"));
-    const networkFailure = await exports.default.fetch("https://latkwat-proxy.uncached2.workers.dev/latest");
+    const networkFailure = await exports.default.fetch("https://dl-uncached2.htetoowai.me/latest");
     expect(networkFailure.status).toBe(502);
     expect(await networkFailure.json()).toEqual({ error: "Upstream GitHub API request failed" });
 
@@ -154,7 +165,7 @@ describe("LatKwat Cloudflare download proxy", () => {
       return new Response("unexpected", { status: 500 });
     });
 
-    const fallbackOk = await exports.default.fetch("https://latkwat-proxy.uncached3.workers.dev/latest");
+    const fallbackOk = await exports.default.fetch("https://dl-uncached3.htetoowai.me/latest");
     expect(fallbackOk.status).toBe(200);
     expect(fallbackOk.headers.get("Cache-Control")).toBe("public, max-age=300");
     expect(await fallbackOk.json()).toEqual({
@@ -169,7 +180,7 @@ describe("LatKwat Cloudflare download proxy", () => {
         {
           name: "LatKwat-v0.4.0.apk",
           browser_download_url:
-            "https://github.com/htetoowai219/LatKwat/releases/download/v0.4.0/LatKwat-v0.4.0.apk",
+            "https://dl-uncached3.htetoowai.me/download/v0.4.0/LatKwat-v0.4.0.apk",
         },
       ],
     });
@@ -188,10 +199,22 @@ describe("LatKwat Cloudflare download proxy", () => {
       throw new Error("assets page network error");
     });
 
-    const fallbackAssetsErr = await exports.default.fetch("https://latkwat-proxy.uncached4.workers.dev/latest");
+    const fallbackAssetsErr = await exports.default.fetch("https://dl-uncached4.htetoowai.me/latest");
     expect(fallbackAssetsErr.status).toBe(502);
     expect(await fallbackAssetsErr.json()).toEqual({
       error: "Upstream GitHub assets request failed",
+    });
+
+    vi.spyOn(globalThis, "fetch").mockImplementationOnce(async () =>
+      new Response("{invalid-json", {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      }),
+    );
+    const invalidJson = await exports.default.fetch("https://dl-uncached5.htetoowai.me/latest");
+    expect(invalidJson.status).toBe(502);
+    expect(await invalidJson.json()).toEqual({
+      error: "Invalid upstream GitHub API JSON",
     });
   });
 
@@ -243,7 +266,7 @@ describe("LatKwat Cloudflare download proxy", () => {
     });
 
     const getRes = await exports.default.fetch(
-      "https://latkwat-proxy.example.workers.dev/download/dict-ja-v1/ja_kanji_v1.db.gz",
+      "https://dl.htetoowai.me/download/dict-ja-v1/ja_kanji_v1.db.gz",
     );
     expect(getRes.status).toBe(200);
     expect(getRes.headers.get("Content-Length")).toBe(String(payloadBytes.byteLength));
@@ -253,7 +276,7 @@ describe("LatKwat Cloudflare download proxy", () => {
     expect(new Uint8Array(await getRes.arrayBuffer())).toEqual(payloadBytes);
 
     const headRes = await exports.default.fetch(
-      "https://latkwat-proxy.example.workers.dev/download/dict-ja-v1/ja_kanji_v1.db.gz",
+      "https://dl.htetoowai.me/download/dict-ja-v1/ja_kanji_v1.db.gz",
       { method: "HEAD" },
     );
     expect(headRes.status).toBe(200);
@@ -261,7 +284,7 @@ describe("LatKwat Cloudflare download proxy", () => {
     expect(await headRes.text()).toBe("");
 
     const rangeRes = await exports.default.fetch(
-      "https://latkwat-proxy.example.workers.dev/download/dict-ja-v1/ja_kanji_v1.db.gz",
+      "https://dl.htetoowai.me/download/dict-ja-v1/ja_kanji_v1.db.gz",
       { headers: { Range: "bytes=0-3" } },
     );
     expect(rangeRes.status).toBe(206);
@@ -279,7 +302,7 @@ describe("LatKwat Cloudflare download proxy", () => {
     );
 
     const evilRedirect = await exports.default.fetch(
-      "https://latkwat-proxy.example.workers.dev/download/dict-ja-v1/ja_kanji_v1.db.gz",
+      "https://dl.htetoowai.me/download/dict-ja-v1/ja_kanji_v1.db.gz",
     );
     expect(evilRedirect.status).toBe(502);
     expect(await evilRedirect.json()).toEqual({
@@ -294,7 +317,7 @@ describe("LatKwat Cloudflare download proxy", () => {
     );
 
     const insecureRedirect = await exports.default.fetch(
-      "https://latkwat-proxy.example.workers.dev/download/dict-ja-v1/ja_kanji_v1.db.gz",
+      "https://dl.htetoowai.me/download/dict-ja-v1/ja_kanji_v1.db.gz",
     );
     expect(insecureRedirect.status).toBe(502);
     expect(await insecureRedirect.json()).toEqual({
@@ -309,7 +332,7 @@ describe("LatKwat Cloudflare download proxy", () => {
     );
 
     const tooManyRedirects = await exports.default.fetch(
-      "https://latkwat-proxy.example.workers.dev/download/dict-ja-v1/ja_kanji_v1.db.gz",
+      "https://dl.htetoowai.me/download/dict-ja-v1/ja_kanji_v1.db.gz",
     );
     expect(tooManyRedirects.status).toBe(502);
     expect(await tooManyRedirects.json()).toEqual({

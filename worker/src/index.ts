@@ -158,9 +158,41 @@ function extractBodyContentHtml(tagHtml: string): string {
   return tagHtml.slice(contentStart);
 }
 
+function buildProxiedDownloadUrl(origin: string, tag: string, assetName: string): string {
+  return `${origin}/download/${encodeURIComponent(tag)}/${encodeURIComponent(assetName)}`;
+}
+
+function rewriteReleaseAssetUrls(payload: unknown, origin: string): unknown {
+  if (payload === null || typeof payload !== "object" || Array.isArray(payload)) {
+    return payload;
+  }
+  const record = payload as Record<string, unknown>;
+  if (typeof record.tag_name !== "string" || record.tag_name.length === 0 || !Array.isArray(record.assets)) {
+    return payload;
+  }
+  const tag = record.tag_name;
+  return {
+    ...record,
+    assets: record.assets.map((asset) => {
+      if (asset === null || typeof asset !== "object" || Array.isArray(asset)) {
+        return asset;
+      }
+      const assetRecord = asset as Record<string, unknown>;
+      if (typeof assetRecord.name !== "string" || assetRecord.name.length === 0) {
+        return asset;
+      }
+      return {
+        ...assetRecord,
+        browser_download_url: buildProxiedDownloadUrl(origin, tag, assetRecord.name),
+      };
+    }),
+  };
+}
+
 async function fetchLatestViaWebFallback(
   owner: string,
   repo: string,
+  origin: string,
 ): Promise<Response> {
   const latestRedirectUrl = `https://github.com/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/releases/latest`;
   let redirectRes: Response;
@@ -277,7 +309,7 @@ async function fetchLatestViaWebFallback(
     seenNames.add(assetName);
     assets.push({
       name: assetName,
-      browser_download_url: `https://github.com${match[1]}`,
+      browser_download_url: buildProxiedDownloadUrl(origin, tag, assetName),
     });
   }
 
@@ -361,7 +393,7 @@ async function handleLatest(
         upstreamUrl,
         upstreamStatus,
       });
-      const fallbackResponse = await fetchLatestViaWebFallback(owner, repo);
+      const fallbackResponse = await fetchLatestViaWebFallback(owner, repo, requestUrl.origin);
       if (fallbackResponse.status === 200) {
         if (request.method === "HEAD") {
           const fallbackHeaders = new Headers(fallbackResponse.headers);
@@ -384,20 +416,29 @@ async function handleLatest(
     });
   }
 
+  let upstreamPayload: unknown;
+  try {
+    upstreamPayload = await upstreamResponse.json();
+  } catch (error) {
+    logJson("error", {
+      event: "latest_upstream_json_parse_error",
+      upstreamUrl,
+      error: error instanceof Error ? error.message : String(error),
+    });
+    return jsonResponse(502, { error: "Invalid upstream GitHub API JSON" });
+  }
+
+  const rewrittenBody = JSON.stringify(rewriteReleaseAssetUrls(upstreamPayload, requestUrl.origin));
   const headers = new Headers({
     "Content-Type": "application/json; charset=utf-8",
     "Cache-Control": `public, max-age=${LATEST_CACHE_TTL_SECONDS}`,
   });
-  const etag = upstreamResponse.headers.get("ETag");
-  if (etag) {
-    headers.set("ETag", etag);
-  }
   const lastModified = upstreamResponse.headers.get("Last-Modified");
   if (lastModified) {
     headers.set("Last-Modified", lastModified);
   }
 
-  const cacheableResponse = new Response(upstreamResponse.body, {
+  const cacheableResponse = new Response(rewrittenBody, {
     status: 200,
     headers,
   });

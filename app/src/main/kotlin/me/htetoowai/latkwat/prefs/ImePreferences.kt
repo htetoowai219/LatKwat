@@ -2,17 +2,35 @@ package me.htetoowai.latkwat.prefs
 
 import android.content.Context
 import android.content.SharedPreferences
+import android.os.Build
 import me.htetoowai.latkwat.core.BurmeseTypingStyle
 
-/** Theme preference controlling light/dark/custom keyboard palette selection. */
+/** Theme preference controlling light/dark/frosted/custom keyboard palette selection. */
 enum class ThemeMode {
     SYSTEM,
     DARK,
     LIGHT,
+    FROSTED_DARK,
+    FROSTED_LIGHT,
     CUSTOM,
     ;
 
+    /** Whether this mode uses Android 12+ cross-window frosted glass blur. */
+    val isFrosted: Boolean
+        get() = this == FROSTED_DARK || this == FROSTED_LIGHT
+
+    /** Resolves frosted modes to Dark/Light on unsupported Android 11 and below devices. */
+    fun resolveForApi(sdkInt: Int = Build.VERSION.SDK_INT): ThemeMode =
+        when {
+            sdkInt >= FROSTED_MIN_API -> this
+            this == FROSTED_DARK -> DARK
+            this == FROSTED_LIGHT -> LIGHT
+            else -> this
+        }
+
     companion object {
+        const val FROSTED_MIN_API = 31
+
         fun fromStored(value: String?): ThemeMode =
             entries.firstOrNull { it.name == value } ?: SYSTEM
     }
@@ -52,6 +70,7 @@ enum class HandwritingAutoShiftDelay(val delayMs: Long?) {
 interface ImePreferences {
     var themeMode: ThemeMode
     var keyboardHeightPreset: KeyboardHeightPreset
+    var keyboardBottomPaddingDp: Int
     var numberBarVisible: Boolean
     var hapticEnabled: Boolean
     var soundEnabled: Boolean
@@ -64,13 +83,36 @@ interface ImePreferences {
 
     fun registerListener(listener: (key: String) -> Unit)
     fun unregisterListener(listener: (key: String) -> Unit)
+
+    companion object {
+        const val MIN_BOTTOM_PADDING_DP = 0
+        const val MAX_BOTTOM_PADDING_DP = 48
+        const val BOTTOM_PADDING_STEP_DP = 4
+        const val DEFAULT_BOTTOM_PADDING_DP = 0
+
+        /** Clamps and snaps optional keyboard bottom padding to 0..48dp in 4dp steps. */
+        fun clampBottomPaddingDp(valueDp: Int): Int {
+            val clamped = valueDp.coerceIn(MIN_BOTTOM_PADDING_DP, MAX_BOTTOM_PADDING_DP)
+            val snappedSteps = (clamped + BOTTOM_PADDING_STEP_DP / 2) / BOTTOM_PADDING_STEP_DP
+            return (snappedSteps * BOTTOM_PADDING_STEP_DP)
+                .coerceIn(MIN_BOTTOM_PADDING_DP, MAX_BOTTOM_PADDING_DP)
+        }
+    }
 }
 
 /** Synchronous [SharedPreferences] implementation for zero-flicker IME startup. */
-class SharedPreferencesImePreferences(context: Context) : ImePreferences {
+class SharedPreferencesImePreferences internal constructor(
+    private val prefs: SharedPreferences,
+    private val sdkInt: Int = Build.VERSION.SDK_INT,
+) : ImePreferences {
 
-    private val prefs: SharedPreferences =
-        context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    constructor(
+        context: Context,
+        sdkInt: Int = Build.VERSION.SDK_INT,
+    ) : this(
+        prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE),
+        sdkInt = sdkInt,
+    )
 
     private val listeners = linkedSetOf<(String) -> Unit>()
 
@@ -87,6 +129,7 @@ class SharedPreferencesImePreferences(context: Context) : ImePreferences {
 
     override var themeMode: ThemeMode
         get() = ThemeMode.fromStored(prefs.getString(KEY_THEME_MODE, ThemeMode.SYSTEM.name))
+            .resolveForApi(sdkInt)
         set(value) {
             prefs.edit().putString(KEY_THEME_MODE, value.name).apply()
         }
@@ -97,6 +140,16 @@ class SharedPreferencesImePreferences(context: Context) : ImePreferences {
         )
         set(value) {
             prefs.edit().putString(KEY_KEYBOARD_HEIGHT, value.name).apply()
+        }
+
+    override var keyboardBottomPaddingDp: Int
+        get() = ImePreferences.clampBottomPaddingDp(
+            prefs.getInt(KEY_KEYBOARD_BOTTOM_PADDING_DP, ImePreferences.DEFAULT_BOTTOM_PADDING_DP),
+        )
+        set(value) {
+            prefs.edit()
+                .putInt(KEY_KEYBOARD_BOTTOM_PADDING_DP, ImePreferences.clampBottomPaddingDp(value))
+                .apply()
         }
 
     override var numberBarVisible: Boolean
@@ -170,6 +223,7 @@ class SharedPreferencesImePreferences(context: Context) : ImePreferences {
         const val PREFS_NAME = "latkwat_prefs"
         const val KEY_THEME_MODE = "pref_theme_mode"
         const val KEY_KEYBOARD_HEIGHT = "pref_keyboard_height"
+        const val KEY_KEYBOARD_BOTTOM_PADDING_DP = "pref_keyboard_bottom_padding_dp"
         const val KEY_NUMBER_BAR_VISIBLE = "pref_number_bar_visible"
         const val KEY_HAPTIC_ENABLED = "pref_haptic_enabled"
         const val KEY_SOUND_ENABLED = "pref_sound_enabled"

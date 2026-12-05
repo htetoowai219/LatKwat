@@ -24,6 +24,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -34,9 +35,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import kotlin.math.roundToInt
 import me.htetoowai.latkwat.R
 import me.htetoowai.latkwat.prefs.CustomThemeColorSlot
 import me.htetoowai.latkwat.prefs.CustomThemeColors
+import me.htetoowai.latkwat.prefs.ImePreferences
 import me.htetoowai.latkwat.prefs.KeyFontSizePreset
 import me.htetoowai.latkwat.prefs.KeyboardHeightPreset
 import me.htetoowai.latkwat.prefs.ThemeMode
@@ -54,11 +57,12 @@ private val KeyFontSizeOptions = listOf(
     KeyFontSizePreset.LARGE to R.string.key_font_size_large,
 )
 
-/** Themes tab: pinned Live Keyboard Preview, 2x2 visual theme grid, custom palette, and Layout & Sizing. */
+/** Themes tab: pinned Live Keyboard Preview, theme grid, bottom padding slider, custom palette, and Layout & Sizing. */
 @Composable
 fun ThemeTab(
     uiState: SettingsUiState,
     onKeyboardHeightSelected: (KeyboardHeightPreset) -> Unit,
+    onKeyboardBottomPaddingChanged: (Int) -> Unit = {},
     onKeyFontSizeSelected: (KeyFontSizePreset) -> Unit,
     onShowKeyBordersChanged: (Boolean) -> Unit,
     onThemeModeSelected: (ThemeMode) -> Unit,
@@ -71,6 +75,16 @@ fun ThemeTab(
         ThemeMode.SYSTEM -> if (systemDark) KeyboardTheme.Dark else KeyboardTheme.Light
         ThemeMode.DARK -> KeyboardTheme.Dark
         ThemeMode.LIGHT -> KeyboardTheme.Light
+        ThemeMode.FROSTED_DARK -> if (uiState.isCrossWindowBlurEnabled) {
+            KeyboardTheme.FrostedDark
+        } else {
+            KeyboardTheme.FrostedDarkOpaque
+        }
+        ThemeMode.FROSTED_LIGHT -> if (uiState.isCrossWindowBlurEnabled) {
+            KeyboardTheme.FrostedLight
+        } else {
+            KeyboardTheme.FrostedLightOpaque
+        }
         ThemeMode.CUSTOM -> KeyboardTheme.fromCustom(uiState.customThemeColors)
     }
 
@@ -78,6 +92,8 @@ fun ThemeTab(
         ThemeMode.SYSTEM -> stringResource(R.string.theme_system)
         ThemeMode.DARK -> stringResource(R.string.theme_dark)
         ThemeMode.LIGHT -> stringResource(R.string.theme_light)
+        ThemeMode.FROSTED_DARK -> stringResource(R.string.theme_frosted_dark)
+        ThemeMode.FROSTED_LIGHT -> stringResource(R.string.theme_frosted_light)
         ThemeMode.CUSTOM -> stringResource(R.string.theme_custom)
     }
     val heightName = when (uiState.keyboardHeightPreset) {
@@ -124,6 +140,7 @@ fun ThemeTab(
                 keyboardHeightPreset = uiState.keyboardHeightPreset,
                 keyFontSizePreset = uiState.keyFontSizePreset,
                 showKeyBorders = uiState.showKeyBorders,
+                bottomPaddingDp = uiState.keyboardBottomPaddingDp,
                 modifier = Modifier.fillMaxWidth(),
             )
         }
@@ -168,31 +185,117 @@ fun ThemeTab(
                         }
                     }
 
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        ThemeVisualCard(
-                            title = stringResource(R.string.theme_light),
-                            selected = uiState.themeMode == ThemeMode.LIGHT,
-                            onClick = { onThemeModeSelected(ThemeMode.LIGHT) },
-                            modifier = Modifier.weight(1f),
+                    if (uiState.frostedSupported) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            MonotoneThumbnailPreview(
-                                containerColor = Color(0xFFE1E6EC),
-                                keyColor = Color(0xFFFFFFFF),
-                                modifierKeyColor = Color(0xFFD5E2EE),
-                                accentColor = Color(0xFF3B5B78),
-                                borderColor = Color(0xFFC4CBD4).copy(alpha = 0.6f),
-                            )
+                            ThemeVisualCard(
+                                title = stringResource(R.string.theme_light),
+                                selected = uiState.themeMode == ThemeMode.LIGHT,
+                                onClick = { onThemeModeSelected(ThemeMode.LIGHT) },
+                                modifier = Modifier.weight(1f),
+                            ) {
+                                MonotoneThumbnailPreview(
+                                    containerColor = Color(0xFFE1E6EC),
+                                    keyColor = Color(0xFFFFFFFF),
+                                    modifierKeyColor = Color(0xFFD5E2EE),
+                                    accentColor = Color(0xFF3B5B78),
+                                    borderColor = Color(0xFFC4CBD4).copy(alpha = 0.6f),
+                                )
+                            }
+                            ThemeVisualCard(
+                                title = stringResource(R.string.theme_frosted_dark),
+                                selected = uiState.themeMode == ThemeMode.FROSTED_DARK,
+                                onClick = { onThemeModeSelected(ThemeMode.FROSTED_DARK) },
+                                modifier = Modifier.weight(1f),
+                            ) {
+                                MonotoneThumbnailPreview(
+                                    containerColor = Color(0xCC0F172A),
+                                    keyColor = Color(0x3DFFFFFF),
+                                    modifierKeyColor = Color(0x52FFFFFF),
+                                    accentColor = Color(0x70FFFFFF),
+                                    borderColor = Color(0x38FFFFFF),
+                                )
+                            }
                         }
-                        ThemeVisualCard(
-                            title = stringResource(R.string.theme_custom),
-                            selected = uiState.themeMode == ThemeMode.CUSTOM,
-                            onClick = { onThemeModeSelected(ThemeMode.CUSTOM) },
-                            modifier = Modifier.weight(1f),
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            CustomThumbnailPreview(colors = uiState.customThemeColors)
+                            ThemeVisualCard(
+                                title = stringResource(R.string.theme_frosted_light),
+                                selected = uiState.themeMode == ThemeMode.FROSTED_LIGHT,
+                                onClick = { onThemeModeSelected(ThemeMode.FROSTED_LIGHT) },
+                                modifier = Modifier.weight(1f),
+                            ) {
+                                MonotoneThumbnailPreview(
+                                    containerColor = Color(0xFFF1F5F9),
+                                    keyColor = Color(0xFFFFFFFF),
+                                    modifierKeyColor = Color(0xFFE2E8F0),
+                                    accentColor = Color(0xFF94A3B8),
+                                    borderColor = Color(0x260F172A),
+                                )
+                            }
+                            ThemeVisualCard(
+                                title = stringResource(R.string.theme_custom),
+                                selected = uiState.themeMode == ThemeMode.CUSTOM,
+                                onClick = { onThemeModeSelected(ThemeMode.CUSTOM) },
+                                modifier = Modifier.weight(1f),
+                            ) {
+                                CustomThumbnailPreview(colors = uiState.customThemeColors)
+                            }
+                        }
+
+                        AnimatedVisibility(
+                            visible = uiState.themeMode.isFrosted && !uiState.isCrossWindowBlurEnabled,
+                        ) {
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                                border = BorderStroke(
+                                    1.dp,
+                                    MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
+                                ),
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.theme_frosted_blur_paused),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                                )
+                            }
+                        }
+                    } else {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            ThemeVisualCard(
+                                title = stringResource(R.string.theme_light),
+                                selected = uiState.themeMode == ThemeMode.LIGHT,
+                                onClick = { onThemeModeSelected(ThemeMode.LIGHT) },
+                                modifier = Modifier.weight(1f),
+                            ) {
+                                MonotoneThumbnailPreview(
+                                    containerColor = Color(0xFFE1E6EC),
+                                    keyColor = Color(0xFFFFFFFF),
+                                    modifierKeyColor = Color(0xFFD5E2EE),
+                                    accentColor = Color(0xFF3B5B78),
+                                    borderColor = Color(0xFFC4CBD4).copy(alpha = 0.6f),
+                                )
+                            }
+                            ThemeVisualCard(
+                                title = stringResource(R.string.theme_custom),
+                                selected = uiState.themeMode == ThemeMode.CUSTOM,
+                                onClick = { onThemeModeSelected(ThemeMode.CUSTOM) },
+                                modifier = Modifier.weight(1f),
+                            ) {
+                                CustomThumbnailPreview(colors = uiState.customThemeColors)
+                            }
                         }
                     }
 
@@ -207,6 +310,16 @@ fun ThemeTab(
                                 onResetCustomTheme = onResetCustomTheme,
                             )
                         }
+                    }
+
+                    SettingsCard(
+                        borderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                    ) {
+                        BottomPaddingSliderContent(
+                            bottomPaddingDp = uiState.keyboardBottomPaddingDp,
+                            onBottomPaddingChanged = onKeyboardBottomPaddingChanged,
+                        )
                     }
                 }
             }
@@ -433,6 +546,62 @@ private fun MonotoneThumbnailPreview(
                     .background(accentColor),
             )
         }
+    }
+}
+
+@Composable
+private fun BottomPaddingSliderContent(
+    bottomPaddingDp: Int,
+    onBottomPaddingChanged: (Int) -> Unit,
+) {
+    val activeLabel = if (bottomPaddingDp <= ImePreferences.MIN_BOTTOM_PADDING_DP) {
+        stringResource(R.string.bottom_padding_default)
+    } else {
+        stringResource(R.string.bottom_padding_dp_value, bottomPaddingDp)
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text(
+                text = stringResource(R.string.bottom_padding_label),
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            Text(
+                text = activeLabel,
+                style = LatKwatMonoSmall,
+                color = MaterialTheme.colorScheme.primary,
+            )
+        }
+        Text(
+            text = stringResource(R.string.bottom_padding_description),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Slider(
+            value = bottomPaddingDp.toFloat(),
+            onValueChange = { rawValue ->
+                val snapped = ImePreferences.clampBottomPaddingDp(rawValue.roundToInt())
+                if (snapped != bottomPaddingDp) {
+                    onBottomPaddingChanged(snapped)
+                }
+            },
+            valueRange = ImePreferences.MIN_BOTTOM_PADDING_DP.toFloat()..
+                ImePreferences.MAX_BOTTOM_PADDING_DP.toFloat(),
+            steps = (
+                (ImePreferences.MAX_BOTTOM_PADDING_DP - ImePreferences.MIN_BOTTOM_PADDING_DP) /
+                    ImePreferences.BOTTOM_PADDING_STEP_DP
+                ) - 1,
+        )
     }
 }
 

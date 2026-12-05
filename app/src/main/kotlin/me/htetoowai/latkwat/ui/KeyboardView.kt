@@ -189,7 +189,6 @@ class KeyboardView(context: Context) : View(context) {
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
-        canvas.drawColor(theme.background)
 
         val corner = theme.keyCornerRadiusDp * density
 

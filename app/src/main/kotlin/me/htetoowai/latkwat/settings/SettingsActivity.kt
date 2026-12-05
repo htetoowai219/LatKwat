@@ -26,6 +26,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import java.util.function.Consumer
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -41,6 +42,7 @@ import me.htetoowai.latkwat.languages.LanguagePackManager
 import me.htetoowai.latkwat.languages.LanguagePackRegistry
 import me.htetoowai.latkwat.prefs.CustomThemeRegistry
 import me.htetoowai.latkwat.prefs.SharedPreferencesImePreferences
+import me.htetoowai.latkwat.ui.CrossWindowBlurCompat
 import me.htetoowai.latkwat.updater.AppUpdateController
 import me.htetoowai.latkwat.updater.AppUpdaterRegistry
 
@@ -58,6 +60,7 @@ class SettingsActivity : ComponentActivity() {
         HandwritingLanguage.entries.associateWith { HandwritingModelStatus.Unknown },
     )
     private var observerRegistered = false
+    private var crossWindowBlurListener: Consumer<Boolean>? = null
 
     private val handwritingModelListener: (HandwritingLanguage, HandwritingModelStatus) -> Unit =
         { language, status ->
@@ -78,7 +81,9 @@ class SettingsActivity : ComponentActivity() {
         controller = SettingsStateController(
             preferences = preferences,
             customThemeRepository = CustomThemeRegistry.get(this),
+            blurEnabledProvider = ::currentCrossWindowBlurEnabled,
         )
+        registerCrossWindowBlurTracking()
         handwritingModelManager = HandwritingModelRegistry.get(this)
         handwritingModels = HandwritingLanguage.entries.associateWith { handwritingModelManager.getCachedStatus(it) }
         handwritingModelManager.addListener(handwritingModelListener)
@@ -118,6 +123,7 @@ class SettingsActivity : ComponentActivity() {
                     onHandwritingAutoShiftDelaySelected = controller::setHandwritingAutoShiftDelay,
                     onThemeModeSelected = controller::setThemeMode,
                     onKeyboardHeightSelected = controller::setKeyboardHeightPreset,
+                    onKeyboardBottomPaddingChanged = controller::setKeyboardBottomPaddingDp,
                     onKeyFontSizeSelected = controller::setKeyFontSizePreset,
                     onShowKeyBordersChanged = controller::setShowKeyBorders,
                     onUpdateCustomColor = controller::updateCustomColor,
@@ -170,6 +176,9 @@ class SettingsActivity : ComponentActivity() {
         super.onResume()
         refreshImeStatus()
         refreshHandwritingModels()
+        if (::controller.isInitialized) {
+            controller.setCrossWindowBlurEnabled(currentCrossWindowBlurEnabled())
+        }
         if (::languagePackManager.isInitialized) {
             activityScope.launch { languagePackManager.refresh() }
         }
@@ -194,6 +203,7 @@ class SettingsActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        unregisterCrossWindowBlurTracking()
         activityScope.cancel()
         if (::handwritingModelManager.isInitialized) {
             handwritingModelManager.removeListener(handwritingModelListener)
@@ -292,5 +302,22 @@ class SettingsActivity : ComponentActivity() {
                 )
             }
         }
+    }
+
+    private fun currentCrossWindowBlurEnabled(): Boolean =
+        CrossWindowBlurCompat.isBlurEnabled(this)
+
+    private fun registerCrossWindowBlurTracking() {
+        val listener = Consumer<Boolean> { enabled ->
+            if (::controller.isInitialized) {
+                controller.setCrossWindowBlurEnabled(enabled)
+            }
+        }
+        crossWindowBlurListener = CrossWindowBlurCompat.registerListener(this, listener)
+    }
+
+    private fun unregisterCrossWindowBlurTracking() {
+        CrossWindowBlurCompat.unregisterListener(this, crossWindowBlurListener)
+        crossWindowBlurListener = null
     }
 }

@@ -110,7 +110,14 @@
     <string name="theme_system">System</string>
     <string name="theme_dark">Dark</string>
     <string name="theme_light">Light</string>
+    <string name="theme_frosted_dark">Frosted Dark</string>
+    <string name="theme_frosted_light">Frosted Light</string>
     <string name="theme_custom">Custom</string>
+    <string name="theme_frosted_blur_paused">Window blur is currently paused by system settings (Battery Saver or reduced blur). Showing crisp opaque fallback colors.</string>
+    <string name="bottom_padding_label">Bottom Padding</string>
+    <string name="bottom_padding_description">Raises the bottom row above system gesture zones with a matching backdrop.</string>
+    <string name="bottom_padding_default">Default (0 dp)</string>
+    <string name="bottom_padding_dp_value">%1$d dp</string>
     <string name="keyboard_height_label">Keyboard Height</string>
     <string name="keyboard_height_compact">Compact</string>
     <string name="keyboard_height_normal">Normal</string>

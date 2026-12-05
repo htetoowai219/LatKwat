@@ -186,8 +186,12 @@ fun resolveDarkTheme(themeMode: ThemeMode, isSystemDark: Boolean): Boolean =
         ThemeMode.SYSTEM,
         ThemeMode.CUSTOM,
         -> isSystemDark
-        ThemeMode.DARK -> true
-        ThemeMode.LIGHT -> false
+        ThemeMode.DARK,
+        ThemeMode.FROSTED_DARK,
+        -> true
+        ThemeMode.LIGHT,
+        ThemeMode.FROSTED_LIGHT,
+        -> false
     }
 
 /** Minimalist Material 3 theme using botanical sage, forest-charcoal dark, and milky oat-cream light tokens. */

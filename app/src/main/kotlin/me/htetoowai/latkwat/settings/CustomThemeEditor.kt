@@ -148,6 +148,7 @@ fun KeyboardThemePreview(
     keyboardHeightPreset: KeyboardHeightPreset = KeyboardHeightPreset.NORMAL,
     keyFontSizePreset: KeyFontSizePreset = KeyFontSizePreset.NORMAL,
     showKeyBorders: Boolean = true,
+    bottomPaddingDp: Int = 0,
     modifier: Modifier = Modifier,
 ) {
     val fontScale = keyFontSizePreset.scale
@@ -156,6 +157,7 @@ fun KeyboardThemePreview(
         KeyboardHeightPreset.NORMAL -> 28.dp
         KeyboardHeightPreset.TALL -> 32.dp
     }
+    val extraBottomPreviewPadding = (bottomPaddingDp.coerceIn(0, 48) * 0.45f).dp
     val borderStroke = if (showKeyBorders) BorderStroke(1.dp, Color(theme.keyBorder)) else null
 
     Surface(
@@ -169,7 +171,12 @@ fun KeyboardThemePreview(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 8.dp, vertical = 8.dp),
+                .padding(
+                    start = 8.dp,
+                    top = 8.dp,
+                    end = 8.dp,
+                    bottom = 8.dp + extraBottomPreviewPadding,
+                ),
             verticalArrangement = Arrangement.spacedBy(5.dp),
         ) {
             // Top candidate / wordmark strip

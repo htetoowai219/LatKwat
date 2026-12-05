@@ -13,6 +13,7 @@ import me.htetoowai.latkwat.core.KeyboardLayout
 import me.htetoowai.latkwat.core.KeyboardState
 import me.htetoowai.latkwat.handwriting.HandwritingLanguage
 import me.htetoowai.latkwat.handwriting.HandwritingModelStatus
+import me.htetoowai.latkwat.prefs.ImePreferences
 import me.htetoowai.latkwat.prefs.KeyFontSizePreset
 import me.htetoowai.latkwat.prefs.KeyboardHeightPreset
 import kotlin.math.max
@@ -48,6 +49,10 @@ class ImeContainerView(context: Context) : LinearLayout(context) {
     private var numberBarVisible: Boolean = false
     private var transientHintShowing: Boolean = false
     private var currentTheme: KeyboardTheme = KeyboardTheme.Dark
+    private var systemLeftInsetPx: Int = 0
+    private var systemRightInsetPx: Int = 0
+    private var systemBottomInsetPx: Int = 0
+    private var userBottomPaddingDp: Int = 0
 
     init {
         orientation = VERTICAL
@@ -84,17 +89,14 @@ class ImeContainerView(context: Context) : LinearLayout(context) {
         )
         addView(contentSlot, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
 
-        ViewCompat.setOnApplyWindowInsetsListener(this) { view, windowInsets ->
+        ViewCompat.setOnApplyWindowInsetsListener(this) { _, windowInsets ->
             val insets = windowInsets.getInsets(
                 WindowInsetsCompat.Type.navigationBars() or WindowInsetsCompat.Type.displayCutout(),
             )
-            if (view.paddingLeft != insets.left ||
-                view.paddingRight != insets.right ||
-                view.paddingBottom != insets.bottom
-            ) {
-                view.setPadding(insets.left, 0, insets.right, insets.bottom)
-                cancelTransientInteractions()
-            }
+            systemLeftInsetPx = insets.left
+            systemRightInsetPx = insets.right
+            systemBottomInsetPx = insets.bottom
+            applyContainerPadding()
             windowInsets
         }
     }
@@ -113,7 +115,36 @@ class ImeContainerView(context: Context) : LinearLayout(context) {
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
+        applyContainerPadding()
         ViewCompat.requestApplyInsets(this)
+    }
+
+    private fun applyContainerPadding() {
+        val targetBottomPx = computeAdditiveBottomPaddingPx(
+            systemBottomInsetPx = systemBottomInsetPx,
+            userBottomPaddingDp = userBottomPaddingDp,
+            density = density,
+        )
+        if (paddingLeft != systemLeftInsetPx ||
+            paddingRight != systemRightInsetPx ||
+            paddingBottom != targetBottomPx
+        ) {
+            setPadding(systemLeftInsetPx, 0, systemRightInsetPx, targetBottomPx)
+            cancelTransientInteractions()
+        }
+    }
+
+    companion object {
+        /** Adds clamped user bottom padding cleanly on top of system navigation/cutout insets. */
+        fun computeAdditiveBottomPaddingPx(
+            systemBottomInsetPx: Int,
+            userBottomPaddingDp: Int,
+            density: Float,
+        ): Int {
+            val safeSystemInsetPx = systemBottomInsetPx.coerceAtLeast(0)
+            val safeUserDp = ImePreferences.clampBottomPaddingDp(userBottomPaddingDp)
+            return safeSystemInsetPx + (safeUserDp * density).roundToInt()
+        }
     }
 
     fun applyFeedbackPreferences(hapticEnabled: Boolean, soundEnabled: Boolean) {
@@ -149,11 +180,14 @@ class ImeContainerView(context: Context) : LinearLayout(context) {
         heightPreset: KeyboardHeightPreset,
         keyFontSizePreset: KeyFontSizePreset = KeyFontSizePreset.NORMAL,
         showKeyBorders: Boolean = true,
+        bottomPaddingDp: Int = 0,
         handwritingLanguage: HandwritingLanguage = HandwritingLanguage.fromEngineId(state.activeEngineId),
         handwritingModelStatus: HandwritingModelStatus = HandwritingModelStatus.Unknown,
     ) {
         currentTheme = theme
         numberBarVisible = state.numberBarVisible
+        userBottomPaddingDp = ImePreferences.clampBottomPaddingDp(bottomPaddingDp)
+        applyContainerPadding()
 
         setBackgroundColor(theme.background)
         stripDividerView.setBackgroundColor(theme.stripDivider)

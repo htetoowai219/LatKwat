@@ -81,6 +81,7 @@ class QuickSwitchPreferencesTest {
         private val listeners = linkedSetOf<(String) -> Unit>()
         override var themeMode: ThemeMode = ThemeMode.SYSTEM
         override var keyboardHeightPreset: KeyboardHeightPreset = KeyboardHeightPreset.NORMAL
+        override var keyboardBottomPaddingDp: Int = 0
         override var numberBarVisible: Boolean = false
         override var doubleSpacePeriodEnabled: Boolean = true
         override var hapticEnabled: Boolean = true

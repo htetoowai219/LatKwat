@@ -49,9 +49,9 @@ class LanguagePackManagerTest {
     @Test
     fun `buildProxyDownloadUrl trims trailing slashes cleanly`() {
         assertEquals(
-            "https://proxy.example.workers.dev/download/dict-ja-v1/ja_kanji_v1.db.gz",
+            "https://dl.htetoowai.me/download/dict-ja-v1/ja_kanji_v1.db.gz",
             DefaultLanguagePackManager.buildProxyDownloadUrl(
-                baseUrl = "https://proxy.example.workers.dev///",
+                baseUrl = "https://dl.htetoowai.me///",
                 tag = "dict-ja-v1",
                 assetFileName = "ja_kanji_v1.db.gz",
             ),

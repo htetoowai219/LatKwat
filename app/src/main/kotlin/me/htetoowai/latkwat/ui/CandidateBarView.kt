@@ -105,7 +105,6 @@ class CandidateBarView(context: Context) : FrameLayout(context) {
     }
 
     private fun applyThemeColors() {
-        setBackgroundColor(theme.background)
         statusHintView.setTextColor(theme.hintText)
     }
 
