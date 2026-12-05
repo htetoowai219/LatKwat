@@ -18,7 +18,7 @@ import me.htetoowai.latkwat.prefs.CustomThemeColors
 import me.htetoowai.latkwat.prefs.CustomThemeRepository
 import me.htetoowai.latkwat.prefs.HandwritingAutoShiftDelay
 import me.htetoowai.latkwat.prefs.ImePreferences
-import me.htetoowai.latkwat.prefs.KeyFontSizePreset
+import me.htetoowai.latkwat.prefs.KeyFontSize
 import me.htetoowai.latkwat.prefs.KeyboardHeightPreset
 import me.htetoowai.latkwat.prefs.SharedPreferencesImePreferences
 import me.htetoowai.latkwat.prefs.ThemeMode
@@ -192,23 +192,60 @@ class SettingsStateControllerTest {
         assertEquals(CustomThemeColors.Default, controller.uiState.customThemeColors)
         assertEquals(CustomThemeColors.Default, repo.current())
 
-        controller.setKeyFontSizePreset(KeyFontSizePreset.LARGE)
-        assertEquals(KeyFontSizePreset.LARGE, controller.uiState.keyFontSizePreset)
-        assertEquals(KeyFontSizePreset.LARGE, repo.currentFontSize())
-        controller.setKeyFontSizePreset(KeyFontSizePreset.SMALL)
-        assertEquals(KeyFontSizePreset.SMALL, controller.uiState.keyFontSizePreset)
+        controller.setKeyFontSizePercent(120)
+        assertEquals(120, controller.uiState.keyFontSizePercent)
+        assertEquals(120, repo.currentFontSizePercent())
+        controller.setKeyFontSizePercent(90)
+        assertEquals(90, controller.uiState.keyFontSizePercent)
         assertTrue(controller.uiState.showKeyBorders)
         controller.setShowKeyBorders(false)
         assertFalse(controller.uiState.showKeyBorders)
         assertFalse(repo.currentShowKeyBorders())
-        // Updating an unrelated preference preserves KeyFontSizePreset, showKeyBorders, and CustomThemeColors.
+        // Updating an unrelated preference preserves keyFontSizePercent, showKeyBorders, and CustomThemeColors.
         controller.setNumberBarVisible(true)
-        assertEquals(KeyFontSizePreset.SMALL, controller.uiState.keyFontSizePreset)
+        assertEquals(90, controller.uiState.keyFontSizePercent)
         assertFalse(controller.uiState.showKeyBorders)
         assertEquals(
             listOf(SettingsTab.LANGUAGES, SettingsTab.THEMES, SettingsTab.SETTINGS),
             SettingsTab.entries,
         )
+        controller.dispose()
+    }
+
+    @Test
+    fun `resetLayoutAndSizing restores sizing defaults and frosted opacity while preserving key borders and theme`() = runBlocking {
+        val prefs = FakeImePreferences(
+            themeMode = ThemeMode.FROSTED_DARK,
+            keyboardHeightPreset = KeyboardHeightPreset.TALL,
+            keyboardBottomPaddingDp = 24,
+            frostedOpacityPercent = 50,
+        )
+        val repo = FakeCustomThemeRepository()
+        val controller = SettingsStateController(
+            preferences = prefs,
+            customThemeRepository = repo,
+            coroutineScope = CoroutineScope(UnconfinedTestDispatcher()),
+            sdkInt = 34,
+        )
+        controller.setKeyFontSizePercent(130)
+        controller.setShowKeyBorders(false)
+        controller.setAutoCapitalizeEnabled(false)
+
+        assertEquals(KeyboardHeightPreset.TALL, controller.uiState.keyboardHeightPreset)
+        assertEquals(130, controller.uiState.keyFontSizePercent)
+        assertEquals(24, controller.uiState.keyboardBottomPaddingDp)
+        assertEquals(50, controller.uiState.frostedOpacityPercent)
+        assertFalse(controller.uiState.autoCapitalizeEnabled)
+
+        controller.resetLayoutAndSizing()
+
+        assertEquals(KeyboardHeightPreset.NORMAL, controller.uiState.keyboardHeightPreset)
+        assertEquals(100, controller.uiState.keyFontSizePercent)
+        assertEquals(100, repo.currentFontSizePercent())
+        assertEquals(0, controller.uiState.keyboardBottomPaddingDp)
+        assertEquals(70, controller.uiState.frostedOpacityPercent)
+        assertFalse(controller.uiState.showKeyBorders)
+        assertEquals(ThemeMode.FROSTED_DARK, controller.uiState.themeMode)
         controller.dispose()
     }
 
@@ -305,22 +342,44 @@ class SettingsStateControllerTest {
         controller.dispose()
     }
 
+    @Test
+    fun `japaneseLayoutId defaults to romaji_qwerty and syncs bidirectionally with preferences`() {
+        val prefs = FakeImePreferences(japaneseEnabled = true)
+        val controller = SettingsStateController(preferences = prefs)
+
+        assertEquals(ImePreferences.DEFAULT_JAPANESE_LAYOUT_ID, controller.currentState().japaneseLayoutId)
+
+        controller.setJapaneseLayoutId(ImePreferences.FLICK_JAPANESE_LAYOUT_ID)
+        assertEquals(ImePreferences.FLICK_JAPANESE_LAYOUT_ID, prefs.japaneseLayoutId)
+        assertEquals(ImePreferences.FLICK_JAPANESE_LAYOUT_ID, controller.currentState().japaneseLayoutId)
+
+        // Unknown values safely normalize back to default romaji_qwerty
+        controller.setJapaneseLayoutId("invalid_layout")
+        assertEquals(ImePreferences.DEFAULT_JAPANESE_LAYOUT_ID, prefs.japaneseLayoutId)
+        assertEquals(ImePreferences.DEFAULT_JAPANESE_LAYOUT_ID, controller.currentState().japaneseLayoutId)
+
+        // Simulated Row 0 SWITCH_LAYOUT updating prefs externally updates UI state immediately
+        prefs.japaneseLayoutId = ImePreferences.FLICK_JAPANESE_LAYOUT_ID
+        assertEquals(ImePreferences.FLICK_JAPANESE_LAYOUT_ID, controller.currentState().japaneseLayoutId)
+        controller.dispose()
+    }
+
     private class FakeCustomThemeRepository : CustomThemeRepository {
         private val flow = MutableStateFlow(CustomThemeColors.Default)
-        private val fontSizeFlow = MutableStateFlow(KeyFontSizePreset.NORMAL)
+        private val fontSizeFlow = MutableStateFlow(KeyFontSize.DEFAULT_PERCENT)
         private val keyBordersFlow = MutableStateFlow(true)
         private val switchPairFlow = MutableStateFlow(QuickSwitchPair())
         private var writeComplete = CompletableDeferred<CustomThemeColors>()
         var throwOnWrite: Boolean = false
         var onWriteSuspend: (suspend () -> Unit)? = null
         override val customColorsFlow: Flow<CustomThemeColors> = flow
-        override val keyFontSizeFlow: Flow<KeyFontSizePreset> = fontSizeFlow
+        override val keyFontSizePercentFlow: Flow<Int> = fontSizeFlow
         override val showKeyBordersFlow: Flow<Boolean> = keyBordersFlow
         override val quickSwitchPairFlow: Flow<QuickSwitchPair> = switchPairFlow
 
         fun current(): CustomThemeColors = flow.value
 
-        fun currentFontSize(): KeyFontSizePreset = fontSizeFlow.value
+        fun currentFontSizePercent(): Int = fontSizeFlow.value
 
         fun currentShowKeyBorders(): Boolean = keyBordersFlow.value
 
@@ -342,10 +401,10 @@ class SettingsStateControllerTest {
             flow.value = CustomThemeColors.Default
         }
 
-        override suspend fun updateKeyFontSize(preset: KeyFontSizePreset) {
+        override suspend fun updateKeyFontSizePercent(percent: Int) {
             onWriteSuspend?.invoke()
             if (throwOnWrite) throw IOException("Disk full")
-            fontSizeFlow.value = preset
+            fontSizeFlow.value = KeyFontSize.migrateAndClampPercent(percent)
         }
 
         override suspend fun updateShowKeyBorders(enabled: Boolean) {
@@ -365,8 +424,10 @@ class SettingsStateControllerTest {
         themeMode: ThemeMode = ThemeMode.SYSTEM,
         keyboardHeightPreset: KeyboardHeightPreset = KeyboardHeightPreset.NORMAL,
         keyboardBottomPaddingDp: Int = 0,
+        frostedOpacityPercent: Int = ImePreferences.DEFAULT_FROSTED_OPACITY_PERCENT,
         numberBarVisible: Boolean = false,
         doubleSpacePeriodEnabled: Boolean = true,
+        autoCapitalizeEnabled: Boolean = true,
         hapticEnabled: Boolean = true,
         soundEnabled: Boolean = false,
         handwritingAutoShiftDelay: HandwritingAutoShiftDelay = HandwritingAutoShiftDelay.NORMAL,
@@ -374,6 +435,8 @@ class SettingsStateControllerTest {
         burmeseTypingStyle: BurmeseTypingStyle = BurmeseTypingStyle.BAGAN,
         doubleTapEnabled: Boolean = true,
         japaneseEnabled: Boolean = false,
+        japaneseLayoutId: String = ImePreferences.DEFAULT_JAPANESE_LAYOUT_ID,
+        lastSeenVersion: String? = null,
     ) : ImePreferences {
         private val listeners = linkedSetOf<(String) -> Unit>()
 
@@ -448,6 +511,32 @@ class SettingsStateControllerTest {
                 notify(SharedPreferencesImePreferences.KEY_DOUBLE_SPACE_PERIOD)
             }
 
+        override var autoCapitalizeEnabled: Boolean = autoCapitalizeEnabled
+            set(value) {
+                field = value
+                notify(SharedPreferencesImePreferences.KEY_AUTO_CAPITALIZE_ENABLED)
+            }
+
+        override var frostedOpacityPercent: Int = frostedOpacityPercent
+            set(value) {
+                field = ImePreferences.clampFrostedOpacityPercent(value)
+                notify(SharedPreferencesImePreferences.KEY_FROSTED_OPACITY_PERCENT)
+            }
+
+        override var lastSeenVersion: String? = lastSeenVersion
+            set(value) {
+                field = value
+                notify(SharedPreferencesImePreferences.KEY_LAST_SEEN_VERSION)
+            }
+
+        override fun hasPriorUserPrefs(): Boolean = false
+
+        override fun recordVersionSeenIfUnset(version: String) {
+            if (lastSeenVersion == null) {
+                lastSeenVersion = version
+            }
+        }
+
         override var handwritingAutoShiftDelay: HandwritingAutoShiftDelay = handwritingAutoShiftDelay
             set(value) {
                 field = value
@@ -458,6 +547,12 @@ class SettingsStateControllerTest {
             set(value) {
                 field = value
                 notify(SharedPreferencesImePreferences.KEY_JAPANESE_ENABLED)
+            }
+
+        override var japaneseLayoutId: String = japaneseLayoutId
+            set(value) {
+                field = ImePreferences.normalizeJapaneseLayoutId(value)
+                notify(SharedPreferencesImePreferences.KEY_JAPANESE_LAYOUT_ID)
             }
 
         override fun registerListener(listener: (key: String) -> Unit) {

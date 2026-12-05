@@ -37,21 +37,23 @@
     <string name="lang_burmese_title">Burmese</string>
     <string name="lang_burmese_meta_fmt">မြန်မာ · my_MM · %1$s</string>
     <string name="lang_japanese_title">Japanese</string>
-    <string name="lang_japanese_meta">日本語 · ja_JP · Romaji QWERTY</string>
+    <string name="lang_japanese_meta_fmt">日本語 · ja_JP · %1$s</string>
     <string name="language_action_download">Download</string>
     <string name="language_action_delete">Delete</string>
 
+    <string name="english_settings_title">English</string>
+    <string name="english_settings_subtitle">en_US · QWERTY</string>
     <string name="burmese_settings_title">Burmese Settings</string>
     <string name="burmese_settings_subtitle">မြန်မာ · my_MM</string>
     <string name="japanese_settings_title">Japanese Settings</string>
     <string name="japanese_settings_subtitle">日本語 · ja_JP</string>
     <string name="japanese_enable_title">Enable Japanese</string>
     <string name="japanese_enable_desc">Include Japanese (日本語) in Globe, Quick-Switch, and Change Keyboard</string>
-    <string name="japanese_style_romaji_title">Romaji QWERTY</string>
+    <string name="japanese_layout_label">Japanese Layout</string>
+    <string name="japanese_style_romaji_title">QWERTY (Romaji)</string>
     <string name="japanese_style_romaji_desc">Type Japanese using Roman letters (e.g. nihongo → にほんご / 日本語)</string>
-    <string name="japanese_style_flick_title">12-Key Flick</string>
+    <string name="japanese_style_flick_title">12-Key (Flick)</string>
     <string name="japanese_style_flick_desc">Traditional Japanese kana keypad with directional flick gestures</string>
-    <string name="japanese_style_coming_soon">Coming soon</string>
     <string name="section_kanji_dictionary">Kanji Dictionary</string>
     <string name="kanji_pack_title">Mozc Kanji Pack</string>
     <string name="kanji_pack_meta">Offline Kana-to-Kanji conversion (~%1$d MB)</string>
@@ -80,6 +82,8 @@
     <string name="number_bar_desc">Display 1–0 / ၁–၀ strip above the top row</string>
     <string name="double_space_period_title">Double-Space Period</string>
     <string name="double_space_period_desc">Insert a period and space on double spacebar tap</string>
+    <string name="auto_capitalize_title">Auto-Capitalize</string>
+    <string name="auto_capitalize_desc">Capitalize the first letter of each sentence automatically</string>
     <string name="haptic_title">Haptic Feedback</string>
     <string name="haptic_desc">Vibrate lightly on key press</string>
     <string name="sound_title">Key-Press Sound</string>
@@ -114,6 +118,11 @@
     <string name="theme_frosted_light">Frosted Light</string>
     <string name="theme_custom">Custom</string>
     <string name="theme_frosted_blur_paused">Window blur is currently paused by system settings (Battery Saver or reduced blur). Showing crisp opaque fallback colors.</string>
+    <string name="frosted_opacity_label">Backdrop Opacity</string>
+    <string name="frosted_opacity_value">%1$d%%</string>
+    <string name="preview_backdrop_dark">Dark Backdrop</string>
+    <string name="preview_backdrop_light">Light Backdrop</string>
+    <string name="action_reset">Reset</string>
     <string name="bottom_padding_label">Bottom Padding</string>
     <string name="bottom_padding_description">Raises the bottom row above system gesture zones with a matching backdrop.</string>
     <string name="bottom_padding_default">Default (0 dp)</string>
@@ -123,12 +132,7 @@
     <string name="keyboard_height_normal">Normal</string>
     <string name="keyboard_height_tall">Tall</string>
     <string name="key_font_size_label">Key Font Size</string>
-    <string name="key_font_size_small">Small 85%</string>
-    <string name="key_font_size_normal">Normal 100%</string>
-    <string name="key_font_size_large">Large 115%</string>
-    <string name="key_font_size_small_pct">85%</string>
-    <string name="key_font_size_normal_pct">100%</string>
-    <string name="key_font_size_large_pct">115%</string>
+    <string name="key_font_size_pct_value">%1$d%%</string>
 
     <string name="custom_theme_title">Custom Palette</string>
     <string name="custom_theme_slot_background">Background</string>
@@ -227,4 +231,22 @@
     <string name="about_check_updates_checking">Checking…</string>
     <string name="about_check_updates_up_to_date">Up to date (v%1$s)</string>
     <string name="about_check_updates_available">Available · %1$s</string>
+    <string name="about_version_whats_new_cd">Open What\'s New for v%1$s</string>
+
+    <string name="onboarding_title">Set Up LatKwat</string>
+    <string name="onboarding_subtitle">Complete two quick steps to start typing with LatKwat.</string>
+    <string name="onboarding_step1_title">1. Enable LatKwat</string>
+    <string name="onboarding_step1_desc">Turn on LatKwat in your device Input Method settings</string>
+    <string name="onboarding_step1_done">LatKwat is enabled in system settings</string>
+    <string name="onboarding_step2_title">2. Select LatKwat</string>
+    <string name="onboarding_step2_desc">Choose LatKwat as your active keyboard</string>
+    <string name="onboarding_step2_locked">Enable LatKwat above first to unlock this step</string>
+    <string name="onboarding_step2_done">LatKwat is your active keyboard</string>
+    <string name="onboarding_action_enable">Enable</string>
+    <string name="onboarding_action_select">Select</string>
+    <string name="onboarding_action_later">Later</string>
+    <string name="onboarding_action_done">Done</string>
+
+    <string name="whats_new_title">What\'s New in v%1$s</string>
+    <string name="whats_new_action_got_it">Got it</string>
 </resources>

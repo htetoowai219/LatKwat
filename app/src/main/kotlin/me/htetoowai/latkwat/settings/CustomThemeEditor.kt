@@ -45,9 +45,14 @@ import me.htetoowai.latkwat.R
 import me.htetoowai.latkwat.prefs.CustomThemeColorSlot
 import me.htetoowai.latkwat.prefs.CustomThemeColors
 import me.htetoowai.latkwat.prefs.HexColorCodec
-import me.htetoowai.latkwat.prefs.KeyFontSizePreset
+import me.htetoowai.latkwat.prefs.KeyFontSize
 import me.htetoowai.latkwat.prefs.KeyboardHeightPreset
 import me.htetoowai.latkwat.ui.KeyboardTheme
+
+enum class PreviewBackdropTone {
+    DARK,
+    LIGHT,
+}
 
 private val CuratedSwatches: List<Int> = listOf(
     0xFF1C1F24.toInt(),
@@ -141,17 +146,19 @@ fun CustomThemeEditor(
     }
 }
 
-/** Miniature live IME surface previewing [KeyboardTheme], height, key font scale, and borders. */
+/** Miniature live IME surface previewing [KeyboardTheme], height, key font scale, borders, and frosted backdrop. */
 @Composable
 fun KeyboardThemePreview(
     theme: KeyboardTheme,
     keyboardHeightPreset: KeyboardHeightPreset = KeyboardHeightPreset.NORMAL,
-    keyFontSizePreset: KeyFontSizePreset = KeyFontSizePreset.NORMAL,
+    keyFontSizePercent: Int = KeyFontSize.DEFAULT_PERCENT,
     showKeyBorders: Boolean = true,
     bottomPaddingDp: Int = 0,
+    isFrosted: Boolean = false,
+    previewBackdropTone: PreviewBackdropTone = PreviewBackdropTone.DARK,
     modifier: Modifier = Modifier,
 ) {
-    val fontScale = keyFontSizePreset.scale
+    val fontScale = KeyFontSize.toScale(keyFontSizePercent)
     val keyHeight = when (keyboardHeightPreset) {
         KeyboardHeightPreset.COMPACT -> 24.dp
         KeyboardHeightPreset.NORMAL -> 28.dp
@@ -160,156 +167,250 @@ fun KeyboardThemePreview(
     val extraBottomPreviewPadding = (bottomPaddingDp.coerceIn(0, 48) * 0.45f).dp
     val borderStroke = if (showKeyBorders) BorderStroke(1.dp, Color(theme.keyBorder)) else null
 
-    Surface(
-        modifier = modifier,
-        shape = RoundedCornerShape(16.dp),
-        color = Color(theme.background),
-        shadowElevation = 0.dp,
-        tonalElevation = 0.dp,
-        border = BorderStroke(1.dp, Color(theme.stripDivider)),
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(
-                    start = 8.dp,
-                    top = 8.dp,
-                    end = 8.dp,
-                    bottom = 8.dp + extraBottomPreviewPadding,
-                ),
-            verticalArrangement = Arrangement.spacedBy(5.dp),
+    val keyboardCard: @Composable (Modifier) -> Unit = { surfaceModifier ->
+        Surface(
+            modifier = surfaceModifier,
+            shape = RoundedCornerShape(16.dp),
+            color = Color(theme.background),
+            shadowElevation = 0.dp,
+            tonalElevation = 0.dp,
+            border = BorderStroke(1.dp, Color(theme.stripDivider)),
         ) {
-            // Top candidate / wordmark strip
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(
+                        start = 8.dp,
+                        top = 8.dp,
+                        end = 8.dp,
+                        bottom = 8.dp + extraBottomPreviewPadding,
+                    ),
+                verticalArrangement = Arrangement.spacedBy(5.dp),
             ) {
-                Text(
-                    text = stringResource(R.string.app_name),
-                    color = Color(theme.wordmarkText),
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.padding(horizontal = 4.dp),
-                )
-                PreviewChip(
-                    label = "lat",
-                    fill = Color(theme.candidateChipFill),
-                    textColor = Color(theme.candidatePrimaryText),
-                )
-                PreviewChip(
-                    label = "လက်ကွက်",
-                    fill = Color(theme.candidateChipFill),
-                    textColor = Color(theme.candidatePrimaryText),
-                )
-            }
+                // Top candidate / wordmark strip
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Text(
+                        text = stringResource(R.string.app_name),
+                        color = Color(theme.wordmarkText),
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.padding(horizontal = 4.dp),
+                    )
+                    PreviewChip(
+                        label = "lat",
+                        fill = Color(theme.candidateChipFill),
+                        textColor = Color(theme.candidatePrimaryText),
+                    )
+                    PreviewChip(
+                        label = "လက်ကွက်",
+                        fill = Color(theme.candidateChipFill),
+                        textColor = Color(theme.candidatePrimaryText),
+                    )
+                }
 
-            HorizontalDivider(color = Color(theme.stripDivider))
+                HorizontalDivider(color = Color(theme.stripDivider))
 
-            // Row 1: regular character keys + pressed sample showing accentColor
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                val row1 = listOf("q" to "1", "w" to "2", "e" to "3", "r" to "4", "t" to "5")
-                row1.forEachIndexed { idx, (label, hint) ->
-                    val keyFill = if (idx == 2) theme.keyPressedFill else theme.keyFill
+                // Row 1: regular character keys + pressed sample showing accentColor
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    val row1 = listOf("q" to "1", "w" to "2", "e" to "3", "r" to "4", "t" to "5")
+                    row1.forEachIndexed { idx, (label, hint) ->
+                        val keyFill = if (idx == 2) theme.keyPressedFill else theme.keyFill
+                        PreviewKey(
+                            label = label,
+                            hint = hint,
+                            fill = Color(keyFill),
+                            textColor = Color(theme.keyText),
+                            hintColor = Color(theme.hintText),
+                            fontScale = fontScale,
+                            keyHeight = keyHeight,
+                            borderStroke = borderStroke,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                }
+
+                // Row 2: modifier + alpha keys + backspace
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
                     PreviewKey(
-                        label = label,
-                        hint = hint,
-                        fill = Color(keyFill),
+                        label = "⇧",
+                        hint = null,
+                        fill = Color(theme.modifierKeyFill),
                         textColor = Color(theme.keyText),
                         hintColor = Color(theme.hintText),
                         fontScale = fontScale,
                         keyHeight = keyHeight,
                         borderStroke = borderStroke,
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier.weight(1.25f),
+                    )
+                    listOf("a" to "@", "s" to "#", "d" to "$").forEach { (label, hint) ->
+                        PreviewKey(
+                            label = label,
+                            hint = hint,
+                            fill = Color(theme.keyFill),
+                            textColor = Color(theme.keyText),
+                            hintColor = Color(theme.hintText),
+                            fontScale = fontScale,
+                            keyHeight = keyHeight,
+                            borderStroke = borderStroke,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                    PreviewKey(
+                        label = "⌫",
+                        hint = null,
+                        fill = Color(theme.modifierKeyFill),
+                        textColor = Color(theme.keyText),
+                        hintColor = Color(theme.hintText),
+                        fontScale = fontScale,
+                        keyHeight = keyHeight,
+                        borderStroke = borderStroke,
+                        modifier = Modifier.weight(1.25f),
                     )
                 }
-            }
 
-            // Row 2: modifier + alpha keys + backspace
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                PreviewKey(
-                    label = "⇧",
-                    hint = null,
-                    fill = Color(theme.modifierKeyFill),
-                    textColor = Color(theme.keyText),
-                    hintColor = Color(theme.hintText),
-                    fontScale = fontScale,
-                    keyHeight = keyHeight,
-                    borderStroke = borderStroke,
-                    modifier = Modifier.weight(1.25f),
-                )
-                listOf("a" to "@", "s" to "#", "d" to "$").forEach { (label, hint) ->
+                // Row 3: bottom row with modifier, spacebar, and accent enter key
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
                     PreviewKey(
-                        label = label,
-                        hint = hint,
+                        label = "123",
+                        hint = null,
+                        fill = Color(theme.modifierKeyFill),
+                        textColor = Color(theme.keyText),
+                        hintColor = Color(theme.hintText),
+                        fontScale = fontScale,
+                        keyHeight = keyHeight,
+                        borderStroke = borderStroke,
+                        modifier = Modifier.weight(1.4f),
+                    )
+                    PreviewKey(
+                        label = stringResource(R.string.lang_english_title),
+                        hint = null,
                         fill = Color(theme.keyFill),
                         textColor = Color(theme.keyText),
                         hintColor = Color(theme.hintText),
                         fontScale = fontScale,
                         keyHeight = keyHeight,
                         borderStroke = borderStroke,
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier.weight(3.2f),
+                    )
+                    PreviewKey(
+                        label = "↵",
+                        hint = null,
+                        fill = Color(theme.enterKeyFill),
+                        textColor = Color(theme.keyText),
+                        hintColor = Color(theme.hintText),
+                        fontScale = fontScale,
+                        keyHeight = keyHeight,
+                        borderStroke = borderStroke,
+                        modifier = Modifier.weight(1.4f),
                     )
                 }
-                PreviewKey(
-                    label = "⌫",
-                    hint = null,
-                    fill = Color(theme.modifierKeyFill),
-                    textColor = Color(theme.keyText),
-                    hintColor = Color(theme.hintText),
-                    fontScale = fontScale,
-                    keyHeight = keyHeight,
-                    borderStroke = borderStroke,
-                    modifier = Modifier.weight(1.25f),
+            }
+        }
+    }
+
+    if (isFrosted) {
+        val backdropColor = when (previewBackdropTone) {
+            PreviewBackdropTone.DARK -> Color(0xFF0B1120)
+            PreviewBackdropTone.LIGHT -> Color(0xFFE2E8F0)
+        }
+        val blockColor = when (previewBackdropTone) {
+            PreviewBackdropTone.DARK -> Color(0xFF1E293B)
+            PreviewBackdropTone.LIGHT -> Color(0xFFFFFFFF)
+        }
+        val accentBlockColor = when (previewBackdropTone) {
+            PreviewBackdropTone.DARK -> Color(0xFF334155)
+            PreviewBackdropTone.LIGHT -> Color(0xFFCBD5E1)
+        }
+
+        Box(
+            modifier = modifier
+                .clip(RoundedCornerShape(18.dp))
+                .background(backdropColor)
+                .border(
+                    1.dp,
+                    MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
+                    RoundedCornerShape(18.dp),
+                )
+                .padding(6.dp),
+        ) {
+            // Flat contrasting app placeholder bars behind the translucent surface so opacity changes read clearly.
+            Column(
+                modifier = Modifier
+                    .matchParentSize()
+                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .weight(1.6f)
+                            .height(18.dp)
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(blockColor),
+                    )
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(18.dp)
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(accentBlockColor),
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(22.dp)
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(accentBlockColor),
+                    )
+                    Box(
+                        modifier = Modifier
+                            .weight(1.8f)
+                            .height(22.dp)
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(blockColor),
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth(0.72f)
+                        .height(20.dp)
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(blockColor),
+                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth(0.55f)
+                        .height(18.dp)
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(accentBlockColor),
                 )
             }
 
-            // Row 3: bottom row with modifier, spacebar, and accent enter key
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                PreviewKey(
-                    label = "123",
-                    hint = null,
-                    fill = Color(theme.modifierKeyFill),
-                    textColor = Color(theme.keyText),
-                    hintColor = Color(theme.hintText),
-                    fontScale = fontScale,
-                    keyHeight = keyHeight,
-                    borderStroke = borderStroke,
-                    modifier = Modifier.weight(1.4f),
-                )
-                PreviewKey(
-                    label = "English",
-                    hint = null,
-                    fill = Color(theme.keyFill),
-                    textColor = Color(theme.keyText),
-                    hintColor = Color(theme.hintText),
-                    fontScale = fontScale,
-                    keyHeight = keyHeight,
-                    borderStroke = borderStroke,
-                    modifier = Modifier.weight(3.2f),
-                )
-                PreviewKey(
-                    label = "↵",
-                    hint = null,
-                    fill = Color(theme.enterKeyFill),
-                    textColor = Color(theme.keyText),
-                    hintColor = Color(theme.hintText),
-                    fontScale = fontScale,
-                    keyHeight = keyHeight,
-                    borderStroke = borderStroke,
-                    modifier = Modifier.weight(1.4f),
-                )
-            }
+            keyboardCard(Modifier.fillMaxWidth())
         }
+    } else {
+        keyboardCard(modifier)
     }
 }
 

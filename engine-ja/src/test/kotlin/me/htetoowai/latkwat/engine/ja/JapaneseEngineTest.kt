@@ -51,11 +51,12 @@ class JapaneseEngineTest {
     }
 
     @Test
-    fun `keymap renders disabled roma badge Row 0 punctuation Japanese period and Lat Kwat spacebar`() {
+    fun `keymap renders enabled roma badge Row 0 punctuation Japanese period and Lat Kwat spacebar`() {
         val engine = JapaneseEngine()
         assertEquals("ja", engine.id)
         assertEquals("ja_JP", engine.localeTag)
-        assertEquals(1, engine.supportedLayouts().size)
+        assertEquals(2, engine.supportedLayouts().size)
+        assertEquals(listOf("romaji_qwerty", "flick_12"), engine.supportedLayouts().map { it.id })
         assertEquals("ローマ", engine.supportedLayouts().first().badgeLabel)
 
         val layout = engine.getLayout(
@@ -67,7 +68,7 @@ class JapaneseEngineTest {
         assertEquals(KeyCodes.OPEN_SETTINGS, row0[0].code)
         assertEquals(KeyCodes.SWITCH_LAYOUT, row0[1].code)
         assertEquals("ローマ", row0[1].label)
-        assertFalse(row0[1].enabled)
+        assertTrue(row0[1].enabled)
         assertEquals(KeyCodes.NUM_BAR_JA, row0[4].code)
         assertEquals(listOf("ー", "、", "？", "！", "〜"), row0.drop(5).map { it.label })
 

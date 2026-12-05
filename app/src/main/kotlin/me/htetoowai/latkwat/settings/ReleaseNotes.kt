@@ -1,0 +1,50 @@
+package me.htetoowai.latkwat.settings
+
+/** Single user-facing changelog bullet shown inside [WhatsNewDialog]. */
+data class ReleaseHighlight(
+    val title: String,
+    val detail: String,
+)
+
+/** Offline release notes entry for a specific app version. */
+data class ReleaseNote(
+    val version: String,
+    val highlights: List<ReleaseHighlight>,
+)
+
+/** Hardcoded offline Kotlin release notes registry (strictly end-user features only). */
+object ReleaseNotes {
+
+    private val entries: Map<String, ReleaseNote> = mapOf(
+        "0.5.0" to ReleaseNote(
+            version = "0.5.0",
+            highlights = listOf(
+                ReleaseHighlight(
+                    title = "Japanese 12-Key Flick Layout",
+                    detail = "Type Japanese faster using directional kana flicks, modifier cycling, and quick Undo.",
+                ),
+                ReleaseHighlight(
+                    title = "New Burmese Monogram Icon",
+                    detail = "Updated the app icon with the geometric Burmese monogram and Material You monochrome styling.",
+                ),
+                ReleaseHighlight(
+                    title = "Frosted Backdrop Opacity & Preview Toggle",
+                    detail = "Fine-tune Frosted Dark and Frosted Light opacity from 40% to 90% and switch preview contrast between light and dark.",
+                ),
+                ReleaseHighlight(
+                    title = "Unified Sizing Sliders",
+                    detail = "Adjust Keyboard Height, Key Font Size (80%–130%), and Bottom Padding with discrete sliders and quick Reset.",
+                ),
+                ReleaseHighlight(
+                    title = "English Settings & Auto-Capitalize",
+                    detail = "Dedicated English sub-screen with Double-Space Period and automatic sentence capitalization.",
+                ),
+            ),
+        ),
+    )
+
+    fun forVersion(versionName: String): ReleaseNote? =
+        entries[LaunchModalPolicy.normalizeVersionKey(versionName)]
+
+    fun allVersions(): List<String> = entries.keys.toList()
+}

@@ -6,11 +6,16 @@ import android.view.inputmethod.InputConnection
 import me.htetoowai.latkwat.core.EditorContext
 import me.htetoowai.latkwat.core.FieldType
 import me.htetoowai.latkwat.core.ImeAction
+import me.htetoowai.latkwat.engine.en.EnglishAutoCapsPolicy
 
 /** Maps Android [EditorInfo] and cursor caps state into a pure [EditorContext]. */
 object EditorContextMapper {
 
-    fun map(editorInfo: EditorInfo?, inputConnection: InputConnection?): EditorContext {
+    fun map(
+        editorInfo: EditorInfo?,
+        inputConnection: InputConnection?,
+        autoCapitalizeEnabled: Boolean = true,
+    ): EditorContext {
         if (editorInfo == null) {
             return EditorContext()
         }
@@ -19,12 +24,25 @@ object EditorContextMapper {
             imeOptions = editorInfo.imeOptions,
             autoCapsMode = false,
         )
-        val shouldAutoCap = preliminary.fieldType == FieldType.STANDARD &&
+        val platformCaps = preliminary.fieldType == FieldType.STANDARD &&
+            autoCapitalizeEnabled &&
             inputConnection != null &&
             inputConnection.getCursorCapsMode(editorInfo.inputType) != 0
+        val beforeCursor = if (preliminary.fieldType == FieldType.STANDARD && autoCapitalizeEnabled) {
+            inputConnection?.getTextBeforeCursor(AUTO_CAP_LOOKBEHIND_CHARS, 0)?.toString()
+        } else {
+            null
+        }
+        val shouldAutoCap = EnglishAutoCapsPolicy.shouldAutoCapitalize(
+            enabled = autoCapitalizeEnabled,
+            editor = preliminary.copy(autoCapsMode = platformCaps),
+            textBeforeCursor = beforeCursor,
+        )
 
         return preliminary.copy(autoCapsMode = shouldAutoCap)
     }
+
+    private const val AUTO_CAP_LOOKBEHIND_CHARS = 64
 
     fun map(
         inputType: Int,

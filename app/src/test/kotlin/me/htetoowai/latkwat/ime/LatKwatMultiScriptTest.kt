@@ -181,6 +181,11 @@ class LatKwatMultiScriptTest {
                 SharedPreferencesImePreferences.KEY_DOUBLE_TAP_ENABLED,
             ),
         )
+        assertTrue(
+            PreferenceSyncPolicy.shouldResetComposing(
+                SharedPreferencesImePreferences.KEY_JAPANESE_LAYOUT_ID,
+            ),
+        )
         assertFalse(
             PreferenceSyncPolicy.shouldResetComposing(
                 SharedPreferencesImePreferences.KEY_NUMBER_BAR_VISIBLE,
@@ -228,8 +233,16 @@ class LatKwatMultiScriptTest {
             override var burmeseTypingStyle: BurmeseTypingStyle = BurmeseTypingStyle.THIN_BONE_GYI
             override var doubleTapEnabled: Boolean = false
             override var doubleSpacePeriodEnabled: Boolean = false
+            override var autoCapitalizeEnabled: Boolean = false
             override var handwritingAutoShiftDelay: HandwritingAutoShiftDelay = HandwritingAutoShiftDelay.SLOW
+            override var frostedOpacityPercent: Int = 55
             override var japaneseEnabled: Boolean = true
+            override var japaneseLayoutId: String = ImePreferences.FLICK_JAPANESE_LAYOUT_ID
+            override var lastSeenVersion: String? = null
+            override fun hasPriorUserPrefs(): Boolean = true
+            override fun recordVersionSeenIfUnset(version: String) {
+                if (lastSeenVersion == null) lastSeenVersion = version
+            }
             override fun registerListener(listener: (key: String) -> Unit) = Unit
             override fun unregisterListener(listener: (key: String) -> Unit) = Unit
         }
@@ -241,6 +254,7 @@ class LatKwatMultiScriptTest {
                 burmeseTypingStyle = BurmeseTypingStyle.BAGAN,
                 doubleTapEnabled = true,
                 doubleSpacePeriodEnabled = true,
+                autoCapitalizeEnabled = true,
             ),
             preferences = stubPrefs,
         )
@@ -249,6 +263,36 @@ class LatKwatMultiScriptTest {
         assertEquals(BurmeseTypingStyle.THIN_BONE_GYI, updated.burmeseTypingStyle)
         assertFalse(updated.doubleTapEnabled)
         assertFalse(updated.doubleSpacePeriodEnabled)
+        assertFalse(updated.autoCapitalizeEnabled)
+        assertEquals(ImePreferences.FLICK_JAPANESE_LAYOUT_ID, updated.activeLayoutIds["ja"])
+
+        // Intra-composing cursor movements via engine SetComposingText keep composing active
+        val intraTracker = SelectionSyncTracker()
+        intraTracker.reset(initialCursor = 10)
+        intraTracker.recordLocalActions(
+            actions = listOf(InputAction.SetComposingText("はし", cursorPosition = 1)),
+            composingBefore = "",
+            hasSelectionBefore = false,
+        )
+        assertEquals(
+            SelectionSyncTracker.UpdateEffect.NONE,
+            intraTracker.onUpdateSelection(10, 10, 12, 12, 10, 12, composingActive = true),
+        )
+        // Move cursor left inside composing ("は|し" -> index 11 in span [10, 12])
+        intraTracker.recordLocalActions(
+            actions = listOf(InputAction.SetComposingText("はし", cursorPosition = 1, composingCursorIndex = 1)),
+            composingBefore = "はし",
+            hasSelectionBefore = false,
+        )
+        assertEquals(
+            SelectionSyncTracker.UpdateEffect.NONE,
+            intraTracker.onUpdateSelection(12, 12, 11, 11, 10, 12, composingActive = true),
+        )
+        // Unmatched user tap at index 10 finishes composing cleanly
+        assertEquals(
+            SelectionSyncTracker.UpdateEffect.FINISH_COMPOSING_AND_CURSOR_MOVED,
+            intraTracker.onUpdateSelection(11, 11, 10, 10, 10, 12, composingActive = true),
+        )
 
         // Handwriting candidate trailing space triggers Smart Punctuation Spacing via shared helper.
         val punctActions = SmartPunctuation.prependTrailingSpaceDeleteIfNeeded(

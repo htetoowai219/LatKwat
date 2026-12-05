@@ -84,6 +84,8 @@ class QuickSwitchPreferencesTest {
         override var keyboardBottomPaddingDp: Int = 0
         override var numberBarVisible: Boolean = false
         override var doubleSpacePeriodEnabled: Boolean = true
+        override var autoCapitalizeEnabled: Boolean = true
+        override var frostedOpacityPercent: Int = ImePreferences.DEFAULT_FROSTED_OPACITY_PERCENT
         override var hapticEnabled: Boolean = true
             set(value) {
                 field = value
@@ -92,9 +94,19 @@ class QuickSwitchPreferencesTest {
         override var soundEnabled: Boolean = false
         override var handwritingAutoShiftDelay: HandwritingAutoShiftDelay = HandwritingAutoShiftDelay.NORMAL
         override var japaneseEnabled: Boolean = true
+        override var japaneseLayoutId: String = ImePreferences.DEFAULT_JAPANESE_LAYOUT_ID
         override var activeEngineId: String = "en"
         override var burmeseTypingStyle: BurmeseTypingStyle = BurmeseTypingStyle.BAGAN
         override var doubleTapEnabled: Boolean = true
+        override var lastSeenVersion: String? = null
+
+        override fun hasPriorUserPrefs(): Boolean = false
+
+        override fun recordVersionSeenIfUnset(version: String) {
+            if (lastSeenVersion == null) {
+                lastSeenVersion = version
+            }
+        }
 
         override fun registerListener(listener: (String) -> Unit) {
             listeners += listener

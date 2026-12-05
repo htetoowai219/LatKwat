@@ -21,7 +21,7 @@ import me.htetoowai.latkwat.prefs.CustomThemeColors
 import me.htetoowai.latkwat.prefs.CustomThemeRepository
 import me.htetoowai.latkwat.prefs.HandwritingAutoShiftDelay
 import me.htetoowai.latkwat.prefs.ImePreferences
-import me.htetoowai.latkwat.prefs.KeyFontSizePreset
+import me.htetoowai.latkwat.prefs.KeyFontSize
 import me.htetoowai.latkwat.prefs.KeyboardHeightPreset
 import me.htetoowai.latkwat.prefs.SharedPreferencesImePreferences
 import me.htetoowai.latkwat.prefs.ThemeMode
@@ -32,19 +32,22 @@ data class SettingsUiState(
     val doubleTapEnabled: Boolean = true,
     val numberBarVisible: Boolean = false,
     val doubleSpacePeriodEnabled: Boolean = true,
+    val autoCapitalizeEnabled: Boolean = true,
     val hapticEnabled: Boolean = true,
     val soundEnabled: Boolean = false,
     val handwritingAutoShiftDelay: HandwritingAutoShiftDelay = HandwritingAutoShiftDelay.NORMAL,
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
+    val frostedOpacityPercent: Int = ImePreferences.DEFAULT_FROSTED_OPACITY_PERCENT,
     val keyboardHeightPreset: KeyboardHeightPreset = KeyboardHeightPreset.NORMAL,
     val keyboardBottomPaddingDp: Int = 0,
     val frostedSupported: Boolean = Build.VERSION.SDK_INT >= ThemeMode.FROSTED_MIN_API,
     val isCrossWindowBlurEnabled: Boolean = true,
-    val keyFontSizePreset: KeyFontSizePreset = KeyFontSizePreset.NORMAL,
+    val keyFontSizePercent: Int = KeyFontSize.DEFAULT_PERCENT,
     val showKeyBorders: Boolean = true,
     val customThemeColors: CustomThemeColors = CustomThemeColors.Default,
     val quickSwitchPair: QuickSwitchPair = QuickSwitchPair(),
     val japaneseEnabled: Boolean = false,
+    val japaneseLayoutId: String = ImePreferences.DEFAULT_JAPANESE_LAYOUT_ID,
     val enabledLanguages: List<SwitchableLanguageOption> = buildSwitchableLanguages(japaneseEnabled = false),
 )
 
@@ -99,7 +102,7 @@ class SettingsStateController(
         if (key != SharedPreferencesImePreferences.KEY_ACTIVE_ENGINE_ID) {
             uiState = readSnapshot(
                 customColors = uiState.customThemeColors,
-                keyFontSizePreset = uiState.keyFontSizePreset,
+                keyFontSizePercent = uiState.keyFontSizePercent,
                 showKeyBorders = uiState.showKeyBorders,
                 quickSwitchPair = rawQuickSwitchPair,
             )
@@ -115,8 +118,8 @@ class SettingsStateController(
                 }
             }
             scope.launch {
-                customThemeRepository.keyFontSizeFlow.collect { fontSizePreset ->
-                    uiState = uiState.copy(keyFontSizePreset = fontSizePreset)
+                customThemeRepository.keyFontSizePercentFlow.collect { fontSizePercent ->
+                    uiState = uiState.copy(keyFontSizePercent = fontSizePercent)
                 }
             }
             scope.launch {
@@ -142,7 +145,7 @@ class SettingsStateController(
     private fun refreshPrefsSnapshot() {
         uiState = readSnapshot(
             customColors = uiState.customThemeColors,
-            keyFontSizePreset = uiState.keyFontSizePreset,
+            keyFontSizePercent = uiState.keyFontSizePercent,
             showKeyBorders = uiState.showKeyBorders,
             quickSwitchPair = rawQuickSwitchPair,
         )
@@ -168,8 +171,18 @@ class SettingsStateController(
         refreshPrefsSnapshot()
     }
 
+    fun setAutoCapitalizeEnabled(enabled: Boolean) {
+        preferences.autoCapitalizeEnabled = enabled
+        refreshPrefsSnapshot()
+    }
+
     fun setJapaneseEnabled(enabled: Boolean) {
         preferences.japaneseEnabled = enabled
+        refreshPrefsSnapshot()
+    }
+
+    fun setJapaneseLayoutId(layoutId: String) {
+        preferences.japaneseLayoutId = ImePreferences.normalizeJapaneseLayoutId(layoutId)
         refreshPrefsSnapshot()
     }
 
@@ -190,6 +203,17 @@ class SettingsStateController(
 
     fun setThemeMode(mode: ThemeMode) {
         preferences.themeMode = mode.resolveForApi(sdkInt)
+        refreshPrefsSnapshot()
+    }
+
+    fun setFrostedOpacityPercent(percent: Int) {
+        val clamped = ImePreferences.clampFrostedOpacityPercent(percent)
+        if (uiState.frostedOpacityPercent == clamped &&
+            preferences.frostedOpacityPercent == clamped
+        ) {
+            return
+        }
+        preferences.frostedOpacityPercent = clamped
         refreshPrefsSnapshot()
     }
 
@@ -215,18 +239,30 @@ class SettingsStateController(
         }
     }
 
-    fun setKeyFontSizePreset(preset: KeyFontSizePreset) {
-        uiState = uiState.copy(keyFontSizePreset = preset)
+    fun setKeyFontSizePercent(percent: Int) {
+        val clamped = KeyFontSize.migrateAndClampPercent(percent)
+        uiState = uiState.copy(keyFontSizePercent = clamped)
         val repo = customThemeRepository ?: return
         scope?.launch {
             withContext(NonCancellable) {
                 try {
-                    repo.updateKeyFontSize(preset)
+                    repo.updateKeyFontSizePercent(clamped)
                 } catch (_: IOException) {
                     // Best-effort persistence; UI state remains consistent.
                 }
             }
         }
+    }
+
+    /** Restores sizing defaults (`Normal` height, `100%` font, `0dp` bottom padding) and `70%` Frosted opacity when active. */
+    fun resetLayoutAndSizing() {
+        preferences.keyboardHeightPreset = KeyboardHeightPreset.NORMAL
+        preferences.keyboardBottomPaddingDp = ImePreferences.DEFAULT_BOTTOM_PADDING_DP
+        if (uiState.themeMode.isFrosted) {
+            preferences.frostedOpacityPercent = ImePreferences.DEFAULT_FROSTED_OPACITY_PERCENT
+        }
+        setKeyFontSizePercent(KeyFontSize.DEFAULT_PERCENT)
+        refreshPrefsSnapshot()
     }
 
     fun setShowKeyBorders(enabled: Boolean) {
@@ -303,7 +339,7 @@ class SettingsStateController(
 
     private fun readSnapshot(
         customColors: CustomThemeColors = CustomThemeColors.Default,
-        keyFontSizePreset: KeyFontSizePreset = KeyFontSizePreset.NORMAL,
+        keyFontSizePercent: Int = KeyFontSize.DEFAULT_PERCENT,
         showKeyBorders: Boolean = true,
         quickSwitchPair: QuickSwitchPair = QuickSwitchPair(),
     ): SettingsUiState {
@@ -318,21 +354,26 @@ class SettingsStateController(
             doubleTapEnabled = preferences.doubleTapEnabled,
             numberBarVisible = preferences.numberBarVisible,
             doubleSpacePeriodEnabled = preferences.doubleSpacePeriodEnabled,
+            autoCapitalizeEnabled = preferences.autoCapitalizeEnabled,
             hapticEnabled = preferences.hapticEnabled,
             soundEnabled = preferences.soundEnabled,
             handwritingAutoShiftDelay = preferences.handwritingAutoShiftDelay,
             themeMode = preferences.themeMode.resolveForApi(sdkInt),
+            frostedOpacityPercent = ImePreferences.clampFrostedOpacityPercent(
+                preferences.frostedOpacityPercent,
+            ),
             keyboardHeightPreset = preferences.keyboardHeightPreset,
             keyboardBottomPaddingDp = ImePreferences.clampBottomPaddingDp(
                 preferences.keyboardBottomPaddingDp,
             ),
             frostedSupported = sdkInt >= ThemeMode.FROSTED_MIN_API,
             isCrossWindowBlurEnabled = blurEnabledProvider(),
-            keyFontSizePreset = keyFontSizePreset,
+            keyFontSizePercent = KeyFontSize.migrateAndClampPercent(keyFontSizePercent),
             showKeyBorders = showKeyBorders,
             customThemeColors = customColors,
             quickSwitchPair = normalizedPair,
             japaneseEnabled = japaneseEnabled,
+            japaneseLayoutId = ImePreferences.normalizeJapaneseLayoutId(preferences.japaneseLayoutId),
             enabledLanguages = enabled,
         )
     }

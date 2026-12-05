@@ -520,4 +520,108 @@ class EnglishEngineTest {
         val periodAfterMove = movedEngine.onKey(EngineKeyEvent('.'.code), KeyboardState(), standard, InputBufferContext(textBeforeCursor = "world "))
         assertEquals(listOf(InputAction.CommitText(".")), periodAfterMove.actions)
     }
+
+    @Test
+    fun `autoCapitalizeEnabled controls sentence-start caps on reset, punctuation+space, and non-standard fields`() {
+        val standardNoPlatformCaps = EditorContext(
+            fieldType = FieldType.STANDARD,
+            supportsComposing = true,
+            autoCapsMode = false,
+        )
+        val standardWithPlatformCaps = EditorContext(
+            fieldType = FieldType.STANDARD,
+            supportsComposing = true,
+            autoCapsMode = true,
+        )
+
+        // Policy fallback: empty buffer or sentence terminator + whitespace -> true only when enabled in standard field.
+        assertTrue(EnglishAutoCapsPolicy.shouldAutoCapitalize(true, standardNoPlatformCaps, ""))
+        assertTrue(EnglishAutoCapsPolicy.shouldAutoCapitalize(true, standardNoPlatformCaps, "Hello. "))
+        assertTrue(EnglishAutoCapsPolicy.shouldAutoCapitalize(true, standardNoPlatformCaps, "Why? "))
+        assertTrue(EnglishAutoCapsPolicy.shouldAutoCapitalize(true, standardNoPlatformCaps, "Wow!\n"))
+        assertFalse(EnglishAutoCapsPolicy.shouldAutoCapitalize(true, standardNoPlatformCaps, "hello "))
+        assertFalse(EnglishAutoCapsPolicy.shouldAutoCapitalize(true, standardNoPlatformCaps, "Hello."))
+        assertFalse(EnglishAutoCapsPolicy.shouldAutoCapitalize(false, standardWithPlatformCaps, ""))
+        assertFalse(EnglishAutoCapsPolicy.shouldAutoCapitalize(false, standardNoPlatformCaps, "Hello. "))
+        assertFalse(
+            EnglishAutoCapsPolicy.shouldAutoCapitalize(
+                true,
+                EditorContext(fieldType = FieldType.URL, supportsComposing = false, autoCapsMode = true),
+                "https://a. ",
+            ),
+        )
+        assertFalse(
+            EnglishAutoCapsPolicy.shouldAutoCapitalize(
+                true,
+                EditorContext(fieldType = FieldType.EMAIL, supportsComposing = false, autoCapsMode = true),
+                "",
+            ),
+        )
+        assertFalse(
+            EnglishAutoCapsPolicy.shouldAutoCapitalize(
+                true,
+                EditorContext(fieldType = FieldType.PASSWORD_OR_RAW, supportsComposing = false, autoCapsMode = true),
+                "",
+            ),
+        )
+
+        // Engine onReset honors autoCapitalizeEnabled = false even when EditorContext.autoCapsMode = true.
+        val engine = EnglishEngine()
+        val disabledReset = engine.onReset(
+            state = KeyboardState(autoCapitalizeEnabled = false),
+            editor = standardWithPlatformCaps,
+        )
+        assertEquals(ShiftState.OFF, disabledReset.shiftState)
+
+        // Single Space after ".", "!", "?" promotes OFF -> SHIFTED only when autoCapitalizeEnabled = true.
+        for (ending in listOf("Hello.", "Why?", "Done!")) {
+            val resOn = engine.onKey(
+                event = EngineKeyEvent(KeyCodes.SPACE, eventTimeMs = 1_000L),
+                state = KeyboardState(autoCapitalizeEnabled = true, shiftState = ShiftState.OFF),
+                editor = standardNoPlatformCaps,
+                buffer = InputBufferContext(textBeforeCursor = ending),
+            )
+            assertEquals(ShiftState.SHIFTED, resOn.nextState.shiftState)
+
+            val resOff = engine.onKey(
+                event = EngineKeyEvent(KeyCodes.SPACE, eventTimeMs = 2_000L),
+                state = KeyboardState(autoCapitalizeEnabled = false, shiftState = ShiftState.OFF),
+                editor = standardWithPlatformCaps,
+                buffer = InputBufferContext(textBeforeCursor = ending),
+            )
+            assertEquals(ShiftState.OFF, resOff.nextState.shiftState)
+        }
+
+        // Double-space period suppresses auto-cap when autoCapitalizeEnabled = false.
+        val dspOff = EnglishEngine()
+        val sp1 = dspOff.onKey(
+            event = EngineKeyEvent(KeyCodes.SPACE, eventTimeMs = 1_000L),
+            state = KeyboardState(doubleSpacePeriodEnabled = true, autoCapitalizeEnabled = false),
+            editor = standardWithPlatformCaps,
+            buffer = InputBufferContext(textBeforeCursor = "hi"),
+        )
+        val sp2 = dspOff.onKey(
+            event = EngineKeyEvent(KeyCodes.SPACE, eventTimeMs = 1_200L),
+            state = sp1.nextState,
+            editor = standardWithPlatformCaps,
+            buffer = InputBufferContext(textBeforeCursor = "hi "),
+        )
+        assertEquals(
+            listOf(
+                InputAction.DeleteSurroundingText(beforeLength = 1, afterLength = 0),
+                InputAction.CommitText(". "),
+            ),
+            sp2.actions,
+        )
+        assertEquals(ShiftState.OFF, sp2.nextState.shiftState)
+
+        // CAPS_LOCK stays locked after punctuation + space.
+        val capsRes = engine.onKey(
+            event = EngineKeyEvent(KeyCodes.SPACE, eventTimeMs = 3_000L),
+            state = KeyboardState(autoCapitalizeEnabled = true, shiftState = ShiftState.CAPS_LOCK),
+            editor = standardNoPlatformCaps,
+            buffer = InputBufferContext(textBeforeCursor = "LOUD."),
+        )
+        assertEquals(ShiftState.CAPS_LOCK, capsRes.nextState.shiftState)
+    }
 }

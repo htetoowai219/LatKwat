@@ -39,7 +39,7 @@ class KeyboardThemeAndPaddingTest {
             isCrossWindowBlurEnabled = true,
         )
         assertEquals(KeyboardTheme.FrostedDark, frostedDark)
-        assertEquals(0xAD0F172A.toInt(), frostedDark.background)
+        assertEquals(0xB30F172A.toInt(), frostedDark.background)
         assertEquals(0x24FFFFFF.toInt(), frostedDark.keyFill)
         assertEquals(0x38FFFFFF.toInt(), frostedDark.modifierKeyFill)
         assertEquals(0x1FFFFFFF.toInt(), frostedDark.keyBorder)
@@ -52,6 +52,7 @@ class KeyboardThemeAndPaddingTest {
             themeMode = ThemeMode.FROSTED_DARK,
             sdkInt = 31,
             isCrossWindowBlurEnabled = false,
+            frostedOpacityPercent = 40,
         )
         assertEquals(KeyboardTheme.FrostedDarkOpaque, frostedDarkFallback)
         assertEquals(0xFF0F172A.toInt(), frostedDarkFallback.background)
@@ -64,7 +65,7 @@ class KeyboardThemeAndPaddingTest {
             isCrossWindowBlurEnabled = true,
         )
         assertEquals(KeyboardTheme.FrostedLight, frostedLight)
-        assertEquals(0xBDF1F5F9.toInt(), frostedLight.background)
+        assertEquals(0xB3F1F5F9.toInt(), frostedLight.background)
         assertEquals(0x9EFFFFFF.toInt(), frostedLight.keyFill)
         assertEquals(0xCCFFFFFF.toInt(), frostedLight.modifierKeyFill)
         assertEquals(0x1A0F172A.toInt(), frostedLight.keyBorder)
@@ -168,6 +169,62 @@ class KeyboardThemeAndPaddingTest {
 
         assertTrue(SharedPreferencesImePreferences.KEY_KEYBOARD_BOTTOM_PADDING_DP in changedKeys)
         prefs31.unregisterListener(listener)
+    }
+
+    @Test
+    fun `frosted opacity clamping and dynamic alpha tokens enforce 40 to 90 percent in 5 percent steps`() {
+        assertEquals(40, ImePreferences.clampFrostedOpacityPercent(10))
+        assertEquals(40, ImePreferences.clampFrostedOpacityPercent(42))
+        assertEquals(45, ImePreferences.clampFrostedOpacityPercent(43))
+        assertEquals(70, ImePreferences.clampFrostedOpacityPercent(70))
+        assertEquals(90, ImePreferences.clampFrostedOpacityPercent(120))
+
+        val dark40 = KeyboardTheme.frostedDark(40)
+        val dark90 = KeyboardTheme.frostedDark(90)
+        assertEquals(102, (dark40.background ushr 24) and 0xFF)
+        assertEquals(0x0F172A, dark40.background and 0x00FFFFFF)
+        assertEquals(230, (dark90.background ushr 24) and 0xFF)
+        assertEquals(0x0F172A, dark90.background and 0x00FFFFFF)
+
+        val light55 = KeyboardTheme.frostedLight(55)
+        assertEquals(140, (light55.background ushr 24) and 0xFF)
+        assertEquals(0xF1F5F9, light55.background and 0x00FFFFFF)
+
+        val backingPrefs = InMemorySharedPreferences()
+        val prefs = SharedPreferencesImePreferences(backingPrefs, sdkInt = 34)
+        assertEquals(70, prefs.frostedOpacityPercent)
+        prefs.frostedOpacityPercent = 25
+        assertEquals(40, prefs.frostedOpacityPercent)
+        prefs.frostedOpacityPercent = 88
+        assertEquals(90, prefs.frostedOpacityPercent)
+    }
+
+    @Test
+    fun `SharedPreferencesImePreferences tracks lastSeenVersion without marking prior user prefs and persists autoCapitalizeEnabled`() {
+        val backingPrefs = InMemorySharedPreferences()
+        val prefs = SharedPreferencesImePreferences(backingPrefs, sdkInt = 34)
+
+        assertFalse(prefs.hasPriorUserPrefs())
+        assertEquals(null, prefs.lastSeenVersion)
+        assertTrue(prefs.autoCapitalizeEnabled)
+
+        prefs.recordVersionSeenIfUnset("0.5.0")
+        assertEquals("0.5.0", prefs.lastSeenVersion)
+        assertFalse(prefs.hasPriorUserPrefs())
+
+        prefs.recordVersionSeenIfUnset("0.6.0")
+        assertEquals("0.5.0", prefs.lastSeenVersion)
+
+        val changedKeys = mutableListOf<String>()
+        val listener: (String) -> Unit = { key -> changedKeys.add(key) }
+        prefs.registerListener(listener)
+
+        prefs.autoCapitalizeEnabled = false
+        assertFalse(prefs.autoCapitalizeEnabled)
+        assertTrue(SharedPreferencesImePreferences.KEY_AUTO_CAPITALIZE_ENABLED in changedKeys)
+        assertTrue(prefs.hasPriorUserPrefs())
+
+        prefs.unregisterListener(listener)
     }
 
     private class InMemorySharedPreferences : SharedPreferences {

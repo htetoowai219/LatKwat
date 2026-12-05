@@ -1,6 +1,5 @@
 package me.htetoowai.latkwat.settings
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -19,13 +18,11 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.RadioButtonDefaults
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
@@ -33,24 +30,28 @@ import me.htetoowai.latkwat.R
 import me.htetoowai.latkwat.handwriting.formatModelSizeMb
 import me.htetoowai.latkwat.languages.LanguagePackItem
 import me.htetoowai.latkwat.languages.LanguagePackStatus
+import me.htetoowai.latkwat.prefs.ImePreferences
 
 private const val JAPANESE_PACK_ID = "ja"
 private const val DEFAULT_KANJI_PACK_ESTIMATED_MB = 12
 
 /**
  * Contextual sub-screen for configuring Japanese support:
- * opt-in activation, Typing Style (Romaji QWERTY active; 12-Key Flick coming soon),
+ * opt-in activation, selectable Japanese Layout (Romaji QWERTY vs 12-Key Flick),
  * and offline Mozc Kanji dictionary download/delete management.
  */
 @Composable
 fun JapaneseSettingsScreen(
     japaneseEnabled: Boolean,
+    japaneseLayoutId: String,
     kanjiPackItem: LanguagePackItem?,
     onJapaneseEnabledChanged: (Boolean) -> Unit,
+    onJapaneseLayoutSelected: (String) -> Unit,
     onDownloadKanjiPack: () -> Unit,
     onDeleteKanjiPack: () -> Unit,
     scrollState: ScrollState,
 ) {
+    val activeLayout = ImePreferences.normalizeJapaneseLayoutId(japaneseLayoutId)
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -70,13 +71,23 @@ fun JapaneseSettingsScreen(
             )
         }
 
-        SettingsSection(title = stringResource(R.string.typing_style_label)) {
+        SettingsSection(title = stringResource(R.string.japanese_layout_label)) {
             Column(
                 modifier = Modifier.selectableGroup(),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                RomajiStyleCard()
-                FlickPreviewCard()
+                JapaneseLayoutOptionCard(
+                    title = stringResource(R.string.japanese_style_romaji_title),
+                    description = stringResource(R.string.japanese_style_romaji_desc),
+                    selected = activeLayout == ImePreferences.DEFAULT_JAPANESE_LAYOUT_ID,
+                    onClick = { onJapaneseLayoutSelected(ImePreferences.DEFAULT_JAPANESE_LAYOUT_ID) },
+                )
+                JapaneseLayoutOptionCard(
+                    title = stringResource(R.string.japanese_style_flick_title),
+                    description = stringResource(R.string.japanese_style_flick_desc),
+                    selected = activeLayout == ImePreferences.FLICK_JAPANESE_LAYOUT_ID,
+                    onClick = { onJapaneseLayoutSelected(ImePreferences.FLICK_JAPANESE_LAYOUT_ID) },
+                )
             }
         }
 
@@ -93,17 +104,30 @@ fun JapaneseSettingsScreen(
 }
 
 @Composable
-private fun RomajiStyleCard() {
+private fun JapaneseLayoutOptionCard(
+    title: String,
+    description: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
     SettingsCard(
-        borderColor = MaterialTheme.colorScheme.primary,
-        containerColor = MaterialTheme.colorScheme.surfaceContainer,
+        borderColor = if (selected) {
+            MaterialTheme.colorScheme.primary
+        } else {
+            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
+        },
+        containerColor = if (selected) {
+            MaterialTheme.colorScheme.surfaceContainer
+        } else {
+            MaterialTheme.colorScheme.surfaceContainerLow
+        },
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .selectable(
-                    selected = true,
-                    onClick = {},
+                    selected = selected,
+                    onClick = onClick,
                     role = Role.RadioButton,
                 )
                 .padding(16.dp),
@@ -111,7 +135,7 @@ private fun RomajiStyleCard() {
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             RadioButton(
-                selected = true,
+                selected = selected,
                 onClick = null,
                 colors = RadioButtonDefaults.colors(
                     selectedColor = MaterialTheme.colorScheme.primary,
@@ -120,66 +144,14 @@ private fun RomajiStyleCard() {
             )
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
-                    text = stringResource(R.string.japanese_style_romaji_title),
+                    text = title,
                     style = MaterialTheme.typography.titleMedium,
                     color = MaterialTheme.colorScheme.onSurface,
                 )
                 Text(
-                    text = stringResource(R.string.japanese_style_romaji_desc),
+                    text = description,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun FlickPreviewCard() {
-    SettingsCard(
-        modifier = Modifier.alpha(0.78f),
-        borderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
-        containerColor = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.65f),
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(16.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            RadioButton(
-                selected = false,
-                onClick = null,
-                enabled = false,
-            )
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                Text(
-                    text = stringResource(R.string.japanese_style_flick_title),
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
-                Text(
-                    text = stringResource(R.string.japanese_style_flick_desc),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            Surface(
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.surfaceContainerLow,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                shadowElevation = 0.dp,
-                tonalElevation = 0.dp,
-            ) {
-                Text(
-                    text = stringResource(R.string.japanese_style_coming_soon),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
                 )
             }
         }

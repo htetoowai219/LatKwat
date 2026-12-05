@@ -38,6 +38,8 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLinkStyles
@@ -76,6 +78,7 @@ fun SettingsPreferencesTab(
     scrollState: ScrollState,
     manualCheckStatus: ManualCheckStatus = ManualCheckStatus.Idle,
     onCheckForUpdates: () -> Unit = {},
+    onOpenWhatsNew: () -> Unit = {},
 ) {
     var quickSwitchExpanded by rememberSaveable { mutableStateOf(false) }
     var handwritingExpanded by rememberSaveable { mutableStateOf(false) }
@@ -142,7 +145,10 @@ fun SettingsPreferencesTab(
 
         SettingsSection(title = stringResource(R.string.section_about_support)) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                AboutHeaderCard(onOpenUrl = onOpenUrl)
+                AboutHeaderCard(
+                    onOpenUrl = onOpenUrl,
+                    onOpenWhatsNew = onOpenWhatsNew,
+                )
 
                 SettingsCard(
                     borderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
@@ -473,9 +479,11 @@ private fun OptionChipSurface(
 @Composable
 private fun AboutHeaderCard(
     onOpenUrl: (String) -> Unit,
+    onOpenWhatsNew: () -> Unit,
 ) {
     val authorPrefix = stringResource(R.string.about_author_prefix)
     val portfolioLabel = stringResource(R.string.about_portfolio_link_label)
+    val versionBadgeCd = stringResource(R.string.about_version_whats_new_cd, BuildConfig.VERSION_NAME)
     val linkColor = MaterialTheme.colorScheme.primary
     val authorAnnotated = remember(authorPrefix, portfolioLabel, linkColor) {
         buildAnnotatedString {
@@ -520,11 +528,26 @@ private fun AboutHeaderCard(
                     style = MaterialTheme.typography.titleMedium,
                     color = MaterialTheme.colorScheme.onSurface,
                 )
-                Text(
-                    text = stringResource(R.string.about_version_label, BuildConfig.VERSION_NAME),
-                    style = LatKwatMonoSmall,
-                    color = MaterialTheme.colorScheme.primary,
-                )
+                Surface(
+                    modifier = Modifier
+                        .semantics { contentDescription = versionBadgeCd }
+                        .clickable(onClick = onOpenWhatsNew),
+                    shape = RoundedCornerShape(8.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainer,
+                    border = BorderStroke(
+                        1.dp,
+                        MaterialTheme.colorScheme.primary.copy(alpha = 0.45f),
+                    ),
+                    shadowElevation = 0.dp,
+                    tonalElevation = 0.dp,
+                ) {
+                    Text(
+                        text = stringResource(R.string.about_version_label, BuildConfig.VERSION_NAME),
+                        style = LatKwatMonoSmall,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                    )
+                }
             }
             Text(
                 text = stringResource(R.string.about_description),

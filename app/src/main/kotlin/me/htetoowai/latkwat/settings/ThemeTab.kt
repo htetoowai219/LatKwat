@@ -10,6 +10,7 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -27,43 +28,45 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlin.math.roundToInt
 import me.htetoowai.latkwat.R
 import me.htetoowai.latkwat.prefs.CustomThemeColorSlot
 import me.htetoowai.latkwat.prefs.CustomThemeColors
 import me.htetoowai.latkwat.prefs.ImePreferences
-import me.htetoowai.latkwat.prefs.KeyFontSizePreset
+import me.htetoowai.latkwat.prefs.KeyFontSize
 import me.htetoowai.latkwat.prefs.KeyboardHeightPreset
 import me.htetoowai.latkwat.prefs.ThemeMode
 import me.htetoowai.latkwat.ui.KeyboardTheme
 
-private val KeyboardHeightOptions = listOf(
-    KeyboardHeightPreset.COMPACT to R.string.keyboard_height_compact,
-    KeyboardHeightPreset.NORMAL to R.string.keyboard_height_normal,
-    KeyboardHeightPreset.TALL to R.string.keyboard_height_tall,
+private val KeyboardHeightStops = listOf(
+    KeyboardHeightPreset.COMPACT,
+    KeyboardHeightPreset.NORMAL,
+    KeyboardHeightPreset.TALL,
 )
 
-private val KeyFontSizeOptions = listOf(
-    KeyFontSizePreset.SMALL to R.string.key_font_size_small,
-    KeyFontSizePreset.NORMAL to R.string.key_font_size_normal,
-    KeyFontSizePreset.LARGE to R.string.key_font_size_large,
-)
-
-/** Themes tab: pinned Live Keyboard Preview, theme grid, bottom padding slider, custom palette, and Layout & Sizing. */
+/** Themes tab: pinned Live Keyboard Preview, theme grid, conditional Frosted opacity slider, custom palette, and unified Layout & Sizing sliders. */
 @Composable
 fun ThemeTab(
     uiState: SettingsUiState,
     onKeyboardHeightSelected: (KeyboardHeightPreset) -> Unit,
     onKeyboardBottomPaddingChanged: (Int) -> Unit = {},
-    onKeyFontSizeSelected: (KeyFontSizePreset) -> Unit,
+    onKeyFontSizePercentChanged: (Int) -> Unit,
+    onFrostedOpacityChanged: (Int) -> Unit = {},
+    onResetLayoutAndSizing: () -> Unit = {},
     onShowKeyBordersChanged: (Boolean) -> Unit,
     onThemeModeSelected: (ThemeMode) -> Unit,
     onUpdateCustomColor: (CustomThemeColorSlot, Int) -> Unit,
@@ -71,17 +74,28 @@ fun ThemeTab(
     scrollState: ScrollState,
 ) {
     val systemDark = isSystemInDarkTheme()
+    val frostedActive = uiState.frostedSupported && uiState.themeMode.isFrosted
+    var previewBackdropTone by rememberSaveable(uiState.themeMode) {
+        mutableStateOf(
+            if (uiState.themeMode == ThemeMode.FROSTED_LIGHT) {
+                PreviewBackdropTone.DARK
+            } else {
+                PreviewBackdropTone.LIGHT
+            },
+        )
+    }
+
     val previewTheme = when (uiState.themeMode) {
         ThemeMode.SYSTEM -> if (systemDark) KeyboardTheme.Dark else KeyboardTheme.Light
         ThemeMode.DARK -> KeyboardTheme.Dark
         ThemeMode.LIGHT -> KeyboardTheme.Light
         ThemeMode.FROSTED_DARK -> if (uiState.isCrossWindowBlurEnabled) {
-            KeyboardTheme.FrostedDark
+            KeyboardTheme.frostedDark(uiState.frostedOpacityPercent)
         } else {
             KeyboardTheme.FrostedDarkOpaque
         }
         ThemeMode.FROSTED_LIGHT -> if (uiState.isCrossWindowBlurEnabled) {
-            KeyboardTheme.FrostedLight
+            KeyboardTheme.frostedLight(uiState.frostedOpacityPercent)
         } else {
             KeyboardTheme.FrostedLightOpaque
         }
@@ -101,14 +115,16 @@ fun ThemeTab(
         KeyboardHeightPreset.NORMAL -> stringResource(R.string.keyboard_height_normal)
         KeyboardHeightPreset.TALL -> stringResource(R.string.keyboard_height_tall)
     }
-    val fontPct = when (uiState.keyFontSizePreset) {
-        KeyFontSizePreset.SMALL -> stringResource(R.string.key_font_size_small_pct)
-        KeyFontSizePreset.NORMAL -> stringResource(R.string.key_font_size_normal_pct)
-        KeyFontSizePreset.LARGE -> stringResource(R.string.key_font_size_large_pct)
+    val fontPct = stringResource(R.string.key_font_size_pct_value, uiState.keyFontSizePercent)
+    val previewSummary = if (frostedActive) {
+        val opacityPct = stringResource(R.string.frosted_opacity_value, uiState.frostedOpacityPercent)
+        "$themeName · $opacityPct · $heightName · $fontPct"
+    } else {
+        "$themeName · $heightName · $fontPct"
     }
 
     Column(modifier = Modifier.fillMaxSize()) {
-        // Pinned Live Keyboard Preview
+        // Pinned Live Keyboard Preview with non-colliding two-line header
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -116,31 +132,52 @@ fun ThemeTab(
                 .padding(horizontal = 16.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Row(
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(
+                        text = stringResource(R.string.section_live_preview),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                    if (frostedActive) {
+                        PreviewBackdropToggleChip(
+                            tone = previewBackdropTone,
+                            onToggle = {
+                                previewBackdropTone = if (previewBackdropTone == PreviewBackdropTone.DARK) {
+                                    PreviewBackdropTone.LIGHT
+                                } else {
+                                    PreviewBackdropTone.DARK
+                                }
+                            },
+                        )
+                    }
+                }
                 Text(
-                    text = stringResource(R.string.section_live_preview),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.primary,
-                )
-                Text(
-                    text = "$themeName · $heightName · $fontPct",
+                    text = previewSummary,
                     style = LatKwatMonoSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
 
             KeyboardThemePreview(
                 theme = previewTheme,
                 keyboardHeightPreset = uiState.keyboardHeightPreset,
-                keyFontSizePreset = uiState.keyFontSizePreset,
+                keyFontSizePercent = uiState.keyFontSizePercent,
                 showKeyBorders = uiState.showKeyBorders,
                 bottomPaddingDp = uiState.keyboardBottomPaddingDp,
+                isFrosted = frostedActive,
+                previewBackdropTone = previewBackdropTone,
                 modifier = Modifier.fillMaxWidth(),
             )
         }
@@ -299,6 +336,18 @@ fun ThemeTab(
                         }
                     }
 
+                    AnimatedVisibility(visible = frostedActive) {
+                        SettingsCard(
+                            borderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
+                            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                        ) {
+                            FrostedOpacitySliderContent(
+                                opacityPercent = uiState.frostedOpacityPercent,
+                                onOpacityChanged = onFrostedOpacityChanged,
+                            )
+                        }
+                    }
+
                     AnimatedVisibility(visible = uiState.themeMode == ThemeMode.CUSTOM) {
                         SettingsCard(
                             borderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
@@ -311,44 +360,61 @@ fun ThemeTab(
                             )
                         }
                     }
-
-                    SettingsCard(
-                        borderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
-                        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                    ) {
-                        BottomPaddingSliderContent(
-                            bottomPaddingDp = uiState.keyboardBottomPaddingDp,
-                            onBottomPaddingChanged = onKeyboardBottomPaddingChanged,
-                        )
-                    }
                 }
             }
 
-            SettingsSection(title = stringResource(R.string.section_layout_sizing)) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(
+                        text = stringResource(R.string.section_layout_sizing),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                    TextButton(
+                        onClick = onResetLayoutAndSizing,
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                        modifier = Modifier.height(28.dp),
+                    ) {
+                        Text(
+                            text = stringResource(R.string.action_reset),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+
                 SettingsCard(
                     borderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
                     containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
                 ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(16.dp),
-                    ) {
-                        SegmentedOptionGroup(
-                            label = stringResource(R.string.keyboard_height_label),
-                            options = KeyboardHeightOptions,
-                            selectedOption = uiState.keyboardHeightPreset,
-                            onOptionSelected = onKeyboardHeightSelected,
-                        )
+                    KeyboardHeightSliderContent(
+                        selectedPreset = uiState.keyboardHeightPreset,
+                        onHeightSelected = onKeyboardHeightSelected,
+                    )
 
-                        SegmentedOptionGroup(
-                            label = stringResource(R.string.key_font_size_label),
-                            options = KeyFontSizeOptions,
-                            selectedOption = uiState.keyFontSizePreset,
-                            onOptionSelected = onKeyFontSizeSelected,
-                        )
-                    }
+                    HorizontalDivider(
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+                    )
+
+                    KeyFontSizeSliderContent(
+                        fontSizePercent = uiState.keyFontSizePercent,
+                        onFontSizePercentChanged = onKeyFontSizePercentChanged,
+                    )
+
+                    HorizontalDivider(
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+                    )
+
+                    BottomPaddingSliderContent(
+                        bottomPaddingDp = uiState.keyboardBottomPaddingDp,
+                        onBottomPaddingChanged = onKeyboardBottomPaddingChanged,
+                    )
 
                     HorizontalDivider(
                         color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
@@ -545,6 +611,232 @@ private fun MonotoneThumbnailPreview(
                     .clip(RoundedCornerShape(4.dp))
                     .background(accentColor),
             )
+        }
+    }
+}
+
+@Composable
+private fun PreviewBackdropToggleChip(
+    tone: PreviewBackdropTone,
+    onToggle: () -> Unit,
+) {
+    val labelRes = if (tone == PreviewBackdropTone.DARK) {
+        R.string.preview_backdrop_dark
+    } else {
+        R.string.preview_backdrop_light
+    }
+    val swatchColor = if (tone == PreviewBackdropTone.DARK) {
+        Color(0xFF0F172A)
+    } else {
+        Color(0xFFE2E8F0)
+    }
+
+    Surface(
+        modifier = Modifier.clickable(onClick = onToggle),
+        shape = RoundedCornerShape(999.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        border = BorderStroke(
+            1.dp,
+            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.8f),
+        ),
+        shadowElevation = 0.dp,
+        tonalElevation = 0.dp,
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(8.dp)
+                    .clip(CircleShape)
+                    .background(swatchColor)
+                    .border(
+                        1.dp,
+                        MaterialTheme.colorScheme.outlineVariant,
+                        CircleShape,
+                    ),
+            )
+            Text(
+                text = stringResource(labelRes),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+@Composable
+private fun FrostedOpacitySliderContent(
+    opacityPercent: Int,
+    onOpacityChanged: (Int) -> Unit,
+) {
+    val clamped = ImePreferences.clampFrostedOpacityPercent(opacityPercent)
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text(
+                text = stringResource(R.string.frosted_opacity_label),
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            Text(
+                text = stringResource(R.string.frosted_opacity_value, clamped),
+                style = LatKwatMonoSmall,
+                color = MaterialTheme.colorScheme.primary,
+            )
+        }
+        Slider(
+            value = clamped.toFloat(),
+            onValueChange = { rawValue ->
+                val snapped = ImePreferences.clampFrostedOpacityPercent(rawValue.roundToInt())
+                if (snapped != clamped) {
+                    onOpacityChanged(snapped)
+                }
+            },
+            valueRange = ImePreferences.MIN_FROSTED_OPACITY_PERCENT.toFloat()..
+                ImePreferences.MAX_FROSTED_OPACITY_PERCENT.toFloat(),
+            steps = (
+                (ImePreferences.MAX_FROSTED_OPACITY_PERCENT - ImePreferences.MIN_FROSTED_OPACITY_PERCENT) /
+                    ImePreferences.FROSTED_OPACITY_STEP_PERCENT
+                ) - 1,
+        )
+    }
+}
+
+@Composable
+private fun KeyboardHeightSliderContent(
+    selectedPreset: KeyboardHeightPreset,
+    onHeightSelected: (KeyboardHeightPreset) -> Unit,
+) {
+    val currentIndex = KeyboardHeightStops.indexOf(selectedPreset).coerceAtLeast(0)
+    val activeLabelRes = when (selectedPreset) {
+        KeyboardHeightPreset.COMPACT -> R.string.keyboard_height_compact
+        KeyboardHeightPreset.NORMAL -> R.string.keyboard_height_normal
+        KeyboardHeightPreset.TALL -> R.string.keyboard_height_tall
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text(
+                text = stringResource(R.string.keyboard_height_label),
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            Text(
+                text = stringResource(activeLabelRes),
+                style = LatKwatMonoSmall,
+                color = MaterialTheme.colorScheme.primary,
+            )
+        }
+        Slider(
+            value = currentIndex.toFloat(),
+            onValueChange = { raw ->
+                val idx = raw.roundToInt().coerceIn(0, KeyboardHeightStops.lastIndex)
+                val target = KeyboardHeightStops[idx]
+                if (target != selectedPreset) {
+                    onHeightSelected(target)
+                }
+            },
+            valueRange = 0f..KeyboardHeightStops.lastIndex.toFloat(),
+            steps = KeyboardHeightStops.size - 2,
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text(
+                text = stringResource(R.string.keyboard_height_compact),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Text(
+                text = stringResource(R.string.keyboard_height_normal),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Text(
+                text = stringResource(R.string.keyboard_height_tall),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+@Composable
+private fun KeyFontSizeSliderContent(
+    fontSizePercent: Int,
+    onFontSizePercentChanged: (Int) -> Unit,
+) {
+    val normalized = KeyFontSize.migrateAndClampPercent(fontSizePercent)
+    val currentIndex = KeyFontSize.STEPS.indexOf(normalized).coerceAtLeast(0)
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text(
+                text = stringResource(R.string.key_font_size_label),
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            Text(
+                text = stringResource(R.string.key_font_size_pct_value, normalized),
+                style = LatKwatMonoSmall,
+                color = MaterialTheme.colorScheme.primary,
+            )
+        }
+        Slider(
+            value = currentIndex.toFloat(),
+            onValueChange = { raw ->
+                val idx = raw.roundToInt().coerceIn(0, KeyFontSize.STEPS.lastIndex)
+                val target = KeyFontSize.STEPS[idx]
+                if (target != normalized) {
+                    onFontSizePercentChanged(target)
+                }
+            },
+            valueRange = 0f..KeyFontSize.STEPS.lastIndex.toFloat(),
+            steps = KeyFontSize.STEPS.size - 2,
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            KeyFontSize.STEPS.forEach { stepPercent ->
+                Text(
+                    text = stringResource(R.string.key_font_size_pct_value, stepPercent),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    softWrap = false,
+                )
+            }
         }
     }
 }

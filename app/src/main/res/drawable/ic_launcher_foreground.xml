@@ -2,42 +2,56 @@
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp"
     android:height="108dp"
-    android:viewportWidth="108"
-    android:viewportHeight="108">
-    <!-- Minimalist flat 3-row keyboard silhouette inside the adaptive safe zone [24..84] -->
-    <!-- Row 1: 4 keycaps -->
-    <path
-        android:fillColor="#2E333B"
-        android:pathData="M27,34 h10 a2,2 0 0 1 2,2 v7 a2,2 0 0 1 -2,2 h-10 a2,2 0 0 1 -2,-2 v-7 a2,2 0 0 1 2,-2 z" />
-    <path
-        android:fillColor="#2E333B"
-        android:pathData="M42,34 h10 a2,2 0 0 1 2,2 v7 a2,2 0 0 1 -2,2 h-10 a2,2 0 0 1 -2,-2 v-7 a2,2 0 0 1 2,-2 z" />
-    <path
-        android:fillColor="#2E333B"
-        android:pathData="M57,34 h10 a2,2 0 0 1 2,2 v7 a2,2 0 0 1 -2,2 h-10 a2,2 0 0 1 -2,-2 v-7 a2,2 0 0 1 2,-2 z" />
-    <path
-        android:fillColor="#2E333B"
-        android:pathData="M72,34 h9 a2,2 0 0 1 2,2 v7 a2,2 0 0 1 -2,2 h-9 a2,2 0 0 1 -2,-2 v-7 a2,2 0 0 1 2,-2 z" />
+    android:viewportWidth="512"
+    android:viewportHeight="512">
+    <group
+        android:pivotX="256"
+        android:pivotY="256"
+        android:scaleX="0.86"
+        android:scaleY="0.86">
+        <!-- White "လ" top-right hook (negative-space channel baked geometrically; no unsupported SVG mask) -->
+        <path
+            android:fillColor="#FFFFFF"
+            android:pathData="M250.796,214.366 A53,53 0 0,0 218,203 A15,15 0 0,0 218,233 A23,23 0 0,1 235.796,241.429 A60,60 0 0,1 250.796,214.366 Z" />
 
-    <!-- Row 2: 3 wider keycaps -->
-    <path
-        android:fillColor="#2E333B"
-        android:pathData="M27,48 h14 a2,2 0 0 1 2,2 v7 a2,2 0 0 1 -2,2 h-14 a2,2 0 0 1 -2,-2 v-7 a2,2 0 0 1 2,-2 z" />
-    <path
-        android:fillColor="#F5F7FA"
-        android:pathData="M47,48 h14 a2,2 0 0 1 2,2 v7 a2,2 0 0 1 -2,2 h-14 a2,2 0 0 1 -2,-2 v-7 a2,2 0 0 1 2,-2 z" />
-    <path
-        android:fillColor="#2E333B"
-        android:pathData="M67,48 h14 a2,2 0 0 1 2,2 v7 a2,2 0 0 1 -2,2 h-14 a2,2 0 0 1 -2,-2 v-7 a2,2 0 0 1 2,-2 z" />
+        <!-- White "လ" main body clipped at x=256.6 -->
+        <group>
+            <clip-path android:pathData="M0,0 L256.6,0 L256.6,512 L0,512 Z" />
+            <path
+                android:fillColor="#00000000"
+                android:pathData="M142,294 A38,38 0 1,1 180,256 A38,38 0 0,0 256,256 A38,38 0 0,1 294,218"
+                android:strokeWidth="30"
+                android:strokeColor="#FFFFFF"
+                android:strokeLineCap="butt" />
+            <path
+                android:fillColor="#FFFFFF"
+                android:pathData="M127,294 A15,15 0 1,0 157,294 A15,15 0 1,0 127,294 Z" />
+        </group>
 
-    <!-- Row 3: modifier + primary slate-blue spacebar + enter accent -->
-    <path
-        android:fillColor="#24282F"
-        android:pathData="M27,62 h10 a2,2 0 0 1 2,2 v7 a2,2 0 0 1 -2,2 h-10 a2,2 0 0 1 -2,-2 v-7 a2,2 0 0 1 2,-2 z" />
-    <path
-        android:fillColor="#5E81AC"
-        android:pathData="M42,62 h24 a2,2 0 0 1 2,2 v7 a2,2 0 0 1 -2,2 h-24 a2,2 0 0 1 -2,-2 v-7 a2,2 0 0 1 2,-2 z" />
-    <path
-        android:fillColor="#3A404A"
-        android:pathData="M71,62 h10 a2,2 0 0 1 2,2 v7 a2,2 0 0 1 -2,2 h-10 a2,2 0 0 1 -2,-2 v-7 a2,2 0 0 1 2,-2 z" />
+        <!-- Slate-blue "က" right half clipped at x>=256 -->
+        <group>
+            <clip-path android:pathData="M256,0 L512,0 L512,512 L256,512 Z" />
+            <path
+                android:fillColor="#00000000"
+                android:pathData="M218,294 A38,38 0 0,0 256,256 A38,38 0 0,1 294,218 A38,38 0 0,1 332,256 A38,38 0 0,1 310.06,290.44"
+                android:strokeWidth="30"
+                android:strokeColor="#5D84C6"
+                android:strokeLineCap="butt" />
+            <path
+                android:fillColor="#00000000"
+                android:pathData="M264.05,279.4 A38,38 0 0,0 279.76,291.23"
+                android:strokeWidth="30"
+                android:strokeColor="#5D84C6"
+                android:strokeLineCap="butt" />
+            <path
+                android:fillColor="#00000000"
+                android:pathData="M332,256 A38,38 0 1,1 370,294"
+                android:strokeWidth="30"
+                android:strokeColor="#5D84C6"
+                android:strokeLineCap="butt" />
+            <path
+                android:fillColor="#5D84C6"
+                android:pathData="M355,294 A15,15 0 1,0 385,294 A15,15 0 1,0 355,294 Z" />
+        </group>
+    </group>
 </vector>

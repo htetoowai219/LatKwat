@@ -59,7 +59,13 @@ class EnglishEngine(
         } else {
             KeyboardLayer.ALPHABET
         }
-        val targetShift = if (editor.fieldType == FieldType.STANDARD && editor.autoCapsMode) {
+        val targetShift = if (
+            EnglishAutoCapsPolicy.shouldAutoCapitalize(
+                enabled = state.autoCapitalizeEnabled,
+                editor = editor,
+                textBeforeCursor = null,
+            )
+        ) {
             ShiftState.SHIFTED
         } else {
             ShiftState.OFF
@@ -371,7 +377,14 @@ class EnglishEngine(
 
         if (canInsertPeriod) {
             lastSpaceTapTimeMs = null
-            val nextShift = if (state.shiftState == ShiftState.OFF && editor.autoCapsMode) {
+            val nextShift = if (
+                state.shiftState != ShiftState.CAPS_LOCK &&
+                EnglishAutoCapsPolicy.shouldAutoCapitalize(
+                    enabled = state.autoCapitalizeEnabled,
+                    editor = editor.copy(autoCapsMode = false),
+                    textBeforeCursor = ". ",
+                )
+            ) {
                 ShiftState.SHIFTED
             } else {
                 state.shiftState
@@ -386,8 +399,27 @@ class EnglishEngine(
         }
 
         lastSpaceTapTimeMs = event.eventTimeMs
-        val nextState = if (state.layer != KeyboardLayer.ALPHABET) {
-            state.copy(layer = KeyboardLayer.ALPHABET)
+        val simulatedTextAfterSpace = buildString {
+            append(buffer.textBeforeCursor)
+            append(buffer.composingText)
+            append(' ')
+        }
+        val shouldCapAfterSpace = state.shiftState != ShiftState.CAPS_LOCK &&
+            EnglishAutoCapsPolicy.shouldAutoCapitalize(
+                enabled = state.autoCapitalizeEnabled,
+                editor = editor.copy(autoCapsMode = false),
+                textBeforeCursor = simulatedTextAfterSpace,
+            )
+        val nextShift = when {
+            state.shiftState == ShiftState.CAPS_LOCK -> ShiftState.CAPS_LOCK
+            shouldCapAfterSpace -> ShiftState.SHIFTED
+            else -> state.shiftState
+        }
+        val nextState = if (state.layer != KeyboardLayer.ALPHABET || state.shiftState != nextShift) {
+            state.copy(
+                layer = KeyboardLayer.ALPHABET,
+                shiftState = nextShift,
+            )
         } else {
             state
         }

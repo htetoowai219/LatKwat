@@ -1,6 +1,6 @@
 package me.htetoowai.latkwat.ui
 
-import me.htetoowai.latkwat.prefs.KeyFontSizePreset
+import me.htetoowai.latkwat.prefs.KeyFontSize
 import me.htetoowai.latkwat.prefs.KeyboardHeightPreset
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -123,15 +123,15 @@ class PopupOverlayControllerTest {
     }
 
     @Test
-    fun `clampTextSizeForBounds scales by KeyFontSizePreset and prevents tall Burmese glyph clipping in Compact height`() {
+    fun `clampTextSizeForBounds scales by KeyFontSize and prevents tall Burmese glyph clipping in Compact height`() {
         val density = 3f
         val compactRowHeightPx = KeyboardView.resolveEffectiveRowHeightDp(KeyboardHeightPreset.COMPACT, isLandscape = false) * density
         val keyDrawHeightPx = compactRowHeightPx - 2f * KeyboardView.KEY_VERTICAL_GAP_DP * density
         val maxHeight = keyDrawHeightPx - 6f * density // Compact available vertical box
         val maxWidth = 90f
 
-        // Normal glyph fits without clamping across Small / Normal / Large.
-        val largeTarget = 20f * density * KeyFontSizePreset.LARGE.scale // 69px
+        // Normal glyph fits without clamping at 120% scale.
+        val largeTarget = 20f * density * KeyFontSize.toScale(120) // 72px
         val unclampedLarge = KeyboardView.clampTextSizeForBounds(
             targetSize = largeTarget,
             measuredWidth = 60f,
@@ -142,8 +142,8 @@ class PopupOverlayControllerTest {
         )
         assertEquals(largeTarget, unclampedLarge, 0.01f)
 
-        // Tall stacked Burmese cluster (e.g., ဋ္ဌ / ဏ္ဍ with 1.85x line height at Large) clamps cleanly to maxHeight.
-        val tallLineHeight = largeTarget * 1.85f // 127.65px > 112.5px
+        // Tall stacked Burmese cluster (e.g., ဋ္ဌ / ဏ္ဍ with 1.85x line height at 120%) clamps cleanly to maxHeight.
+        val tallLineHeight = largeTarget * 1.85f // 133.2px > 112.5px
         val clampedTall = KeyboardView.clampTextSizeForBounds(
             targetSize = largeTarget,
             measuredWidth = 70f,
@@ -152,7 +152,7 @@ class PopupOverlayControllerTest {
             maxHeight = maxHeight,
             minSize = 11f * density,
         )
-        assertTrue("Expected tall Burmese cluster to clamp below Large target", clampedTall < largeTarget)
+        assertTrue("Expected tall Burmese cluster to clamp below 120% target", clampedTall < largeTarget)
         val clampedLineHeight = tallLineHeight * (clampedTall / largeTarget)
         assertTrue("Expected clamped glyph height ($clampedLineHeight) <= $maxHeight", clampedLineHeight <= maxHeight + 0.01f)
     }

@@ -2,7 +2,9 @@ package me.htetoowai.latkwat.ui
 
 import android.content.res.Configuration
 import android.os.Build
+import kotlin.math.roundToInt
 import me.htetoowai.latkwat.prefs.CustomThemeColors
+import me.htetoowai.latkwat.prefs.ImePreferences
 import me.htetoowai.latkwat.prefs.ThemeMode
 
 /** Flat dark and light color/dimension tokens for Canvas [KeyboardView], top strip, and popups. */
@@ -74,24 +76,36 @@ data class KeyboardTheme(
             keyBorder = 0x80C4CBD4.toInt(),
         )
 
-        val FrostedDark = KeyboardTheme(
-            background = 0xAD0F172A.toInt(),
-            keyFill = 0x24FFFFFF.toInt(),
-            keyPressedFill = 0x52FFFFFF.toInt(),
-            modifierKeyFill = 0x38FFFFFF.toInt(),
-            enterKeyFill = 0x38FFFFFF.toInt(),
-            keyText = 0xFFF8FAFC.toInt(),
-            hintText = 0xFFCBD5E1.toInt(),
-            numberBarText = 0xFFF8FAFC.toInt(),
-            stripDivider = 0x1FFFFFFF.toInt(),
-            candidateChipFill = 0x38FFFFFF.toInt(),
-            candidatePrimaryText = 0xFFF8FAFC.toInt(),
-            wordmarkText = 0xFFCBD5E1.toInt(),
-            popupBackground = 0xEB0F172A.toInt(),
-            popupHighlight = 0xFF334155.toInt(),
-            popupBorder = 0x38FFFFFF.toInt(),
-            keyBorder = 0x1FFFFFFF.toInt(),
-        )
+        fun frostedAlphaByte(opacityPercent: Int): Int {
+            val clamped = ImePreferences.clampFrostedOpacityPercent(opacityPercent)
+            return ((clamped / 100f) * 255f).roundToInt().coerceIn(0, 255)
+        }
+
+        fun frostedDark(
+            opacityPercent: Int = ImePreferences.DEFAULT_FROSTED_OPACITY_PERCENT,
+        ): KeyboardTheme {
+            val alpha = frostedAlphaByte(opacityPercent)
+            return KeyboardTheme(
+                background = (alpha shl 24) or FROSTED_DARK_BASE_RGB,
+                keyFill = 0x24FFFFFF.toInt(),
+                keyPressedFill = 0x52FFFFFF.toInt(),
+                modifierKeyFill = 0x38FFFFFF.toInt(),
+                enterKeyFill = 0x38FFFFFF.toInt(),
+                keyText = 0xFFF8FAFC.toInt(),
+                hintText = 0xFFCBD5E1.toInt(),
+                numberBarText = 0xFFF8FAFC.toInt(),
+                stripDivider = 0x1FFFFFFF.toInt(),
+                candidateChipFill = 0x38FFFFFF.toInt(),
+                candidatePrimaryText = 0xFFF8FAFC.toInt(),
+                wordmarkText = 0xFFCBD5E1.toInt(),
+                popupBackground = 0xEB0F172A.toInt(),
+                popupHighlight = 0xFF334155.toInt(),
+                popupBorder = 0x38FFFFFF.toInt(),
+                keyBorder = 0x1FFFFFFF.toInt(),
+            )
+        }
+
+        val FrostedDark = frostedDark()
 
         val FrostedDarkOpaque = KeyboardTheme(
             background = 0xFF0F172A.toInt(),
@@ -112,24 +126,31 @@ data class KeyboardTheme(
             keyBorder = 0x38FFFFFF.toInt(),
         )
 
-        val FrostedLight = KeyboardTheme(
-            background = 0xBDF1F5F9.toInt(),
-            keyFill = 0x9EFFFFFF.toInt(),
-            keyPressedFill = 0xE6E2E8F0.toInt(),
-            modifierKeyFill = 0xCCFFFFFF.toInt(),
-            enterKeyFill = 0xCCFFFFFF.toInt(),
-            keyText = 0xFF0F172A.toInt(),
-            hintText = 0xFF475569.toInt(),
-            numberBarText = 0xFF0F172A.toInt(),
-            stripDivider = 0x1A0F172A.toInt(),
-            candidateChipFill = 0xCCFFFFFF.toInt(),
-            candidatePrimaryText = 0xFF0F172A.toInt(),
-            wordmarkText = 0xFF475569.toInt(),
-            popupBackground = 0xF0FFFFFF.toInt(),
-            popupHighlight = 0xFFE2E8F0.toInt(),
-            popupBorder = 0x330F172A.toInt(),
-            keyBorder = 0x1A0F172A.toInt(),
-        )
+        fun frostedLight(
+            opacityPercent: Int = ImePreferences.DEFAULT_FROSTED_OPACITY_PERCENT,
+        ): KeyboardTheme {
+            val alpha = frostedAlphaByte(opacityPercent)
+            return KeyboardTheme(
+                background = (alpha shl 24) or FROSTED_LIGHT_BASE_RGB,
+                keyFill = 0x9EFFFFFF.toInt(),
+                keyPressedFill = 0xE6E2E8F0.toInt(),
+                modifierKeyFill = 0xCCFFFFFF.toInt(),
+                enterKeyFill = 0xCCFFFFFF.toInt(),
+                keyText = 0xFF0F172A.toInt(),
+                hintText = 0xFF475569.toInt(),
+                numberBarText = 0xFF0F172A.toInt(),
+                stripDivider = 0x1A0F172A.toInt(),
+                candidateChipFill = 0xCCFFFFFF.toInt(),
+                candidatePrimaryText = 0xFF0F172A.toInt(),
+                wordmarkText = 0xFF475569.toInt(),
+                popupBackground = 0xF0FFFFFF.toInt(),
+                popupHighlight = 0xFFE2E8F0.toInt(),
+                popupBorder = 0x330F172A.toInt(),
+                keyBorder = 0x1A0F172A.toInt(),
+            )
+        }
+
+        val FrostedLight = frostedLight()
 
         val FrostedLightOpaque = KeyboardTheme(
             background = 0xFFF1F5F9.toInt(),
@@ -150,6 +171,8 @@ data class KeyboardTheme(
             keyBorder = 0x1A0F172A.toInt(),
         )
 
+        private const val FROSTED_DARK_BASE_RGB = 0x0F172A
+        private const val FROSTED_LIGHT_BASE_RGB = 0xF1F5F9
         const val FROSTED_BLUR_RADIUS_DP = 28f
 
         fun fromCustom(custom: CustomThemeColors): KeyboardTheme = KeyboardTheme(
@@ -177,12 +200,21 @@ data class KeyboardTheme(
             customColors: CustomThemeColors = CustomThemeColors.Default,
             sdkInt: Int = Build.VERSION.SDK_INT,
             isCrossWindowBlurEnabled: Boolean = true,
+            frostedOpacityPercent: Int = ImePreferences.DEFAULT_FROSTED_OPACITY_PERCENT,
         ): KeyboardTheme =
             when (themeMode.resolveForApi(sdkInt)) {
                 ThemeMode.DARK -> Dark
                 ThemeMode.LIGHT -> Light
-                ThemeMode.FROSTED_DARK -> if (isCrossWindowBlurEnabled) FrostedDark else FrostedDarkOpaque
-                ThemeMode.FROSTED_LIGHT -> if (isCrossWindowBlurEnabled) FrostedLight else FrostedLightOpaque
+                ThemeMode.FROSTED_DARK -> if (isCrossWindowBlurEnabled) {
+                    frostedDark(frostedOpacityPercent)
+                } else {
+                    FrostedDarkOpaque
+                }
+                ThemeMode.FROSTED_LIGHT -> if (isCrossWindowBlurEnabled) {
+                    frostedLight(frostedOpacityPercent)
+                } else {
+                    FrostedLightOpaque
+                }
                 ThemeMode.CUSTOM -> fromCustom(customColors)
                 ThemeMode.SYSTEM -> {
                     val nightMode = configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK

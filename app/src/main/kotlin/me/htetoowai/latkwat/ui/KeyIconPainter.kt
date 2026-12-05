@@ -466,6 +466,43 @@ object KeyIconPainter {
         canvas.drawPath(path, strokePaint)
     }
 
+    fun drawUndo(
+        canvas: Canvas,
+        cx: Float,
+        cy: Float,
+        size: Float,
+        color: Int,
+    ) {
+        val sw = maxStroke(size)
+        strokePaint.color = color
+        strokePaint.strokeWidth = sw
+        val radius = size * 0.36f
+        val arcCy = cy + size * 0.06f
+        tempRect.set(cx - radius, arcCy - radius, cx + radius, arcCy + radius)
+        canvas.drawArc(tempRect, 35f, -195f, false, strokePaint)
+
+        val endRad = Math.toRadians(-160.0)
+        val tipX = cx + (radius * cos(endRad)).toFloat()
+        val tipY = arcCy + (radius * sin(endRad)).toFloat()
+        val barbLen = size * 0.22f
+        val barbAngle1 = Math.toRadians(255.0)
+        val barbAngle2 = Math.toRadians(-35.0)
+        canvas.drawLine(
+            tipX,
+            tipY,
+            tipX + (barbLen * cos(barbAngle1)).toFloat(),
+            tipY + (barbLen * sin(barbAngle1)).toFloat(),
+            strokePaint,
+        )
+        canvas.drawLine(
+            tipX,
+            tipY,
+            tipX + (barbLen * cos(barbAngle2)).toFloat(),
+            tipY + (barbLen * sin(barbAngle2)).toFloat(),
+            strokePaint,
+        )
+    }
+
     private fun drawHorizontalArrow(
         canvas: Canvas,
         cx: Float,

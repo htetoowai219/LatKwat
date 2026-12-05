@@ -32,6 +32,7 @@ import me.htetoowai.latkwat.core.EngineKeyEvent
 import me.htetoowai.latkwat.core.EngineRegistry
 import me.htetoowai.latkwat.core.EngineResult
 import me.htetoowai.latkwat.core.FieldType
+import me.htetoowai.latkwat.core.FlickDirection
 import me.htetoowai.latkwat.core.InputAction
 import me.htetoowai.latkwat.core.InputBufferContext
 import me.htetoowai.latkwat.core.InputEngine
@@ -46,6 +47,7 @@ import me.htetoowai.latkwat.core.QuickSwitchPolicy
 import me.htetoowai.latkwat.core.ShiftState
 import me.htetoowai.latkwat.core.SmartPunctuation
 import me.htetoowai.latkwat.core.SwitchableLanguageOption
+import me.htetoowai.latkwat.engine.en.EnglishAutoCapsPolicy
 import me.htetoowai.latkwat.engine.en.EnglishEngine
 import me.htetoowai.latkwat.engine.ja.JapaneseEngine
 import me.htetoowai.latkwat.engine.ja.MozcKanaCandidateProvider
@@ -67,7 +69,7 @@ import me.htetoowai.latkwat.languages.SqliteKanjiDictionaryStore
 import me.htetoowai.latkwat.prefs.CustomThemeColors
 import me.htetoowai.latkwat.prefs.CustomThemeRegistry
 import me.htetoowai.latkwat.prefs.ImePreferences
-import me.htetoowai.latkwat.prefs.KeyFontSizePreset
+import me.htetoowai.latkwat.prefs.KeyFontSize
 import me.htetoowai.latkwat.prefs.SharedPreferencesImePreferences
 import me.htetoowai.latkwat.prefs.ThemeMode
 import me.htetoowai.latkwat.settings.SettingsActivity
@@ -111,7 +113,7 @@ class LatKwatImeService : InputMethodService() {
     private var handwritingCheckToken: Long = 0L
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var cachedCustomColors: CustomThemeColors = CustomThemeColors.Default
-    private var cachedKeyFontSizePreset: KeyFontSizePreset = KeyFontSizePreset.NORMAL
+    private var cachedKeyFontSizePercent: Int = KeyFontSize.DEFAULT_PERCENT
     private var cachedShowKeyBorders: Boolean = true
     private var cachedQuickSwitchPair: QuickSwitchPair = QuickSwitchPair()
     private var changeKeyboardDialog: Dialog? = null
@@ -165,8 +167,12 @@ class LatKwatImeService : InputMethodService() {
                 } finally {
                     suppressPrefRender = false
                 }
+                refreshEditorContext()
                 keyboardState = fallback.onReset(
-                    state = keyboardState.copy(activeEngineId = fallback.id),
+                    state = keyboardState.copy(
+                        activeEngineId = fallback.id,
+                        autoCapitalizeEnabled = preferences.autoCapitalizeEnabled,
+                    ),
                     editor = editorContext,
                 )
                 syncSystemSubtype(fallback.id, fallback.localeTag)
@@ -187,11 +193,22 @@ class LatKwatImeService : InputMethodService() {
         }
     }
 
+    private fun refreshEditorContext() {
+        editorContext = EditorContextMapper.map(
+            editorInfo = currentInputEditorInfo,
+            inputConnection = currentInputConnection,
+            autoCapitalizeEnabled = preferences.autoCapitalizeEnabled,
+        )
+    }
+
     private fun clearComposingMirrorAndCandidates(outgoingEngineId: String?) {
         if (actionExecutor.composingText.isNotEmpty()) {
             currentInputConnection?.finishComposingText()
         }
         actionExecutor.resetComposingMirror()
+        if (::registry.isInitialized) {
+            keyboardState = keyboardState.copy(isComposing = false)
+        }
         updateCandidates(emptyList())
         if (outgoingEngineId != null && ::registry.isInitialized) {
             registry.get(outgoingEngineId)?.onCursorMoved()
@@ -222,6 +239,7 @@ class LatKwatImeService : InputMethodService() {
             imeContainerView?.clearStatusHint()
             val outgoingEngineId = keyboardState.activeEngineId
             clearComposingMirrorAndCandidates(outgoingEngineId = outgoingEngineId)
+            refreshEditorContext()
             val nextEngine = registry.activeEngine(nextId)
             keyboardState = nextEngine.onReset(
                 state = keyboardState.copy(
@@ -229,6 +247,9 @@ class LatKwatImeService : InputMethodService() {
                     burmeseTypingStyle = preferences.burmeseTypingStyle,
                     doubleTapEnabled = preferences.doubleTapEnabled,
                     doubleSpacePeriodEnabled = preferences.doubleSpacePeriodEnabled,
+                    autoCapitalizeEnabled = preferences.autoCapitalizeEnabled,
+                    activeLayoutIds = keyboardState.activeLayoutIds +
+                        ("ja" to preferences.japaneseLayoutId),
                 ),
                 editor = editorContext,
             )
@@ -240,6 +261,14 @@ class LatKwatImeService : InputMethodService() {
         override fun onSwitchLayout() {
             val engine = registry.activeEngine(keyboardState.activeEngineId)
             val nextLayoutId = QuickSwitchPolicy.nextLayoutId(engine, keyboardState) ?: return
+            if (engine.id == "ja") {
+                suppressPrefRender = true
+                try {
+                    preferences.japaneseLayoutId = nextLayoutId
+                } finally {
+                    suppressPrefRender = false
+                }
+            }
             imeContainerView?.cancelTransientInteractions()
             keyboardState = keyboardState.copy(
                 activeLayoutIds = keyboardState.activeLayoutIds + (engine.id to nextLayoutId),
@@ -409,6 +438,21 @@ class LatKwatImeService : InputMethodService() {
             dispatchEngineKeyEvent(event)
         }
 
+        override fun onFlickKey(key: KeySpec, direction: FlickDirection, eventTimeMs: Long) {
+            val text = key.flickSpec?.textFor(direction) ?: key.outputText ?: key.label
+            if (text.isEmpty()) return
+            dispatchEngineKeyEvent(
+                EngineKeyEvent(
+                    code = text[0].code,
+                    outputText = text,
+                    isShifted = false,
+                    isLongPressSelection = false,
+                    eventTimeMs = eventTimeMs,
+                    isFlickSelection = true,
+                ),
+            )
+        }
+
         override fun onLongPressAction(code: Int) {
             dispatchEngineKeyEvent(
                 EngineKeyEvent(code = code, eventTimeMs = SystemClock.uptimeMillis()),
@@ -530,8 +574,8 @@ class LatKwatImeService : InputMethodService() {
             }
         }
         serviceScope.launch {
-            customThemeRepository.keyFontSizeFlow.collect { preset ->
-                cachedKeyFontSizePreset = preset
+            customThemeRepository.keyFontSizePercentFlow.collect { fontSizePercent ->
+                cachedKeyFontSizePercent = fontSizePercent
                 renderKeyboard()
             }
         }
@@ -585,6 +629,7 @@ class LatKwatImeService : InputMethodService() {
             burmeseTypingStyle = preferences.burmeseTypingStyle,
             doubleTapEnabled = preferences.doubleTapEnabled,
             doubleSpacePeriodEnabled = preferences.doubleSpacePeriodEnabled,
+            autoCapitalizeEnabled = preferences.autoCapitalizeEnabled,
         )
         val recognizer = MlKitHandwritingRecognizerClient().also { handwritingRecognizer = it }
         handwritingSession = HandwritingSessionController(
@@ -647,7 +692,11 @@ class LatKwatImeService : InputMethodService() {
         hasSelection = false
         handwritingTrailingSpacePending = false
 
-        editorContext = EditorContextMapper.map(info, currentInputConnection)
+        editorContext = EditorContextMapper.map(
+            editorInfo = info,
+            inputConnection = currentInputConnection,
+            autoCapitalizeEnabled = preferences.autoCapitalizeEnabled,
+        )
         val engine = resolveActiveEnabledEngine(preferences.activeEngineId)
         keyboardState = engine.onReset(
             state = keyboardState.copy(
@@ -656,6 +705,7 @@ class LatKwatImeService : InputMethodService() {
                 burmeseTypingStyle = preferences.burmeseTypingStyle,
                 doubleTapEnabled = preferences.doubleTapEnabled,
                 doubleSpacePeriodEnabled = preferences.doubleSpacePeriodEnabled,
+                autoCapitalizeEnabled = preferences.autoCapitalizeEnabled,
             ),
             editor = editorContext,
         )
@@ -676,6 +726,7 @@ class LatKwatImeService : InputMethodService() {
 
         val activeEngine = registry.activeEngine(keyboardState.activeEngineId)
         val composingActive = actionExecutor.composingText.isNotEmpty()
+        var needsRender = false
         when (
             selectionSyncTracker.onUpdateSelection(
                 oldSelStart = oldSelStart,
@@ -694,6 +745,10 @@ class LatKwatImeService : InputMethodService() {
                 actionExecutor.resetComposingMirror()
                 updateCandidates(emptyList())
                 activeEngine.onCursorMoved()
+                if (keyboardState.isComposing) {
+                    keyboardState = keyboardState.copy(isComposing = false)
+                    needsRender = true
+                }
                 if (::handwritingSession.isInitialized) {
                     handwritingSession.invalidateLastCommit()
                 }
@@ -706,6 +761,10 @@ class LatKwatImeService : InputMethodService() {
                 actionExecutor.resetComposingMirror()
                 updateCandidates(emptyList())
                 activeEngine.onCursorMoved()
+                if (keyboardState.isComposing) {
+                    keyboardState = keyboardState.copy(isComposing = false)
+                    needsRender = true
+                }
                 if (::handwritingSession.isInitialized) {
                     handwritingSession.invalidateLastCommit()
                 }
@@ -715,6 +774,10 @@ class LatKwatImeService : InputMethodService() {
             SelectionSyncTracker.UpdateEffect.CURSOR_MOVED -> {
                 handwritingTrailingSpacePending = false
                 activeEngine.onCursorMoved()
+                if (keyboardState.isComposing) {
+                    keyboardState = keyboardState.copy(isComposing = false)
+                    needsRender = true
+                }
                 if (::handwritingSession.isInitialized) {
                     handwritingSession.invalidateLastCommit()
                 }
@@ -730,12 +793,25 @@ class LatKwatImeService : InputMethodService() {
             keyboardState.shiftState != ShiftState.CAPS_LOCK &&
             (oldSelStart != newSelStart || oldSelEnd != newSelEnd)
         ) {
-            val shouldCap = (currentInputConnection?.getCursorCapsMode(info.inputType) ?: 0) != 0
+            val shouldCap = if (!preferences.autoCapitalizeEnabled) {
+                false
+            } else {
+                val platformCaps = (currentInputConnection?.getCursorCapsMode(info.inputType) ?: 0) != 0
+                val beforeCursor = currentInputConnection?.getTextBeforeCursor(64, 0)?.toString()
+                EnglishAutoCapsPolicy.shouldAutoCapitalize(
+                    enabled = true,
+                    editor = editorContext.copy(autoCapsMode = platformCaps),
+                    textBeforeCursor = beforeCursor,
+                )
+            }
             val targetShift = if (shouldCap) ShiftState.SHIFTED else ShiftState.OFF
             if (keyboardState.shiftState != targetShift) {
                 keyboardState = keyboardState.copy(shiftState = targetShift)
-                renderKeyboard()
+                needsRender = true
             }
+        }
+        if (needsRender) {
+            renderKeyboard()
         }
     }
 
@@ -752,12 +828,8 @@ class LatKwatImeService : InputMethodService() {
             return
         }
 
-        if (actionExecutor.composingText.isNotEmpty()) {
-            currentInputConnection?.finishComposingText()
-        }
-        actionExecutor.resetComposingMirror()
+        clearComposingMirrorAndCandidates(outgoingEngineId = keyboardState.activeEngineId)
         selectionSyncTracker.reset()
-        updateCandidates(emptyList())
         imeContainerView?.clearStatusHint()
         imeContainerView?.cancelTransientInteractions()
 
@@ -767,6 +839,7 @@ class LatKwatImeService : InputMethodService() {
         } finally {
             suppressPrefRender = false
         }
+        refreshEditorContext()
         keyboardState = target.onReset(
             state = keyboardState.copy(
                 activeEngineId = target.id,
@@ -774,9 +847,11 @@ class LatKwatImeService : InputMethodService() {
                 burmeseTypingStyle = preferences.burmeseTypingStyle,
                 doubleTapEnabled = preferences.doubleTapEnabled,
                 doubleSpacePeriodEnabled = preferences.doubleSpacePeriodEnabled,
+                autoCapitalizeEnabled = preferences.autoCapitalizeEnabled,
             ),
             editor = editorContext,
         )
+        applyPreferenceFlags()
         handwritingTrailingSpacePending = false
         if (surfaceMode != ImeSurfaceMode.KEYBOARD) {
             clearHandwritingInkAndCandidates()
@@ -894,6 +969,7 @@ class LatKwatImeService : InputMethodService() {
         actionExecutor.resetComposingMirror()
         selectionSyncTracker.reset()
         registry.activeEngine(keyboardState.activeEngineId).onCursorMoved()
+        keyboardState = keyboardState.copy(isComposing = false)
         imeContainerView?.clearStatusHint()
         updateCandidates(emptyList())
 
@@ -1034,6 +1110,7 @@ class LatKwatImeService : InputMethodService() {
             themeMode = effectiveThemeMode,
             customColors = cachedCustomColors,
             isCrossWindowBlurEnabled = isCrossWindowBlurEnabled,
+            frostedOpacityPercent = preferences.frostedOpacityPercent,
         )
         return effectiveThemeMode to theme
     }
@@ -1081,7 +1158,7 @@ class LatKwatImeService : InputMethodService() {
             editorContext = editorContext,
             theme = theme,
             heightPreset = preferences.keyboardHeightPreset,
-            keyFontSizePreset = cachedKeyFontSizePreset,
+            keyFontSizePercent = cachedKeyFontSizePercent,
             showKeyBorders = cachedShowKeyBorders,
             bottomPaddingDp = preferences.keyboardBottomPaddingDp,
             handwritingLanguage = hwLang,
@@ -1346,10 +1423,12 @@ internal class SelectionSyncTracker {
     }
 
     private var lastObservedSelEnd: Int = -1
+    private var lastComposingCursorOffset: Int = -1
     private val pendingExpectedCursors = ArrayDeque<Int>()
 
     fun reset(initialCursor: Int = -1) {
         lastObservedSelEnd = initialCursor
+        lastComposingCursorOffset = -1
         pendingExpectedCursors.clear()
     }
 
@@ -1360,6 +1439,7 @@ internal class SelectionSyncTracker {
     ) {
         if (hasSelectionBefore) {
             pendingExpectedCursors.clear()
+            lastComposingCursorOffset = -1
             return
         }
         val base = pendingExpectedCursors.lastOrNull() ?: lastObservedSelEnd
@@ -1367,18 +1447,33 @@ internal class SelectionSyncTracker {
 
         var cur = base
         var composingLen = composingBefore.length
+        var curComposingOffset = if (composingLen == 0) {
+            0
+        } else if (lastComposingCursorOffset in 0..composingLen) {
+            lastComposingCursorOffset
+        } else {
+            composingLen
+        }
         var mutated = false
 
         for (action in actions) {
             when (action) {
                 is InputAction.SetComposingText -> {
-                    cur = (cur - composingLen + action.text.length).coerceAtLeast(0)
+                    val spanStart = (cur - curComposingOffset).coerceAtLeast(0)
+                    val nextOffset = if (action.composingCursorIndex in 0..action.text.length) {
+                        action.composingCursorIndex
+                    } else {
+                        action.text.length
+                    }
+                    cur = spanStart + nextOffset
                     composingLen = action.text.length
+                    curComposingOffset = nextOffset
                     mutated = true
                 }
 
                 InputAction.FinishComposingText -> {
                     composingLen = 0
+                    curComposingOffset = 0
                 }
 
                 is InputAction.DeleteSurroundingText -> {
@@ -1387,8 +1482,10 @@ internal class SelectionSyncTracker {
                 }
 
                 is InputAction.CommitText -> {
-                    cur = (cur - composingLen + action.text.length).coerceAtLeast(0)
+                    val spanStart = (cur - curComposingOffset).coerceAtLeast(0)
+                    cur = spanStart + action.text.length
                     composingLen = 0
+                    curComposingOffset = 0
                     mutated = true
                 }
 
@@ -1411,6 +1508,7 @@ internal class SelectionSyncTracker {
         }
 
         if (mutated) {
+            lastComposingCursorOffset = if (composingLen == 0) -1 else curComposingOffset
             pendingExpectedCursors.addLast(cur)
             while (pendingExpectedCursors.size > MAX_PENDING_CURSORS) {
                 pendingExpectedCursors.removeFirst()
@@ -1448,6 +1546,7 @@ internal class SelectionSyncTracker {
                 return UpdateEffect.NONE
             }
             pendingExpectedCursors.clear()
+            lastComposingCursorOffset = -1
             return UpdateEffect.CLEAR_COMPOSING_AND_CURSOR_MOVED
         }
 
@@ -1455,19 +1554,22 @@ internal class SelectionSyncTracker {
             (newSelStart != newSelEnd ||
                 newSelStart < candidatesStart ||
                 newSelStart > candidatesEnd ||
-                (candidatesEnd >= 0 && newSelStart != candidatesEnd))
+                (candidatesEnd >= 0 && newSelStart != candidatesEnd && !matchedLocal))
         ) {
             pendingExpectedCursors.clear()
+            lastComposingCursorOffset = -1
             return UpdateEffect.FINISH_COMPOSING_AND_CURSOR_MOVED
         }
 
         if (newSelStart != newSelEnd) {
             pendingExpectedCursors.clear()
+            lastComposingCursorOffset = -1
             return UpdateEffect.CURSOR_MOVED
         }
 
         if (!matchedLocal && !wasUninitialized && (oldSelStart != newSelStart || oldSelEnd != newSelEnd)) {
             pendingExpectedCursors.clear()
+            lastComposingCursorOffset = -1
             return UpdateEffect.CURSOR_MOVED
         }
 
@@ -1484,7 +1586,8 @@ internal object PreferenceSyncPolicy {
 
     fun shouldResetComposing(key: String): Boolean =
         key == SharedPreferencesImePreferences.KEY_BURMESE_TYPING_STYLE ||
-            key == SharedPreferencesImePreferences.KEY_DOUBLE_TAP_ENABLED
+            key == SharedPreferencesImePreferences.KEY_DOUBLE_TAP_ENABLED ||
+            key == SharedPreferencesImePreferences.KEY_JAPANESE_LAYOUT_ID
 
     fun applyPreferences(
         state: KeyboardState,
@@ -1494,5 +1597,8 @@ internal object PreferenceSyncPolicy {
         burmeseTypingStyle = preferences.burmeseTypingStyle,
         doubleTapEnabled = preferences.doubleTapEnabled,
         doubleSpacePeriodEnabled = preferences.doubleSpacePeriodEnabled,
+        autoCapitalizeEnabled = preferences.autoCapitalizeEnabled,
+        activeLayoutIds = state.activeLayoutIds +
+            ("ja" to ImePreferences.normalizeJapaneseLayoutId(preferences.japaneseLayoutId)),
     )
 }

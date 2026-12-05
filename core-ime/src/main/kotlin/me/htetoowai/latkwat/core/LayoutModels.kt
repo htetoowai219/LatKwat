@@ -34,6 +34,7 @@ data class KeySpec(
     val repeatable: Boolean = false,
     val sticky: Boolean = false,
     val enabled: Boolean = true,
+    val flickSpec: FlickSpec? = null,
 )
 
 /** Per-language keyboard layout variant selectable via the Row 0 Layout Switcher. */

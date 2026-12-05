@@ -12,8 +12,12 @@ package me.htetoowai.latkwat.engine.ja
 class RomajiComposingBuffer {
 
     private val rawBuffer = StringBuilder()
+    private var cursorIndex: Int = 0
 
     fun isEmpty(): Boolean = rawBuffer.isEmpty()
+
+    /** Current caret offset within [displayText], in UTF-16 code units `[0, displayText.length]`. */
+    fun cursorIndex(): Int = cursorIndex
 
     /** Returns the raw underlined composing text shown in the editor (e.g. `"machi"`, `"raーmen"`). */
     fun displayText(): String = rawBuffer.toString()
@@ -36,28 +40,64 @@ class RomajiComposingBuffer {
         return if (converted.any(::isKanaOrChoonpu)) converted else ""
     }
 
-    /** Appends one lowercase or uppercase Romaji character to the raw composing buffer. */
+    /** Inserts one lowercase or uppercase Romaji character at [cursorIndex]. */
     fun appendChar(rawChar: Char) {
-        rawBuffer.append(rawChar.lowercaseChar())
+        rawBuffer.insert(cursorIndex, rawChar.lowercaseChar())
+        cursorIndex += 1
     }
 
-    /** Appends direct kana (such as `ー` or kana from a future 12-Key Flick layout). */
+    /** Inserts direct kana (such as `ー` or kana from the 12-Key Flick layout) at [cursorIndex]. */
     fun appendDirectKana(kana: String) {
         if (kana.isEmpty()) return
-        rawBuffer.append(kana)
+        rawBuffer.insert(cursorIndex, kana)
+        cursorIndex += kana.length
     }
 
-    /** Deletes the last raw character / code point from the composing buffer. */
+    /** Deletes the code point immediately before [cursorIndex]; returns `false` when at index 0. */
     fun backspace(): Boolean {
-        if (rawBuffer.isEmpty()) return false
-        val len = rawBuffer.length
-        val cp = Character.codePointBefore(rawBuffer, len)
-        rawBuffer.delete(len - Character.charCount(cp), len)
+        if (cursorIndex <= 0 || rawBuffer.isEmpty()) return false
+        val cp = Character.codePointBefore(rawBuffer, cursorIndex)
+        val count = Character.charCount(cp)
+        rawBuffer.delete(cursorIndex - count, cursorIndex)
+        cursorIndex -= count
         return true
+    }
+
+    /** Moves [cursorIndex] left by one code point within the composing buffer. */
+    fun moveCursorLeft(): Boolean {
+        if (cursorIndex <= 0) return false
+        val cp = Character.codePointBefore(rawBuffer, cursorIndex)
+        cursorIndex -= Character.charCount(cp)
+        return true
+    }
+
+    /** Moves [cursorIndex] right by one code point within the composing buffer. */
+    fun moveCursorRight(): Boolean {
+        if (cursorIndex >= rawBuffer.length) return false
+        val cp = Character.codePointAt(rawBuffer, cursorIndex)
+        cursorIndex += Character.charCount(cp)
+        return true
+    }
+
+    /** Cycles the character immediately before [cursorIndex] through [KanaModifierRings]. */
+    fun applyKanaModifierBeforeCursor(): Boolean {
+        if (cursorIndex <= 0) return false
+        val prev = rawBuffer[cursorIndex - 1]
+        val next = KanaModifierRings.cycle(prev) ?: return false
+        rawBuffer.setCharAt(cursorIndex - 1, next)
+        return true
+    }
+
+    /** Restores buffer content and cursor position from an Undo snapshot. */
+    fun restore(text: String, cursor: Int = text.length) {
+        rawBuffer.clear()
+        rawBuffer.append(text)
+        cursorIndex = cursor.coerceIn(0, rawBuffer.length)
     }
 
     fun clear() {
         rawBuffer.clear()
+        cursorIndex = 0
     }
 
     private fun convertRaw(finalizeTrailingN: Boolean, includePendingStub: Boolean): String {

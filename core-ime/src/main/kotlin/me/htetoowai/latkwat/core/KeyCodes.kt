@@ -26,6 +26,8 @@ object KeyCodes {
     const val HANDWRITING_TOGGLE: Int = -102
     const val PASTE: Int = -103
     const val SWITCH_LAYOUT: Int = -104
+    const val UNDO: Int = -105
+    const val KANA_MODIFIER: Int = -106
     const val SWITCH_ENGINE: Int = -451
     const val TAB: Int = 9
     const val ESC: Int = 27

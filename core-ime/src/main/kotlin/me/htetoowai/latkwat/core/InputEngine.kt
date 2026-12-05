@@ -15,6 +15,7 @@ data class EngineKeyEvent(
     val isLongPressSelection: Boolean = false,
     val doubleTapCode: Int? = null,
     val eventTimeMs: Long = 0L,
+    val isFlickSelection: Boolean = false,
 )
 
 /** Pure result returned by [InputEngine] key/backspace handlers. */

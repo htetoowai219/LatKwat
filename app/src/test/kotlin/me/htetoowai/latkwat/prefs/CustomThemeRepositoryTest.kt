@@ -1,6 +1,7 @@
 package me.htetoowai.latkwat.prefs
 
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
+import androidx.datastore.preferences.core.edit
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -117,7 +118,7 @@ class CustomThemeRepositoryTest {
     }
 
     @Test
-    fun `DataStoreCustomThemeRepository persists KeyFontSizePreset independently across restarts`() = runBlocking {
+    fun `DataStoreCustomThemeRepository persists key font size percent and migrates legacy presets`() = runBlocking {
         val prefsFile = tempFolder.newFile("font_scale.preferences_pb").apply { delete() }
 
         val job1 = SupervisorJob()
@@ -126,13 +127,13 @@ class CustomThemeRepositoryTest {
             produceFile = { prefsFile },
         )
         val repo1 = DataStoreCustomThemeRepository(ds1)
-        assertEquals(KeyFontSizePreset.NORMAL, repo1.keyFontSizeFlow.first())
+        assertEquals(KeyFontSize.DEFAULT_PERCENT, repo1.keyFontSizePercentFlow.first())
 
-        repo1.updateKeyFontSize(KeyFontSizePreset.LARGE)
-        assertEquals(KeyFontSizePreset.LARGE, repo1.keyFontSizeFlow.first())
+        repo1.updateKeyFontSizePercent(120)
+        assertEquals(120, repo1.keyFontSizePercentFlow.first())
         // Custom theme color reset must leave font size preference intact.
         repo1.resetToDefault()
-        assertEquals(KeyFontSizePreset.LARGE, repo1.keyFontSizeFlow.first())
+        assertEquals(120, repo1.keyFontSizePercentFlow.first())
         job1.cancelAndJoin()
 
         val job2 = SupervisorJob()
@@ -141,15 +142,42 @@ class CustomThemeRepositoryTest {
             produceFile = { prefsFile },
         )
         val repo2 = DataStoreCustomThemeRepository(ds2)
-        assertEquals(KeyFontSizePreset.LARGE, repo2.keyFontSizeFlow.first())
-        repo2.updateKeyFontSize(KeyFontSizePreset.SMALL)
-        assertEquals(KeyFontSizePreset.SMALL, repo2.keyFontSizeFlow.first())
+        assertEquals(120, repo2.keyFontSizePercentFlow.first())
+        repo2.updateKeyFontSizePercent(85)
+        assertEquals(90, repo2.keyFontSizePercentFlow.first())
+        repo2.updateKeyFontSizePercent(115)
+        assertEquals(120, repo2.keyFontSizePercentFlow.first())
+        repo2.updateKeyFontSizePercent(40)
+        assertEquals(80, repo2.keyFontSizePercentFlow.first())
+        repo2.updateKeyFontSizePercent(180)
+        assertEquals(130, repo2.keyFontSizePercentFlow.first())
         job2.cancelAndJoin()
 
-        assertEquals(0.85f, KeyFontSizePreset.SMALL.scale, 0.001f)
-        assertEquals(1.00f, KeyFontSizePreset.NORMAL.scale, 0.001f)
-        assertEquals(1.15f, KeyFontSizePreset.LARGE.scale, 0.001f)
-        assertEquals(KeyFontSizePreset.NORMAL, KeyFontSizePreset.fromStored("BAD"))
+        // Verify legacy DataStore preset migration (SMALL -> 90, LARGE -> 120, NORMAL -> 100)
+        val legacyFile = tempFolder.newFile("font_scale_legacy.preferences_pb").apply { delete() }
+        val legacyJob = SupervisorJob()
+        val legacyDs = PreferenceDataStoreFactory.create(
+            scope = CoroutineScope(Dispatchers.IO + legacyJob),
+            produceFile = { legacyFile },
+        )
+        legacyDs.edit { prefs ->
+            prefs[DataStoreCustomThemeRepository.KEY_FONT_SIZE_PRESET] = "SMALL"
+        }
+        val legacyRepo = DataStoreCustomThemeRepository(legacyDs)
+        assertEquals(90, legacyRepo.keyFontSizePercentFlow.first())
+        legacyDs.edit { prefs ->
+            prefs[DataStoreCustomThemeRepository.KEY_FONT_SIZE_PRESET] = "LARGE"
+        }
+        assertEquals(120, legacyRepo.keyFontSizePercentFlow.first())
+        legacyJob.cancelAndJoin()
+
+        assertEquals(0.80f, KeyFontSize.toScale(80), 0.001f)
+        assertEquals(0.90f, KeyFontSize.toScale(85), 0.001f)
+        assertEquals(1.00f, KeyFontSize.toScale(100), 0.001f)
+        assertEquals(1.20f, KeyFontSize.toScale(115), 0.001f)
+        assertEquals(1.30f, KeyFontSize.toScale(130), 0.001f)
+        assertEquals(100, KeyFontSize.migrateAndClampPercent(null, "BAD"))
+        assertEquals(listOf(80, 90, 100, 110, 120, 130), KeyFontSize.STEPS)
     }
 
     @Test

@@ -39,9 +39,6 @@ import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
@@ -74,7 +71,6 @@ import me.htetoowai.latkwat.handwriting.HandwritingModelStatus
 import me.htetoowai.latkwat.languages.LanguagePackItem
 import me.htetoowai.latkwat.prefs.CustomThemeColorSlot
 import me.htetoowai.latkwat.prefs.HandwritingAutoShiftDelay
-import me.htetoowai.latkwat.prefs.KeyFontSizePreset
 import me.htetoowai.latkwat.prefs.KeyboardHeightPreset
 import me.htetoowai.latkwat.prefs.ThemeMode
 import me.htetoowai.latkwat.updater.AppUpdateDialog
@@ -93,6 +89,7 @@ enum class SettingsTab(
 
 private enum class LanguageSubScreen {
     NONE,
+    ENGLISH,
     BURMESE,
     JAPANESE,
 }
@@ -110,16 +107,20 @@ fun SettingsScreen(
     onTypingStyleSelected: (BurmeseTypingStyle) -> Unit,
     onDoubleTapChanged: (Boolean) -> Unit,
     onJapaneseEnabledChanged: (Boolean) -> Unit = {},
+    onJapaneseLayoutSelected: (String) -> Unit = {},
     onNumberBarChanged: (Boolean) -> Unit,
     onDoubleSpacePeriodChanged: (Boolean) -> Unit = {},
+    onAutoCapitalizeChanged: (Boolean) -> Unit = {},
     onHapticChanged: (Boolean) -> Unit,
     onSoundChanged: (Boolean) -> Unit,
     onQuickSwitchPairChanged: (String, String) -> Unit = { _, _ -> },
     onHandwritingAutoShiftDelaySelected: (HandwritingAutoShiftDelay) -> Unit = {},
     onThemeModeSelected: (ThemeMode) -> Unit,
+    onFrostedOpacityChanged: (Int) -> Unit = {},
     onKeyboardHeightSelected: (KeyboardHeightPreset) -> Unit,
     onKeyboardBottomPaddingChanged: (Int) -> Unit = {},
-    onKeyFontSizeSelected: (KeyFontSizePreset) -> Unit = {},
+    onKeyFontSizePercentChanged: (Int) -> Unit = {},
+    onResetLayoutAndSizing: () -> Unit = {},
     onShowKeyBordersChanged: (Boolean) -> Unit = {},
     onUpdateCustomColor: (CustomThemeColorSlot, Int) -> Unit = { _, _ -> },
     onResetCustomTheme: () -> Unit = {},
@@ -140,6 +141,10 @@ fun SettingsScreen(
     onCancelUpdateDownload: () -> Unit = {},
     onGrantInstallPermission: () -> Unit = {},
     onLaunchReadyUpdateInstall: () -> Unit = {},
+    activeLaunchModal: LaunchModal = LaunchModal.NONE,
+    onDismissOnboarding: () -> Unit = {},
+    onDismissWhatsNew: () -> Unit = {},
+    onOpenWhatsNew: () -> Unit = {},
     snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
 ) {
     var selectedTab by rememberSaveable { mutableStateOf(SettingsTab.LANGUAGES) }
@@ -149,6 +154,7 @@ fun SettingsScreen(
     val languagesScrollState = rememberScrollState()
     val themesScrollState = rememberScrollState()
     val settingsScrollState = rememberScrollState()
+    val englishScrollState = rememberScrollState()
     val burmeseScrollState = rememberScrollState()
     val japaneseScrollState = rememberScrollState()
 
@@ -162,6 +168,13 @@ fun SettingsScreen(
         snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
         topBar = {
             when (activeLanguageSubScreen) {
+                LanguageSubScreen.ENGLISH -> LanguageSubScreenTopBar(
+                    title = stringResource(R.string.english_settings_title),
+                    subtitle = stringResource(R.string.english_settings_subtitle),
+                    onBack = { activeLanguageSubScreen = LanguageSubScreen.NONE },
+                    onOpenTestSheet = { showTestSheet = true },
+                )
+
                 LanguageSubScreen.BURMESE -> LanguageSubScreenTopBar(
                     title = stringResource(R.string.burmese_settings_title),
                     subtitle = stringResource(R.string.burmese_settings_subtitle),
@@ -250,6 +263,14 @@ fun SettingsScreen(
                     .weight(1f),
             ) {
                 when (activeLanguageSubScreen) {
+                LanguageSubScreen.ENGLISH -> EnglishSettingsScreen(
+                    doubleSpacePeriodEnabled = uiState.doubleSpacePeriodEnabled,
+                    autoCapitalizeEnabled = uiState.autoCapitalizeEnabled,
+                    onDoubleSpacePeriodChanged = onDoubleSpacePeriodChanged,
+                    onAutoCapitalizeChanged = onAutoCapitalizeChanged,
+                    scrollState = englishScrollState,
+                )
+
                 LanguageSubScreen.BURMESE -> BurmeseSettingsScreen(
                     typingStyle = uiState.burmeseTypingStyle,
                     doubleTapEnabled = uiState.doubleTapEnabled,
@@ -260,8 +281,10 @@ fun SettingsScreen(
 
                 LanguageSubScreen.JAPANESE -> JapaneseSettingsScreen(
                     japaneseEnabled = uiState.japaneseEnabled,
+                    japaneseLayoutId = uiState.japaneseLayoutId,
                     kanjiPackItem = findJapaneseKanjiPack(languagePacks),
                     onJapaneseEnabledChanged = onJapaneseEnabledChanged,
+                    onJapaneseLayoutSelected = onJapaneseLayoutSelected,
                     onDownloadKanjiPack = { onDownloadLanguagePack("ja") },
                     onDeleteKanjiPack = { onDeleteLanguagePack("ja") },
                     scrollState = japaneseScrollState,
@@ -270,14 +293,14 @@ fun SettingsScreen(
                 LanguageSubScreen.NONE -> when (selectedTab) {
                     SettingsTab.LANGUAGES -> LanguagesTab(
                         imeStatus = imeStatus,
-                        doubleSpacePeriodEnabled = uiState.doubleSpacePeriodEnabled,
                         burmeseTypingStyle = uiState.burmeseTypingStyle,
                         japaneseEnabled = uiState.japaneseEnabled,
+                        japaneseLayoutId = uiState.japaneseLayoutId,
                         languagePacks = languagePacks,
                         handwritingModels = handwritingModels,
                         onEnableIme = onEnableIme,
                         onSelectIme = onSelectIme,
-                        onDoubleSpacePeriodChanged = onDoubleSpacePeriodChanged,
+                        onOpenEnglishSettings = { activeLanguageSubScreen = LanguageSubScreen.ENGLISH },
                         onOpenBurmeseSettings = { activeLanguageSubScreen = LanguageSubScreen.BURMESE },
                         onOpenJapaneseSettings = { activeLanguageSubScreen = LanguageSubScreen.JAPANESE },
                         onDownloadLanguagePack = onDownloadLanguagePack,
@@ -291,7 +314,9 @@ fun SettingsScreen(
                         uiState = uiState,
                         onKeyboardHeightSelected = onKeyboardHeightSelected,
                         onKeyboardBottomPaddingChanged = onKeyboardBottomPaddingChanged,
-                        onKeyFontSizeSelected = onKeyFontSizeSelected,
+                        onKeyFontSizePercentChanged = onKeyFontSizePercentChanged,
+                        onFrostedOpacityChanged = onFrostedOpacityChanged,
+                        onResetLayoutAndSizing = onResetLayoutAndSizing,
                         onShowKeyBordersChanged = onShowKeyBordersChanged,
                         onThemeModeSelected = onThemeModeSelected,
                         onUpdateCustomColor = onUpdateCustomColor,
@@ -311,6 +336,7 @@ fun SettingsScreen(
                         scrollState = settingsScrollState,
                         manualCheckStatus = updateUiState.manualCheckStatus,
                         onCheckForUpdates = onCheckForUpdates,
+                        onOpenWhatsNew = onOpenWhatsNew,
                     )
                 }
             }
@@ -330,6 +356,24 @@ fun SettingsScreen(
             onLaunchInstall = onLaunchReadyUpdateInstall,
             onDismiss = onDismissUpdateDialog,
         )
+    }
+
+    when (activeLaunchModal) {
+        LaunchModal.ONBOARDING -> OnboardingDialog(
+            imeStatus = imeStatus,
+            onEnableIme = onEnableIme,
+            onSelectIme = onSelectIme,
+            onDismiss = onDismissOnboarding,
+        )
+
+        LaunchModal.WHATS_NEW -> ReleaseNotes.forVersion(BuildConfig.VERSION_NAME)?.let { note ->
+            WhatsNewDialog(
+                releaseNote = note,
+                onDismiss = onDismissWhatsNew,
+            )
+        }
+
+        LaunchModal.NONE -> Unit
     }
 
     if (showTestSheet) {
@@ -644,57 +688,5 @@ internal fun SwitchSettingRow(
                 uncheckedBorderColor = MaterialTheme.colorScheme.outline,
             ),
         )
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-internal fun <T> SegmentedOptionGroup(
-    label: String,
-    options: List<Pair<T, Int>>,
-    selectedOption: T,
-    onOptionSelected: (T) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    Column(
-        modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.titleSmall,
-            color = MaterialTheme.colorScheme.onSurface,
-        )
-        SingleChoiceSegmentedButtonRow(
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            options.forEachIndexed { index, (option, labelRes) ->
-                val selected = selectedOption == option
-                SegmentedButton(
-                    selected = selected,
-                    onClick = { onOptionSelected(option) },
-                    shape = SegmentedButtonDefaults.itemShape(
-                        index = index,
-                        count = options.size,
-                    ),
-                    icon = {},
-                    colors = SegmentedButtonDefaults.colors(
-                        activeContainerColor = MaterialTheme.colorScheme.secondaryContainer,
-                        activeContentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                        inactiveContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                        inactiveContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                        activeBorderColor = MaterialTheme.colorScheme.outline,
-                        inactiveBorderColor = MaterialTheme.colorScheme.outline,
-                    ),
-                ) {
-                    Text(
-                        text = stringResource(labelRes),
-                        style = MaterialTheme.typography.labelMedium,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-            }
-        }
     }
 }

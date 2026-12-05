@@ -19,6 +19,7 @@ sealed interface InputAction {
     data class SetComposingText(
         val text: String,
         val cursorPosition: Int = 1,
+        val composingCursorIndex: Int = -1,
     ) : InputAction
 
     data object FinishComposingText : InputAction

@@ -1,10 +1,7 @@
 package me.htetoowai.latkwat.settings
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ScrollState
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -21,7 +18,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -39,7 +35,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -51,19 +46,20 @@ import me.htetoowai.latkwat.handwriting.HandwritingModelStatus
 import me.htetoowai.latkwat.handwriting.formatModelSizeMb
 import me.htetoowai.latkwat.languages.LanguagePackItem
 import me.htetoowai.latkwat.languages.LanguagePackStatus
+import me.htetoowai.latkwat.prefs.ImePreferences
 
 /** Languages tab: IME status banner, Active Languages cards, and Handwriting Models management. */
 @Composable
 fun LanguagesTab(
     imeStatus: ImeStatus,
-    doubleSpacePeriodEnabled: Boolean,
     burmeseTypingStyle: BurmeseTypingStyle,
     japaneseEnabled: Boolean,
+    japaneseLayoutId: String = ImePreferences.DEFAULT_JAPANESE_LAYOUT_ID,
     languagePacks: List<LanguagePackItem>,
     handwritingModels: Map<HandwritingLanguage, HandwritingModelStatus>,
     onEnableIme: () -> Unit,
     onSelectIme: () -> Unit,
-    onDoubleSpacePeriodChanged: (Boolean) -> Unit,
+    onOpenEnglishSettings: () -> Unit,
     onOpenBurmeseSettings: () -> Unit,
     onOpenJapaneseSettings: () -> Unit,
     onDownloadLanguagePack: (String) -> Unit,
@@ -72,7 +68,6 @@ fun LanguagesTab(
     onDeleteHandwritingModel: (HandwritingLanguage) -> Unit,
     scrollState: ScrollState,
 ) {
-    var englishExpanded by rememberSaveable { mutableStateOf(true) }
     var showJapanesePrerequisiteDialog by rememberSaveable { mutableStateOf(false) }
     val extraPacks = languagePacks.filter { it.manifest.id !in setOf("en", "my", "ja") }
 
@@ -92,10 +87,7 @@ fun LanguagesTab(
         SettingsSection(title = stringResource(R.string.section_active_languages)) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 EnglishLanguageCard(
-                    expanded = englishExpanded,
-                    onToggleExpanded = { englishExpanded = !englishExpanded },
-                    doubleSpacePeriodEnabled = doubleSpacePeriodEnabled,
-                    onDoubleSpacePeriodChanged = onDoubleSpacePeriodChanged,
+                    onClick = onOpenEnglishSettings,
                 )
 
                 BurmeseLanguageCard(
@@ -105,6 +97,7 @@ fun LanguagesTab(
 
                 JapaneseLanguageCard(
                     japaneseEnabled = japaneseEnabled,
+                    japaneseLayoutId = japaneseLayoutId,
                     onClick = onOpenJapaneseSettings,
                 )
 
@@ -263,16 +256,8 @@ private fun ImeStatusBanner(
 
 @Composable
 private fun EnglishLanguageCard(
-    expanded: Boolean,
-    onToggleExpanded: () -> Unit,
-    doubleSpacePeriodEnabled: Boolean,
-    onDoubleSpacePeriodChanged: (Boolean) -> Unit,
+    onClick: () -> Unit,
 ) {
-    val chevronRotation by animateFloatAsState(
-        targetValue = if (expanded) 180f else 0f,
-        label = "englishChevron",
-    )
-
     SettingsCard(
         borderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -280,7 +265,7 @@ private fun EnglishLanguageCard(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .clickable(onClick = onToggleExpanded)
+                .clickable(onClick = onClick)
                 .padding(16.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -306,27 +291,9 @@ private fun EnglishLanguageCard(
             ) {
                 ActivePillBadge()
                 Icon(
-                    imageVector = Icons.Default.KeyboardArrowDown,
+                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.rotate(chevronRotation),
-                )
-            }
-        }
-
-        AnimatedVisibility(visible = expanded) {
-            Column {
-                HorizontalDivider(
-                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
-                )
-                SwitchSettingRow(
-                    title = stringResource(R.string.double_space_period_title),
-                    description = stringResource(R.string.double_space_period_desc),
-                    checked = doubleSpacePeriodEnabled,
-                    onCheckedChange = onDoubleSpacePeriodChanged,
-                    modifier = Modifier.background(
-                        MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.5f),
-                    ),
                 )
             }
         }
@@ -390,8 +357,16 @@ private fun BurmeseLanguageCard(
 @Composable
 private fun JapaneseLanguageCard(
     japaneseEnabled: Boolean,
+    japaneseLayoutId: String,
     onClick: () -> Unit,
 ) {
+    val layoutLabelRes = if (japaneseLayoutId == ImePreferences.FLICK_JAPANESE_LAYOUT_ID) {
+        R.string.japanese_style_flick_title
+    } else {
+        R.string.japanese_style_romaji_title
+    }
+    val layoutName = stringResource(layoutLabelRes)
+
     SettingsCard(
         borderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -414,7 +389,7 @@ private fun JapaneseLanguageCard(
                     color = MaterialTheme.colorScheme.onSurface,
                 )
                 Text(
-                    text = stringResource(R.string.lang_japanese_meta),
+                    text = stringResource(R.string.lang_japanese_meta_fmt, layoutName),
                     style = LatKwatMonoSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

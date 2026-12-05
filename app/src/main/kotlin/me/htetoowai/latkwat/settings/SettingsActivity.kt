@@ -56,6 +56,7 @@ class SettingsActivity : ComponentActivity() {
     private lateinit var updateController: AppUpdateController
     private val activityScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var imeStatus by mutableStateOf(ImeStatus(isEnabled = false, isSelected = false))
+    private var activeLaunchModal by mutableStateOf(LaunchModal.NONE)
     private var handwritingModels by mutableStateOf<Map<HandwritingLanguage, HandwritingModelStatus>>(
         HandwritingLanguage.entries.associateWith { HandwritingModelStatus.Unknown },
     )
@@ -91,6 +92,17 @@ class SettingsActivity : ComponentActivity() {
         updateController = AppUpdaterRegistry.get(this)
         updateController.onAppLaunch()
         refreshImeStatus()
+        activeLaunchModal = if (savedInstanceState == null) {
+            LaunchModalPolicy.evaluateAndPersistOnLaunch(
+                preferences = preferences,
+                currentVersion = BuildConfig.VERSION_NAME,
+                imeReady = imeStatus.isReady,
+            )
+        } else {
+            savedInstanceState.getString(KEY_ACTIVE_LAUNCH_MODAL)
+                ?.let { name -> LaunchModal.entries.firstOrNull { it.name == name } }
+                ?: LaunchModal.NONE
+        }
 
         setContent {
             LatKwatSettingsTheme(themeMode = controller.uiState.themeMode) { isDarkTheme ->
@@ -115,16 +127,20 @@ class SettingsActivity : ComponentActivity() {
                     onTypingStyleSelected = controller::setBurmeseTypingStyle,
                     onDoubleTapChanged = controller::setDoubleTapEnabled,
                     onJapaneseEnabledChanged = controller::setJapaneseEnabled,
+                    onJapaneseLayoutSelected = controller::setJapaneseLayoutId,
                     onNumberBarChanged = controller::setNumberBarVisible,
                     onDoubleSpacePeriodChanged = controller::setDoubleSpacePeriodEnabled,
+                    onAutoCapitalizeChanged = controller::setAutoCapitalizeEnabled,
                     onHapticChanged = controller::setHapticEnabled,
                     onSoundChanged = controller::setSoundEnabled,
                     onQuickSwitchPairChanged = controller::setQuickSwitchPair,
                     onHandwritingAutoShiftDelaySelected = controller::setHandwritingAutoShiftDelay,
                     onThemeModeSelected = controller::setThemeMode,
+                    onFrostedOpacityChanged = controller::setFrostedOpacityPercent,
                     onKeyboardHeightSelected = controller::setKeyboardHeightPreset,
                     onKeyboardBottomPaddingChanged = controller::setKeyboardBottomPaddingDp,
-                    onKeyFontSizeSelected = controller::setKeyFontSizePreset,
+                    onKeyFontSizePercentChanged = controller::setKeyFontSizePercent,
+                    onResetLayoutAndSizing = controller::resetLayoutAndSizing,
                     onShowKeyBordersChanged = controller::setShowKeyBorders,
                     onUpdateCustomColor = controller::updateCustomColor,
                     onResetCustomTheme = controller::resetCustomTheme,
@@ -147,10 +163,29 @@ class SettingsActivity : ComponentActivity() {
                     onCancelUpdateDownload = updateController::cancelDownload,
                     onGrantInstallPermission = updateController::requestInstallPermission,
                     onLaunchReadyUpdateInstall = updateController::launchReadyApkInstall,
+                    activeLaunchModal = activeLaunchModal,
+                    onDismissOnboarding = {
+                        LaunchModalPolicy.markVersionSeen(preferences, BuildConfig.VERSION_NAME)
+                        activeLaunchModal = LaunchModal.NONE
+                    },
+                    onDismissWhatsNew = {
+                        LaunchModalPolicy.markVersionSeen(preferences, BuildConfig.VERSION_NAME)
+                        activeLaunchModal = LaunchModal.NONE
+                    },
+                    onOpenWhatsNew = {
+                        if (ReleaseNotes.forVersion(BuildConfig.VERSION_NAME) != null) {
+                            activeLaunchModal = LaunchModal.WHATS_NEW
+                        }
+                    },
                     snackbarHostState = snackbarHostState,
                 )
             }
         }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        outState.putString(KEY_ACTIVE_LAUNCH_MODAL, activeLaunchModal.name)
+        super.onSaveInstanceState(outState)
     }
 
     override fun onStart() {
@@ -319,5 +354,9 @@ class SettingsActivity : ComponentActivity() {
     private fun unregisterCrossWindowBlurTracking() {
         CrossWindowBlurCompat.unregisterListener(this, crossWindowBlurListener)
         crossWindowBlurListener = null
+    }
+
+    private companion object {
+        const val KEY_ACTIVE_LAUNCH_MODAL = "active_launch_modal"
     }
 }

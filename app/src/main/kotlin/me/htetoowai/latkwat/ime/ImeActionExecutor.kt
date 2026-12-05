@@ -2,6 +2,7 @@ package me.htetoowai.latkwat.ime
 
 import android.view.KeyEvent
 import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.ExtractedTextRequest
 import android.view.inputmethod.InputConnection
 import me.htetoowai.latkwat.core.ImeAction
 import me.htetoowai.latkwat.core.InputAction
@@ -74,6 +75,17 @@ class ImeActionExecutor {
 
             is InputAction.SetComposingText -> {
                 ic.setComposingText(action.text, action.cursorPosition)
+                if (action.composingCursorIndex in 0 until action.text.length) {
+                    val extracted = ic.getExtractedText(ExtractedTextRequest(), 0)
+                    if (extracted != null && extracted.selectionEnd >= 0) {
+                        val absoluteEnd = extracted.startOffset.coerceAtLeast(0) + extracted.selectionEnd
+                        val composingStart = absoluteEnd - action.text.length
+                        if (composingStart >= 0) {
+                            val targetCursor = composingStart + action.composingCursorIndex
+                            ic.setSelection(targetCursor, targetCursor)
+                        }
+                    }
+                }
                 composingText = action.text
             }
 

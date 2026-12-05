@@ -29,17 +29,40 @@ enum class CustomThemeColorSlot {
     ACCENT_COLOR,
 }
 
-/** 3-tier scale multiplier applied to keyboard key labels and hints. */
-enum class KeyFontSizePreset(val scale: Float) {
-    SMALL(0.85f),
-    NORMAL(1.00f),
-    LARGE(1.15f),
-    ;
+/** 6-stop discrete percentage helper applied to keyboard key labels and hints (`80%`..`130%`). */
+object KeyFontSize {
+    val STEPS: List<Int> = listOf(80, 90, 100, 110, 120, 130)
+    const val MIN_PERCENT = 80
+    const val MAX_PERCENT = 130
+    const val STEP_PERCENT = 10
+    const val DEFAULT_PERCENT = 100
 
-    companion object {
-        fun fromStored(value: String?): KeyFontSizePreset =
-            entries.firstOrNull { it.name == value } ?: NORMAL
+    /**
+     * Resolves stored font percentage with transparent legacy preset/percent migration:
+     * `85` / `"SMALL"` -> `90`, `115` / `"LARGE"` -> `120`, `"NORMAL"` / `null` -> `100`,
+     * and any other number clamps to `[80, 130]` rounded to the nearest `10%`.
+     */
+    fun migrateAndClampPercent(
+        storedPercent: Int?,
+        legacyPreset: String? = null,
+    ): Int {
+        if (storedPercent != null) {
+            val clamped = storedPercent.coerceIn(MIN_PERCENT, MAX_PERCENT)
+            val offset = clamped - MIN_PERCENT
+            val snappedSteps = (offset + STEP_PERCENT / 2) / STEP_PERCENT
+            return (MIN_PERCENT + snappedSteps * STEP_PERCENT)
+                .coerceIn(MIN_PERCENT, MAX_PERCENT)
+        }
+        return when (legacyPreset?.trim()?.uppercase(Locale.ROOT)) {
+            null, "", "NORMAL" -> DEFAULT_PERCENT
+            "SMALL" -> 90
+            "LARGE" -> 120
+            else -> legacyPreset.trim().toIntOrNull()?.let { migrateAndClampPercent(it, null) }
+                ?: DEFAULT_PERCENT
+        }
     }
+
+    fun toScale(percent: Int): Float = migrateAndClampPercent(percent) / 100f
 }
 
 /** 6-channel ARGB palette for [ThemeMode.CUSTOM]. Defaults match LatKwat's dark base palette. */
@@ -102,15 +125,15 @@ object HexColorCodec {
         String.format(Locale.ROOT, "#%06X", argb and 0x00FFFFFF)
 }
 
-/** Persistence contract for [CustomThemeColors], [KeyFontSizePreset], key borders, and [QuickSwitchPair]. */
+/** Persistence contract for [CustomThemeColors], [KeyFontSize], key borders, and [QuickSwitchPair]. */
 interface CustomThemeRepository {
     val customColorsFlow: Flow<CustomThemeColors>
-    val keyFontSizeFlow: Flow<KeyFontSizePreset>
+    val keyFontSizePercentFlow: Flow<Int>
     val showKeyBordersFlow: Flow<Boolean>
     val quickSwitchPairFlow: Flow<QuickSwitchPair>
     suspend fun updateColor(slot: CustomThemeColorSlot, argb: Int)
     suspend fun resetToDefault()
-    suspend fun updateKeyFontSize(preset: KeyFontSizePreset)
+    suspend fun updateKeyFontSizePercent(percent: Int)
     suspend fun updateShowKeyBorders(enabled: Boolean)
     suspend fun updateQuickSwitchPair(firstEngineId: String, secondEngineId: String)
 }
@@ -140,7 +163,7 @@ class DataStoreCustomThemeRepository(
             )
         }
 
-    override val keyFontSizeFlow: Flow<KeyFontSizePreset> = dataStore.data
+    override val keyFontSizePercentFlow: Flow<Int> = dataStore.data
         .catch { error ->
             if (error is IOException) {
                 emit(emptyPreferences())
@@ -149,7 +172,10 @@ class DataStoreCustomThemeRepository(
             }
         }
         .map { prefs ->
-            KeyFontSizePreset.fromStored(prefs[KEY_FONT_SIZE_PRESET])
+            KeyFontSize.migrateAndClampPercent(
+                storedPercent = prefs[KEY_FONT_SIZE_PERCENT],
+                legacyPreset = prefs[KEY_FONT_SIZE_PRESET],
+            )
         }
 
     override val showKeyBordersFlow: Flow<Boolean> = dataStore.data
@@ -211,11 +237,12 @@ class DataStoreCustomThemeRepository(
         }
     }
 
-    override suspend fun updateKeyFontSize(preset: KeyFontSizePreset) {
+    override suspend fun updateKeyFontSizePercent(percent: Int) {
+        val clamped = KeyFontSize.migrateAndClampPercent(percent)
         withContext(NonCancellable) {
             try {
                 dataStore.edit { prefs ->
-                    prefs[KEY_FONT_SIZE_PRESET] = preset.name
+                    prefs[KEY_FONT_SIZE_PERCENT] = clamped
                 }
             } catch (_: IOException) {
                 // Preserve in-memory state if disk persistence fails.
@@ -266,6 +293,7 @@ class DataStoreCustomThemeRepository(
         val KEY_KEY_TEXT = intPreferencesKey("custom_theme_key_text")
         val KEY_HINT_TEXT = intPreferencesKey("custom_theme_hint_text")
         val KEY_ACCENT_COLOR = intPreferencesKey("custom_theme_accent_color")
+        val KEY_FONT_SIZE_PERCENT = intPreferencesKey("key_font_size_percent")
         val KEY_FONT_SIZE_PRESET = stringPreferencesKey("key_font_size_preset")
         val KEY_SHOW_KEY_BORDERS = booleanPreferencesKey("show_key_borders")
         val KEY_QUICK_SWITCH_FIRST = stringPreferencesKey("quick_switch_first_engine")

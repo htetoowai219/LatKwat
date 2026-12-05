@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" fill="none">
+  <defs>
+    <!-- Clip white "လ" at x=256 (+0.6px underlap prevents subpixel anti-alias hairline) -->
+    <clipPath id="lk-clip-left">
+      <rect x="0" y="0" width="256.6" height="512" />
+    </clipPath>
+    <!-- Clip blue "က" seam strictly to x>=256 for a razor-sharp vertical transition -->
+    <clipPath id="lk-clip-right">
+      <rect x="256" y="0" width="256" height="512" />
+    </clipPath>
+    <!-- True alpha transparency mask: cuts a 44px channel (~7px gap) along rising "က" curve -->
+    <mask id="lk-hook-mask" maskUnits="userSpaceOnUse" x="0" y="0" width="512" height="512">
+      <rect x="0" y="0" width="512" height="512" fill="#FFFFFF" />
+      <path d="M 218 294 A 38 38 0 0 0 256 256 A 38 38 0 0 1 294 218" stroke="#000000" stroke-width="44" stroke-linecap="butt" fill="none" />
+    </mask>
+  </defs>
+  <g transform="translate(256 256) scale(0.86) translate(-256 -256)">
+    <!-- 1. White "လ" top-right hook (masked for genuine transparent negative-space gap) -->
+    <g mask="url(#lk-hook-mask)">
+      <path d="M 256 256 A 38 38 0 0 0 218 218" stroke="#FFFFFF" stroke-width="30" stroke-linecap="butt" fill="none" />
+      <circle cx="218" cy="218" r="15" fill="#FFFFFF" />
+    </g>
+    <!-- 2. White "လ" main body: Circle 1 arch + Circle 2 valley, seamlessly clipped at x=256 -->
+    <g clip-path="url(#lk-clip-left)">
+      <path d="M 142 294 A 38 38 0 1 1 180 256 A 38 38 0 0 0 256 256 A 38 38 0 0 1 294 218" stroke="#FFFFFF" stroke-width="30" stroke-linecap="butt" fill="none" />
+      <circle cx="142" cy="294" r="15" fill="#FFFFFF" />
+    </g>
+    <!-- 3. Blue "က" seamless rising leg, Circle 3 left arch, bottom-left serif, and Circle 4 right arch -->
+    <g clip-path="url(#lk-clip-right)">
+      <path d="M 218 294 A 38 38 0 0 0 256 256 A 38 38 0 0 1 294 218 A 38 38 0 0 1 332 256 A 38 38 0 0 1 310.06 290.44" stroke="#5D84C6" stroke-width="30" stroke-linecap="butt" fill="none" />
+      <path d="M 264.05 279.4 A 38 38 0 0 0 279.76 291.23" stroke="#5D84C6" stroke-width="30" stroke-linecap="butt" fill="none" />
+      <path d="M 332 256 A 38 38 0 1 1 370 294" stroke="#5D84C6" stroke-width="30" stroke-linecap="butt" fill="none" />
+      <circle cx="370" cy="294" r="15" fill="#5D84C6" />
+    </g>
+  </g>
+</svg>

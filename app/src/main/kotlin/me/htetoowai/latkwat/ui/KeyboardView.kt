@@ -15,6 +15,8 @@ import android.view.MotionEvent
 import android.view.View
 import java.util.Locale
 import me.htetoowai.latkwat.core.EditorContext
+import me.htetoowai.latkwat.core.FlickDirection
+import me.htetoowai.latkwat.core.FlickGestureDetector
 import me.htetoowai.latkwat.core.KeyCodes
 import me.htetoowai.latkwat.core.KeyGeometryBox
 import me.htetoowai.latkwat.core.KeySpec
@@ -24,7 +26,7 @@ import me.htetoowai.latkwat.core.KeyboardLayout
 import me.htetoowai.latkwat.core.KeyboardState
 import me.htetoowai.latkwat.core.PopupItem
 import me.htetoowai.latkwat.core.ShiftState
-import me.htetoowai.latkwat.prefs.KeyFontSizePreset
+import me.htetoowai.latkwat.prefs.KeyFontSize
 import me.htetoowai.latkwat.prefs.KeyboardHeightPreset
 import kotlin.math.abs
 import kotlin.math.hypot
@@ -45,6 +47,11 @@ class KeyboardView(context: Context) : View(context) {
             fromPopup: PopupItem? = null,
             eventTimeMs: Long = SystemClock.uptimeMillis(),
         )
+        fun onFlickKey(
+            key: KeySpec,
+            direction: FlickDirection,
+            eventTimeMs: Long = SystemClock.uptimeMillis(),
+        )
         fun onLongPressAction(code: Int)
         fun onShiftDoubleTap()
         fun onBackspaceRepeat(isShifted: Boolean)
@@ -61,10 +68,13 @@ class KeyboardView(context: Context) : View(context) {
         val pointerId: Int,
         val keyBox: KeyBox,
         val downX: Float = 0f,
+        val downY: Float = 0f,
         var lastX: Float = downX,
-        var lastY: Float = 0f,
+        var lastY: Float = downY,
         var ownsPreview: Boolean = false,
         var inPopupStrip: Boolean = false,
+        var flickCrossVisible: Boolean = false,
+        var flickDirection: FlickDirection = FlickDirection.CENTER,
         var popupOpenX: Float = 0f,
         var popupOpenY: Float = 0f,
         var popupDragEngaged: Boolean = false,
@@ -75,6 +85,7 @@ class KeyboardView(context: Context) : View(context) {
         var repeatStarted: Boolean = false,
         var committedByRollover: Boolean = false,
         var longPressRunnable: Runnable? = null,
+        var flickHoldRunnable: Runnable? = null,
         var repeatRunnable: Runnable? = null,
     )
 
@@ -92,7 +103,7 @@ class KeyboardView(context: Context) : View(context) {
     private var editorContext: EditorContext = EditorContext()
     private var theme: KeyboardTheme = KeyboardTheme.Dark
     private var heightPreset: KeyboardHeightPreset = KeyboardHeightPreset.NORMAL
-    private var keyFontSizePreset: KeyFontSizePreset = KeyFontSizePreset.NORMAL
+    private var keyFontSizePercent: Int = KeyFontSize.DEFAULT_PERCENT
     private var showKeyBorders: Boolean = true
     private var lastEffectiveRowHeightDp: Float = -1f
 
@@ -120,7 +131,7 @@ class KeyboardView(context: Context) : View(context) {
         editorContext: EditorContext,
         theme: KeyboardTheme,
         heightPreset: KeyboardHeightPreset = KeyboardHeightPreset.NORMAL,
-        keyFontSizePreset: KeyFontSizePreset = KeyFontSizePreset.NORMAL,
+        keyFontSizePercent: Int = KeyFontSize.DEFAULT_PERCENT,
         showKeyBorders: Boolean = true,
     ) {
         val layoutChanged = this.layout != layout
@@ -133,7 +144,7 @@ class KeyboardView(context: Context) : View(context) {
         this.editorContext = editorContext
         this.theme = theme
         this.heightPreset = heightPreset
-        this.keyFontSizePreset = keyFontSizePreset
+        this.keyFontSizePercent = KeyFontSize.migrateAndClampPercent(keyFontSizePercent)
         this.showKeyBorders = showKeyBorders
         this.lastEffectiveRowHeightDp = effectiveRowHeightDp
 
@@ -150,6 +161,7 @@ class KeyboardView(context: Context) : View(context) {
         val sessions = activePointers.values.toList()
         for (session in sessions) {
             session.longPressRunnable?.let(::removeCallbacks)
+            session.flickHoldRunnable?.let(::removeCallbacks)
             session.repeatRunnable?.let(::removeCallbacks)
         }
         activePointers.clear()
@@ -258,25 +270,30 @@ class KeyboardView(context: Context) : View(context) {
             pointerId = pointerId,
             keyBox = hitBox,
             downX = x,
+            downY = y,
             lastX = x,
             lastY = y,
         )
         activePointers[pointerId] = session
 
-        if (shouldShowPreview(hitBox)) {
-            for (other in activePointers.values) {
-                other.ownsPreview = false
+        if (hitBox.spec.flickSpec != null) {
+            scheduleFlickCrossHold(session)
+        } else {
+            if (shouldShowPreview(hitBox)) {
+                for (other in activePointers.values) {
+                    other.ownsPreview = false
+                }
+                session.ownsPreview = true
+                popupOverlay.showPreview(
+                    anchor = this,
+                    keyRect = hitBox.drawRect,
+                    label = resolveDisplayLabel(hitBox.spec),
+                    theme = theme,
+                )
             }
-            session.ownsPreview = true
-            popupOverlay.showPreview(
-                anchor = this,
-                keyRect = hitBox.drawRect,
-                label = resolveDisplayLabel(hitBox.spec),
-                theme = theme,
-            )
-        }
 
-        scheduleLongPress(session)
+            scheduleLongPress(session)
+        }
         invalidate()
     }
 
@@ -289,12 +306,20 @@ class KeyboardView(context: Context) : View(context) {
             ) {
                 existing.longPressRunnable?.let(::removeCallbacks)
                 existing.longPressRunnable = null
+                existing.flickHoldRunnable?.let(::removeCallbacks)
+                existing.flickHoldRunnable = null
                 existing.committedByRollover = true
-                if (existing.ownsPreview) {
+                if (existing.ownsPreview || existing.flickCrossVisible) {
                     existing.ownsPreview = false
+                    existing.flickCrossVisible = false
                     popupOverlay.dismiss()
                 }
-                callbacks?.onKeyTap(existing.keyBox.spec, null, SystemClock.uptimeMillis())
+                val now = SystemClock.uptimeMillis()
+                if (existing.keyBox.spec.flickSpec != null) {
+                    callbacks?.onFlickKey(existing.keyBox.spec, existing.flickDirection, now)
+                } else {
+                    callbacks?.onKeyTap(existing.keyBox.spec, null, now)
+                }
             }
         }
     }
@@ -309,6 +334,24 @@ class KeyboardView(context: Context) : View(context) {
             val y = event.getY(i)
             session.lastX = x
             session.lastY = y
+
+            if (session.keyBox.spec.flickSpec != null) {
+                val resolved = FlickGestureDetector.resolveDirection(
+                    dxPx = x - session.downX,
+                    dyPx = y - session.downY,
+                    density = density,
+                )
+                if (resolved != FlickDirection.CENTER && !session.flickCrossVisible) {
+                    openFlickCross(session, resolved)
+                }
+                if (resolved != session.flickDirection) {
+                    session.flickDirection = resolved
+                    if (session.flickCrossVisible) {
+                        popupOverlay.updateFlickDirection(resolved)
+                    }
+                }
+                continue
+            }
 
             if (session.inPopupStrip) {
                 if (!session.popupDragEngaged) {
@@ -343,9 +386,17 @@ class KeyboardView(context: Context) : View(context) {
         val session = activePointers.remove(pointerId) ?: return
 
         session.longPressRunnable?.let(::removeCallbacks)
+        session.flickHoldRunnable?.let(::removeCallbacks)
         session.repeatRunnable?.let(::removeCallbacks)
 
         when {
+            session.keyBox.spec.flickSpec != null -> {
+                dismissPopupIfOwnedAndIdle(session)
+                if (!session.committedByRollover) {
+                    callbacks?.onFlickKey(session.keyBox.spec, session.flickDirection, SystemClock.uptimeMillis())
+                }
+            }
+
             session.inPopupStrip -> {
                 val selectedItem = session.popupItems.getOrNull(session.selectedPopupIndex)
                 popupOverlay.dismiss()
@@ -400,6 +451,39 @@ class KeyboardView(context: Context) : View(context) {
         }
         lastShiftTapUptimeMs = 0L
         callbacks?.onKeyTap(spec, null, now)
+    }
+
+    private fun scheduleFlickCrossHold(session: PointerSession) {
+        val runnable = Runnable {
+            if (activePointers[session.pointerId] !== session || session.committedByRollover) {
+                return@Runnable
+            }
+            if (!session.flickCrossVisible) {
+                openFlickCross(session, session.flickDirection)
+            }
+        }
+        session.flickHoldRunnable = runnable
+        postDelayed(runnable, FLICK_CROSS_HOLD_DELAY_MS)
+    }
+
+    private fun openFlickCross(session: PointerSession, direction: FlickDirection) {
+        val flickSpec = session.keyBox.spec.flickSpec ?: return
+        session.flickHoldRunnable?.let(::removeCallbacks)
+        session.flickHoldRunnable = null
+        for (other in activePointers.values) {
+            other.ownsPreview = false
+            other.flickCrossVisible = false
+        }
+        session.ownsPreview = true
+        session.flickCrossVisible = true
+        session.flickDirection = direction
+        popupOverlay.showFlickCross(
+            anchor = this,
+            keyRect = session.keyBox.drawRect,
+            flickSpec = flickSpec,
+            selectedDirection = direction,
+            theme = theme,
+        )
     }
 
     private fun scheduleLongPress(session: PointerSession) {
@@ -596,7 +680,14 @@ class KeyboardView(context: Context) : View(context) {
             }
 
             KeyCodes.ENTER -> {
-                KeyIconPainter.drawEnter(canvas, cx, cy, iconSize, editorContext.imeAction, iconColor)
+                if (spec.label.isEmpty() || spec.label == "Enter") {
+                    KeyIconPainter.drawEnter(canvas, cx, cy, iconSize, editorContext.imeAction, iconColor)
+                    return
+                }
+            }
+
+            KeyCodes.UNDO -> {
+                KeyIconPainter.drawUndo(canvas, cx, cy, iconSize, iconColor)
                 return
             }
 
@@ -623,7 +714,7 @@ class KeyboardView(context: Context) : View(context) {
         val displayLabel = resolveDisplayLabel(spec)
         if (displayLabel.isEmpty()) return
         labelPaint.color = iconColor
-        val fontScale = keyFontSizePreset.scale
+        val fontScale = KeyFontSize.toScale(keyFontSizePercent)
         val baseTextSize = when {
             spec.code == KeyCodes.SWITCH_LAYOUT -> 12f * density
             spec.keyType == KeyType.SPACE -> 14f * density
@@ -684,6 +775,7 @@ class KeyboardView(context: Context) : View(context) {
         const val LANDSCAPE_HEIGHT_SCALE = 0.78f
         const val MIN_LANDSCAPE_ROW_HEIGHT_DP = 40f
         const val POPUP_DRAG_SLOP_DP = 8f
+        const val FLICK_CROSS_HOLD_DELAY_MS = 150L
         const val LONG_PRESS_TIMEOUT_MS = 400L
         const val REPEAT_INTERVAL_MS = 50L
         const val SHIFT_DOUBLE_TAP_TIMEOUT_MS = 400L
