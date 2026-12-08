@@ -7,6 +7,13 @@ enum class ShiftState {
     CAPS_LOCK,
 }
 
+/** Top-strip number bar toggle mode (`OFF` = candidates, `SINGLE` = auto-dismiss on non-number, `LOCKED` = sticky). */
+enum class NumberBarMode {
+    OFF,
+    SINGLE,
+    LOCKED,
+}
+
 /** Active keyboard keymap layer. */
 enum class KeyboardLayer {
     ALPHABET,
@@ -36,11 +43,15 @@ data class KeyboardState(
     val activeEngineId: String = "en",
     val layer: KeyboardLayer = KeyboardLayer.ALPHABET,
     val shiftState: ShiftState = ShiftState.OFF,
-    val numberBarVisible: Boolean = false,
+    val numberBarMode: NumberBarMode = NumberBarMode.OFF,
     val burmeseTypingStyle: BurmeseTypingStyle = BurmeseTypingStyle.BAGAN,
     val doubleTapEnabled: Boolean = true,
     val doubleSpacePeriodEnabled: Boolean = true,
     val autoCapitalizeEnabled: Boolean = true,
     val activeLayoutIds: Map<String, String> = emptyMap(),
     val isComposing: Boolean = false,
-)
+) {
+    /** True while top strip should show the number bar (`SINGLE` or `LOCKED`). */
+    val numberBarVisible: Boolean
+        get() = numberBarMode != NumberBarMode.OFF
+}

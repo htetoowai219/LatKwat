@@ -209,4 +209,52 @@ class CustomThemeRepositoryTest {
         assertTrue(repo2.showKeyBordersFlow.first())
         job2.cancelAndJoin()
     }
+
+    @Test
+    fun `DataStoreCustomThemeRepository persists KEY_BORDER backdrop image blur dim opacity and button size`() = runBlocking {
+        val prefsFile = tempFolder.newFile("custom_backdrop.preferences_pb").apply { delete() }
+
+        val job1 = SupervisorJob()
+        val ds1 = PreferenceDataStoreFactory.create(
+            scope = CoroutineScope(Dispatchers.IO + job1),
+            produceFile = { prefsFile },
+        )
+        val repo1 = DataStoreCustomThemeRepository(ds1)
+        assertEquals(CustomThemeColors.DEFAULT_KEY_BORDER, repo1.customColorsFlow.first().keyBorder)
+        assertEquals(CustomThemeBackdropConfig.Default, repo1.customBackdropConfigFlow.first())
+        assertEquals(KeyButtonSizePreset.NORMAL, repo1.keyButtonSizePresetFlow.first())
+
+        repo1.updateColor(CustomThemeColorSlot.KEY_BORDER, 0xFF336699.toInt())
+        repo1.updateBackdropImagePath("/tmp/themes/custom_bg_1.jpg")
+        repo1.updateCustomBlurEnabled(true)
+        repo1.updateCustomImageDimPercent(60)
+        repo1.updateCustomBlurOpacityPercent(80)
+        repo1.updateKeyButtonSizePreset(KeyButtonSizePreset.SMALL)
+        job1.cancelAndJoin()
+
+        val job2 = SupervisorJob()
+        val ds2 = PreferenceDataStoreFactory.create(
+            scope = CoroutineScope(Dispatchers.IO + job2),
+            produceFile = { prefsFile },
+        )
+        val repo2 = DataStoreCustomThemeRepository(ds2)
+        assertEquals(0xFF336699.toInt(), repo2.customColorsFlow.first().keyBorder)
+        assertEquals(
+            CustomThemeBackdropConfig(
+                imagePath = "/tmp/themes/custom_bg_1.jpg",
+                blurEnabled = true,
+                imageDimPercent = 60,
+                blurOpacityPercent = 80,
+            ),
+            repo2.customBackdropConfigFlow.first(),
+        )
+        assertEquals(KeyButtonSizePreset.SMALL, repo2.keyButtonSizePresetFlow.first())
+
+        repo2.resetToDefault()
+        assertEquals(CustomThemeColors.Default, repo2.customColorsFlow.first())
+        assertEquals(CustomThemeBackdropConfig.Default, repo2.customBackdropConfigFlow.first())
+        // Key button size lives in Layout & Sizing so custom palette reset preserves it.
+        assertEquals(KeyButtonSizePreset.SMALL, repo2.keyButtonSizePresetFlow.first())
+        job2.cancelAndJoin()
+    }
 }

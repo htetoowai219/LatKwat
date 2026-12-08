@@ -68,7 +68,6 @@ private val HandwritingDelayOptions = listOf(
 @Composable
 fun SettingsPreferencesTab(
     uiState: SettingsUiState,
-    onNumberBarChanged: (Boolean) -> Unit,
     onHapticChanged: (Boolean) -> Unit,
     onSoundChanged: (Boolean) -> Unit,
     onQuickSwitchPairChanged: (String, String) -> Unit,
@@ -97,15 +96,6 @@ fun SettingsPreferencesTab(
                 borderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
                 containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
             ) {
-                SwitchSettingRow(
-                    title = stringResource(R.string.number_bar_title),
-                    description = stringResource(R.string.number_bar_desc),
-                    checked = uiState.numberBarVisible,
-                    onCheckedChange = onNumberBarChanged,
-                )
-                HorizontalDivider(
-                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
-                )
                 SwitchSettingRow(
                     title = stringResource(R.string.haptic_title),
                     description = stringResource(R.string.haptic_desc),

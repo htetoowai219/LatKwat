@@ -69,7 +69,10 @@ fun LanguagesTab(
     scrollState: ScrollState,
 ) {
     var showJapanesePrerequisiteDialog by rememberSaveable { mutableStateOf(false) }
-    val extraPacks = languagePacks.filter { it.manifest.id !in setOf("en", "my", "ja") }
+    val comingSoonPacks = languagePacks.filter { it.manifest.isComingSoon }
+    val extraPacks = languagePacks.filter {
+        it.manifest.id !in setOf("en", "my", "ja") && !it.manifest.isComingSoon
+    }
 
     Column(
         modifier = Modifier
@@ -107,6 +110,10 @@ fun LanguagesTab(
                         onDownload = { onDownloadLanguagePack(item.manifest.id) },
                         onDelete = { onDeleteLanguagePack(item.manifest.id) },
                     )
+                }
+
+                comingSoonPacks.forEach { item ->
+                    ComingSoonLanguageCard(item = item)
                 }
             }
         }
@@ -428,6 +435,63 @@ private fun OffPillBadge() {
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
         )
+    }
+}
+
+@Composable
+private fun ComingSoonPillBadge() {
+    Surface(
+        shape = CircleShape,
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.8f)),
+        shadowElevation = 0.dp,
+        tonalElevation = 0.dp,
+    ) {
+        Text(
+            text = stringResource(R.string.lang_coming_soon_badge),
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+        )
+    }
+}
+
+@Composable
+private fun ComingSoonLanguageCard(item: LanguagePackItem) {
+    val manifest = item.manifest
+    val subtitle = when (manifest.id) {
+        "ko" -> stringResource(R.string.lang_korean_meta)
+        "zh" -> stringResource(R.string.lang_chinese_meta)
+        else -> "${manifest.nativeName} · ${manifest.localeTag}"
+    }
+    SettingsCard(
+        borderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Text(
+                    text = manifest.displayName,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                Text(
+                    text = subtitle,
+                    style = LatKwatMonoSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            ComingSoonPillBadge()
+        }
     }
 }
 

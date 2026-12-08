@@ -3,6 +3,7 @@ package me.htetoowai.latkwat.ui
 import android.content.res.Configuration
 import android.os.Build
 import kotlin.math.roundToInt
+import me.htetoowai.latkwat.prefs.CustomThemeBackdropConfig
 import me.htetoowai.latkwat.prefs.CustomThemeColors
 import me.htetoowai.latkwat.prefs.ImePreferences
 import me.htetoowai.latkwat.prefs.ThemeMode
@@ -175,24 +176,47 @@ data class KeyboardTheme(
         private const val FROSTED_LIGHT_BASE_RGB = 0xF1F5F9
         const val FROSTED_BLUR_RADIUS_DP = 28f
 
-        fun fromCustom(custom: CustomThemeColors): KeyboardTheme = KeyboardTheme(
-            background = custom.background,
-            keyFill = custom.keyColor,
-            keyPressedFill = custom.accentColor,
-            modifierKeyFill = custom.modifierKeyColor,
-            enterKeyFill = custom.accentColor,
-            keyText = custom.keyText,
-            hintText = custom.hintText,
-            numberBarText = custom.keyText,
-            stripDivider = custom.modifierKeyColor,
-            candidateChipFill = custom.modifierKeyColor,
-            candidatePrimaryText = custom.keyText,
-            wordmarkText = custom.hintText,
-            popupBackground = custom.modifierKeyColor,
-            popupHighlight = custom.accentColor,
-            popupBorder = custom.accentColor,
-            keyBorder = (custom.hintText and 0x00FFFFFF) or 0x4D000000,
-        )
+        fun dimOverlayColor(backgroundArgb: Int, dimPercent: Int): Int {
+            val clamped = CustomThemeBackdropConfig.clampImageDimPercent(dimPercent)
+            val alpha = ((clamped / 100f) * 255f).roundToInt().coerceIn(0, 255)
+            return (alpha shl 24) or (backgroundArgb and 0x00FFFFFF)
+        }
+
+        fun fromCustom(
+            custom: CustomThemeColors,
+            backdropConfig: CustomThemeBackdropConfig = CustomThemeBackdropConfig.Default,
+            sdkInt: Int = Build.VERSION.SDK_INT,
+            isCrossWindowBlurEnabled: Boolean = false,
+        ): KeyboardTheme {
+            val crossWindowBlurActive = !backdropConfig.hasImage &&
+                backdropConfig.blurEnabled &&
+                isCrossWindowBlurEnabled &&
+                sdkInt >= ThemeMode.FROSTED_MIN_API
+            val resolvedBackground = if (crossWindowBlurActive) {
+                val alpha = frostedAlphaByte(backdropConfig.blurOpacityPercent)
+                (alpha shl 24) or (custom.background and 0x00FFFFFF)
+            } else {
+                custom.background
+            }
+            return KeyboardTheme(
+                background = resolvedBackground,
+                keyFill = custom.keyColor,
+                keyPressedFill = custom.accentColor,
+                modifierKeyFill = custom.modifierKeyColor,
+                enterKeyFill = custom.accentColor,
+                keyText = custom.keyText,
+                hintText = custom.hintText,
+                numberBarText = custom.keyText,
+                stripDivider = custom.modifierKeyColor,
+                candidateChipFill = custom.modifierKeyColor,
+                candidatePrimaryText = custom.keyText,
+                wordmarkText = custom.hintText,
+                popupBackground = custom.modifierKeyColor,
+                popupHighlight = custom.accentColor,
+                popupBorder = custom.accentColor,
+                keyBorder = custom.keyBorder,
+            )
+        }
 
         fun fromConfiguration(
             configuration: Configuration,
@@ -201,6 +225,7 @@ data class KeyboardTheme(
             sdkInt: Int = Build.VERSION.SDK_INT,
             isCrossWindowBlurEnabled: Boolean = true,
             frostedOpacityPercent: Int = ImePreferences.DEFAULT_FROSTED_OPACITY_PERCENT,
+            customBackdropConfig: CustomThemeBackdropConfig = CustomThemeBackdropConfig.Default,
         ): KeyboardTheme =
             when (themeMode.resolveForApi(sdkInt)) {
                 ThemeMode.DARK -> Dark
@@ -215,7 +240,12 @@ data class KeyboardTheme(
                 } else {
                     FrostedLightOpaque
                 }
-                ThemeMode.CUSTOM -> fromCustom(customColors)
+                ThemeMode.CUSTOM -> fromCustom(
+                    custom = customColors,
+                    backdropConfig = customBackdropConfig,
+                    sdkInt = sdkInt,
+                    isCrossWindowBlurEnabled = isCrossWindowBlurEnabled,
+                )
                 ThemeMode.SYSTEM -> {
                     val nightMode = configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK
                     if (nightMode == Configuration.UI_MODE_NIGHT_YES) Dark else Light

@@ -123,6 +123,20 @@ class LaunchModalPolicyTest {
         assertTrue(note.highlights.size >= 3)
         // Confirm no astral emoji surrogate pairs
         assertFalse(combinedText.any { Character.isSurrogate(it) })
+
+        val v051 = ReleaseNotes.forVersion("0.5.1")
+        assertNotNull(v051)
+        val v051Text = v051!!.highlights.joinToString("\n") { "${it.title}\n${it.detail}" }
+        assertTrue(v051.highlights.size >= 3)
+        assertFalse(v051Text.any { Character.isSurrogate(it) })
+        assertEquals(
+            LaunchModal.WHATS_NEW,
+            LaunchModalPolicy.evaluateAndPersistOnLaunch(
+                preferences = TrackingFakePrefs(hasPriorPrefs = true, lastSeenVersion = "0.5.0"),
+                currentVersion = "0.5.1",
+                imeReady = true,
+            ),
+        )
     }
 
     private class TrackingFakePrefs(

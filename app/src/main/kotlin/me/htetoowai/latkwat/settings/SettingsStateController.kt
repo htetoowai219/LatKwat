@@ -5,22 +5,27 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import java.io.IOException
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import me.htetoowai.latkwat.core.BurmeseTypingStyle
 import me.htetoowai.latkwat.core.QuickSwitchPair
 import me.htetoowai.latkwat.core.QuickSwitchPolicy
 import me.htetoowai.latkwat.core.SwitchableLanguageOption
+import me.htetoowai.latkwat.prefs.CustomThemeBackdropConfig
 import me.htetoowai.latkwat.prefs.CustomThemeColorSlot
 import me.htetoowai.latkwat.prefs.CustomThemeColors
 import me.htetoowai.latkwat.prefs.CustomThemeRepository
 import me.htetoowai.latkwat.prefs.HandwritingAutoShiftDelay
 import me.htetoowai.latkwat.prefs.ImePreferences
+import me.htetoowai.latkwat.prefs.KeyButtonSizePreset
 import me.htetoowai.latkwat.prefs.KeyFontSize
 import me.htetoowai.latkwat.prefs.KeyboardHeightPreset
 import me.htetoowai.latkwat.prefs.SharedPreferencesImePreferences
@@ -43,8 +48,10 @@ data class SettingsUiState(
     val frostedSupported: Boolean = Build.VERSION.SDK_INT >= ThemeMode.FROSTED_MIN_API,
     val isCrossWindowBlurEnabled: Boolean = true,
     val keyFontSizePercent: Int = KeyFontSize.DEFAULT_PERCENT,
+    val keyButtonSizePreset: KeyButtonSizePreset = KeyButtonSizePreset.NORMAL,
     val showKeyBorders: Boolean = true,
     val customThemeColors: CustomThemeColors = CustomThemeColors.Default,
+    val customBackdropConfig: CustomThemeBackdropConfig = CustomThemeBackdropConfig.Default,
     val quickSwitchPair: QuickSwitchPair = QuickSwitchPair(),
     val japaneseEnabled: Boolean = false,
     val japaneseLayoutId: String = ImePreferences.DEFAULT_JAPANESE_LAYOUT_ID,
@@ -93,6 +100,7 @@ class SettingsStateController(
         else -> null
     }
 
+    private val imageMutationMutex = Mutex()
     private var rawQuickSwitchPair: QuickSwitchPair = QuickSwitchPair()
 
     var uiState: SettingsUiState by mutableStateOf(readSnapshot())
@@ -102,7 +110,9 @@ class SettingsStateController(
         if (key != SharedPreferencesImePreferences.KEY_ACTIVE_ENGINE_ID) {
             uiState = readSnapshot(
                 customColors = uiState.customThemeColors,
+                customBackdropConfig = uiState.customBackdropConfig,
                 keyFontSizePercent = uiState.keyFontSizePercent,
+                keyButtonSizePreset = uiState.keyButtonSizePreset,
                 showKeyBorders = uiState.showKeyBorders,
                 quickSwitchPair = rawQuickSwitchPair,
             )
@@ -118,8 +128,18 @@ class SettingsStateController(
                 }
             }
             scope.launch {
+                customThemeRepository.customBackdropConfigFlow.collect { backdrop ->
+                    uiState = uiState.copy(customBackdropConfig = backdrop)
+                }
+            }
+            scope.launch {
                 customThemeRepository.keyFontSizePercentFlow.collect { fontSizePercent ->
                     uiState = uiState.copy(keyFontSizePercent = fontSizePercent)
+                }
+            }
+            scope.launch {
+                customThemeRepository.keyButtonSizePresetFlow.collect { preset ->
+                    uiState = uiState.copy(keyButtonSizePreset = preset)
                 }
             }
             scope.launch {
@@ -145,7 +165,9 @@ class SettingsStateController(
     private fun refreshPrefsSnapshot() {
         uiState = readSnapshot(
             customColors = uiState.customThemeColors,
+            customBackdropConfig = uiState.customBackdropConfig,
             keyFontSizePercent = uiState.keyFontSizePercent,
+            keyButtonSizePreset = uiState.keyButtonSizePreset,
             showKeyBorders = uiState.showKeyBorders,
             quickSwitchPair = rawQuickSwitchPair,
         )
@@ -254,7 +276,135 @@ class SettingsStateController(
         }
     }
 
-    /** Restores sizing defaults (`Normal` height, `100%` font, `0dp` bottom padding) and `70%` Frosted opacity when active. */
+    fun setKeyButtonSizePreset(preset: KeyButtonSizePreset) {
+        uiState = uiState.copy(keyButtonSizePreset = preset)
+        persistRepo { updateKeyButtonSizePreset(preset) }
+    }
+
+    /**
+     * Imports a custom background image on [ioDispatcher], persists the new path via [customThemeRepository]
+     * first, and only cleans up old images once DataStore persistence succeeds. Runs under [NonCancellable]
+     * so Activity rotation mid-import cannot orphan files or point DataStore at a deleted image.
+     */
+    fun importCustomBackgroundImage(
+        importTask: () -> String?,
+        cleanupOtherImages: (keepPath: String?) -> Unit,
+        deleteImageFile: (String?) -> Unit,
+        ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+        onFailed: () -> Unit = {},
+    ) {
+        val activeScope = scope
+        if (activeScope == null) {
+            val importedPath = try {
+                importTask()
+            } catch (_: Exception) {
+                null
+            }
+            if (importedPath == null) {
+                onFailed()
+                return
+            }
+            uiState = uiState.copy(
+                customBackdropConfig = uiState.customBackdropConfig.copy(imagePath = importedPath),
+            )
+            cleanupOtherImages(importedPath)
+            return
+        }
+
+        activeScope.launch {
+            withContext(NonCancellable) {
+                imageMutationMutex.withLock {
+                    val importedPath = try {
+                        withContext(ioDispatcher) { importTask() }
+                    } catch (_: Exception) {
+                        null
+                    }
+                    if (importedPath == null) {
+                        onFailed()
+                        return@withLock
+                    }
+
+                    val repo = customThemeRepository
+                    if (repo != null) {
+                        try {
+                            repo.updateBackdropImagePath(importedPath)
+                        } catch (_: IOException) {
+                            withContext(ioDispatcher) { deleteImageFile(importedPath) }
+                            onFailed()
+                            return@withLock
+                        }
+                    }
+
+                    uiState = uiState.copy(
+                        customBackdropConfig = uiState.customBackdropConfig.copy(imagePath = importedPath),
+                    )
+                    withContext(ioDispatcher) { cleanupOtherImages(importedPath) }
+                }
+            }
+        }
+    }
+
+    /** Clears the active custom background image in DataStore before deleting the old file on disk. */
+    fun clearCustomBackgroundImage(
+        deleteImageFile: (String?) -> Unit = {},
+        ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    ) {
+        val existingPath = uiState.customBackdropConfig.imagePath
+        uiState = uiState.copy(
+            customBackdropConfig = uiState.customBackdropConfig.copy(imagePath = null),
+        )
+        val repo = customThemeRepository
+        val activeScope = scope
+        if (repo == null || activeScope == null) {
+            deleteImageFile(existingPath)
+            return
+        }
+        activeScope.launch {
+            withContext(NonCancellable) {
+                imageMutationMutex.withLock {
+                    try {
+                        repo.updateBackdropImagePath(null)
+                        withContext(ioDispatcher) { deleteImageFile(existingPath) }
+                    } catch (_: IOException) {
+                        // Keep on-disk file intact if DataStore failed to persist null.
+                    }
+                }
+            }
+        }
+    }
+
+    fun setCustomBackdropImagePath(imagePath: String?) {
+        val normalized = imagePath?.trim()?.ifEmpty { null }
+        uiState = uiState.copy(
+            customBackdropConfig = uiState.customBackdropConfig.copy(imagePath = normalized),
+        )
+        persistRepo { updateBackdropImagePath(normalized) }
+    }
+
+    fun setCustomBlurEnabled(enabled: Boolean) {
+        uiState = uiState.copy(
+            customBackdropConfig = uiState.customBackdropConfig.copy(blurEnabled = enabled),
+        )
+        persistRepo { updateCustomBlurEnabled(enabled) }
+    }
+
+    fun setCustomImageDimPercent(percent: Int) {
+        val clamped = CustomThemeBackdropConfig.clampImageDimPercent(percent)
+        uiState = uiState.copy(
+            customBackdropConfig = uiState.customBackdropConfig.copy(imageDimPercent = clamped),
+        )
+        persistRepo { updateCustomImageDimPercent(clamped) }
+    }
+
+    fun setCustomBlurOpacityPercent(percent: Int) {
+        val clamped = CustomThemeBackdropConfig.clampBlurOpacityPercent(percent)
+        uiState = uiState.copy(
+            customBackdropConfig = uiState.customBackdropConfig.copy(blurOpacityPercent = clamped),
+        )
+        persistRepo { updateCustomBlurOpacityPercent(clamped) }
+    }
+
+    /** Restores sizing defaults (`Normal` height, `Normal` button size, `100%` font, `0dp` bottom padding) and `70%` Frosted opacity when active. */
     fun resetLayoutAndSizing() {
         preferences.keyboardHeightPreset = KeyboardHeightPreset.NORMAL
         preferences.keyboardBottomPaddingDp = ImePreferences.DEFAULT_BOTTOM_PADDING_DP
@@ -262,45 +412,55 @@ class SettingsStateController(
             preferences.frostedOpacityPercent = ImePreferences.DEFAULT_FROSTED_OPACITY_PERCENT
         }
         setKeyFontSizePercent(KeyFontSize.DEFAULT_PERCENT)
+        setKeyButtonSizePreset(KeyButtonSizePreset.NORMAL)
         refreshPrefsSnapshot()
     }
 
     fun setShowKeyBorders(enabled: Boolean) {
         uiState = uiState.copy(showKeyBorders = enabled)
-        val repo = customThemeRepository ?: return
-        scope?.launch {
-            withContext(NonCancellable) {
-                try {
-                    repo.updateShowKeyBorders(enabled)
-                } catch (_: IOException) {
-                    // Best-effort persistence; UI state remains consistent.
-                }
-            }
-        }
+        persistRepo { updateShowKeyBorders(enabled) }
     }
 
     fun updateCustomColor(slot: CustomThemeColorSlot, argb: Int) {
         val nextColors = uiState.customThemeColors.withColor(slot, argb)
         uiState = uiState.copy(customThemeColors = nextColors)
-        val repo = customThemeRepository ?: return
-        scope?.launch {
+        persistRepo { updateColor(slot, argb) }
+    }
+
+    fun resetCustomTheme(
+        clearAllImages: () -> Unit = {},
+        ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    ) {
+        uiState = uiState.copy(
+            customThemeColors = CustomThemeColors.Default,
+            customBackdropConfig = CustomThemeBackdropConfig.Default,
+        )
+        val repo = customThemeRepository
+        val activeScope = scope
+        if (repo == null || activeScope == null) {
+            clearAllImages()
+            return
+        }
+        activeScope.launch {
             withContext(NonCancellable) {
-                try {
-                    repo.updateColor(slot, argb)
-                } catch (_: IOException) {
-                    // Best-effort persistence; UI state remains consistent.
+                imageMutationMutex.withLock {
+                    try {
+                        repo.resetToDefault()
+                        withContext(ioDispatcher) { clearAllImages() }
+                    } catch (_: IOException) {
+                        // Preserve on-disk files if DataStore reset failed.
+                    }
                 }
             }
         }
     }
 
-    fun resetCustomTheme() {
-        uiState = uiState.copy(customThemeColors = CustomThemeColors.Default)
+    private fun persistRepo(block: suspend CustomThemeRepository.() -> Unit) {
         val repo = customThemeRepository ?: return
         scope?.launch {
             withContext(NonCancellable) {
                 try {
-                    repo.resetToDefault()
+                    repo.block()
                 } catch (_: IOException) {
                     // Best-effort persistence; UI state remains consistent.
                 }
@@ -339,7 +499,9 @@ class SettingsStateController(
 
     private fun readSnapshot(
         customColors: CustomThemeColors = CustomThemeColors.Default,
+        customBackdropConfig: CustomThemeBackdropConfig = CustomThemeBackdropConfig.Default,
         keyFontSizePercent: Int = KeyFontSize.DEFAULT_PERCENT,
+        keyButtonSizePreset: KeyButtonSizePreset = KeyButtonSizePreset.NORMAL,
         showKeyBorders: Boolean = true,
         quickSwitchPair: QuickSwitchPair = QuickSwitchPair(),
     ): SettingsUiState {
@@ -369,8 +531,10 @@ class SettingsStateController(
             frostedSupported = sdkInt >= ThemeMode.FROSTED_MIN_API,
             isCrossWindowBlurEnabled = blurEnabledProvider(),
             keyFontSizePercent = KeyFontSize.migrateAndClampPercent(keyFontSizePercent),
+            keyButtonSizePreset = keyButtonSizePreset,
             showKeyBorders = showKeyBorders,
             customThemeColors = customColors,
+            customBackdropConfig = customBackdropConfig,
             quickSwitchPair = normalizedPair,
             japaneseEnabled = japaneseEnabled,
             japaneseLayoutId = ImePreferences.normalizeJapaneseLayoutId(preferences.japaneseLayoutId),

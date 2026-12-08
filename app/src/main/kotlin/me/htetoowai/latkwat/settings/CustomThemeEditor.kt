@@ -1,6 +1,8 @@
 package me.htetoowai.latkwat.settings
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -13,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
@@ -21,7 +24,9 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -34,17 +39,23 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlin.math.roundToInt
 import me.htetoowai.latkwat.R
+import me.htetoowai.latkwat.prefs.CustomThemeBackdropConfig
 import me.htetoowai.latkwat.prefs.CustomThemeColorSlot
 import me.htetoowai.latkwat.prefs.CustomThemeColors
 import me.htetoowai.latkwat.prefs.HexColorCodec
+import me.htetoowai.latkwat.prefs.KeyButtonSizePreset
 import me.htetoowai.latkwat.prefs.KeyFontSize
 import me.htetoowai.latkwat.prefs.KeyboardHeightPreset
 import me.htetoowai.latkwat.ui.KeyboardTheme
@@ -78,16 +89,25 @@ private fun slotLabelRes(slot: CustomThemeColorSlot): Int =
         CustomThemeColorSlot.BACKGROUND -> R.string.custom_theme_slot_background
         CustomThemeColorSlot.KEY_COLOR -> R.string.custom_theme_slot_key_color
         CustomThemeColorSlot.MODIFIER_KEY_COLOR -> R.string.custom_theme_slot_modifier_key
+        CustomThemeColorSlot.KEY_BORDER -> R.string.custom_theme_slot_key_border
         CustomThemeColorSlot.KEY_TEXT -> R.string.custom_theme_slot_key_text
         CustomThemeColorSlot.HINT_TEXT -> R.string.custom_theme_slot_hint_text
         CustomThemeColorSlot.ACCENT_COLOR -> R.string.custom_theme_slot_accent
     }
 
-/** Inline custom theme editor exposing the 6 editable color slots and reset button. */
+/** Inline custom theme editor exposing the 7 color slots, background image picker, blur toggle, and reset button. */
 @Composable
 fun CustomThemeEditor(
     colors: CustomThemeColors,
+    backdropConfig: CustomThemeBackdropConfig = CustomThemeBackdropConfig.Default,
+    frostedSupported: Boolean = false,
+    isCrossWindowBlurEnabled: Boolean = false,
     onUpdateColor: (CustomThemeColorSlot, Int) -> Unit,
+    onPickBackgroundImage: () -> Unit = {},
+    onClearBackgroundImage: () -> Unit = {},
+    onBlurEnabledChanged: (Boolean) -> Unit = {},
+    onImageDimPercentChanged: (Int) -> Unit = {},
+    onBlurOpacityPercentChanged: (Int) -> Unit = {},
     onResetCustomTheme: () -> Unit,
 ) {
     var editingSlot by rememberSaveable { mutableStateOf<CustomThemeColorSlot?>(null) }
@@ -119,6 +139,153 @@ fun CustomThemeEditor(
                     onClick = { editingSlot = slot },
                 )
             }
+
+            HorizontalDivider(
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+                modifier = Modifier.padding(horizontal = 16.dp),
+            )
+
+            // Custom Background Image row
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(end = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    Text(
+                        text = stringResource(R.string.custom_theme_bg_image_title),
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Text(
+                        text = stringResource(
+                            if (backdropConfig.hasImage) {
+                                R.string.custom_theme_bg_image_set
+                            } else {
+                                R.string.custom_theme_bg_image_unset
+                            },
+                        ),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    if (backdropConfig.hasImage) {
+                        TextButton(
+                            onClick = onClearBackgroundImage,
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                        ) {
+                            Text(text = stringResource(R.string.custom_theme_bg_clear))
+                        }
+                    }
+                    OutlinedButton(
+                        onClick = onPickBackgroundImage,
+                        shape = RoundedCornerShape(10.dp),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                    ) {
+                        Text(text = stringResource(R.string.custom_theme_bg_choose))
+                    }
+                }
+            }
+
+            HorizontalDivider(
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+                modifier = Modifier.padding(horizontal = 16.dp),
+            )
+
+            // Dual-mode Blur toggle row
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .toggleable(
+                        value = backdropConfig.blurEnabled,
+                        onValueChange = onBlurEnabledChanged,
+                        role = Role.Switch,
+                    )
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(end = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    Text(
+                        text = stringResource(R.string.custom_theme_blur_title),
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Text(
+                        text = stringResource(
+                            if (backdropConfig.hasImage) {
+                                R.string.custom_theme_blur_desc_image
+                            } else {
+                                R.string.custom_theme_blur_desc_window
+                            },
+                        ),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Switch(
+                    checked = backdropConfig.blurEnabled,
+                    onCheckedChange = null,
+                )
+            }
+
+            AnimatedVisibility(visible = backdropConfig.hasImage) {
+                CustomBackdropPercentSlider(
+                    label = stringResource(R.string.custom_theme_image_dim_label),
+                    percent = backdropConfig.imageDimPercent,
+                    minPercent = CustomThemeBackdropConfig.MIN_IMAGE_DIM_PERCENT,
+                    maxPercent = CustomThemeBackdropConfig.MAX_IMAGE_DIM_PERCENT,
+                    stepPercent = 5,
+                    onPercentChanged = onImageDimPercentChanged,
+                )
+            }
+
+            AnimatedVisibility(
+                visible = !backdropConfig.hasImage &&
+                    backdropConfig.blurEnabled &&
+                    frostedSupported &&
+                    isCrossWindowBlurEnabled,
+            ) {
+                CustomBackdropPercentSlider(
+                    label = stringResource(R.string.custom_theme_blur_opacity_label),
+                    percent = backdropConfig.blurOpacityPercent,
+                    minPercent = CustomThemeBackdropConfig.MIN_BLUR_OPACITY_PERCENT,
+                    maxPercent = CustomThemeBackdropConfig.MAX_BLUR_OPACITY_PERCENT,
+                    stepPercent = 5,
+                    onPercentChanged = onBlurOpacityPercentChanged,
+                )
+            }
+
+            AnimatedVisibility(
+                visible = !backdropConfig.hasImage &&
+                    backdropConfig.blurEnabled &&
+                    (!frostedSupported || !isCrossWindowBlurEnabled),
+            ) {
+                Text(
+                    text = stringResource(R.string.custom_theme_blur_paused),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 6.dp),
+                )
+            }
         }
 
         OutlinedButton(
@@ -146,16 +313,66 @@ fun CustomThemeEditor(
     }
 }
 
-/** Miniature live IME surface previewing [KeyboardTheme], height, key font scale, borders, and frosted backdrop. */
+@Composable
+private fun CustomBackdropPercentSlider(
+    label: String,
+    percent: Int,
+    minPercent: Int,
+    maxPercent: Int,
+    stepPercent: Int,
+    onPercentChanged: (Int) -> Unit,
+) {
+    val clamped = percent.coerceIn(minPercent, maxPercent)
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            Text(
+                text = stringResource(R.string.frosted_opacity_value, clamped),
+                style = LatKwatMonoSmall,
+                color = MaterialTheme.colorScheme.primary,
+            )
+        }
+        Slider(
+            value = clamped.toFloat(),
+            onValueChange = { raw ->
+                val offset = ((raw - minPercent) / stepPercent.toFloat()).roundToInt() * stepPercent
+                val snapped = (minPercent + offset).coerceIn(minPercent, maxPercent)
+                if (snapped != clamped) {
+                    onPercentChanged(snapped)
+                }
+            },
+            valueRange = minPercent.toFloat()..maxPercent.toFloat(),
+            steps = ((maxPercent - minPercent) / stepPercent) - 1,
+        )
+    }
+}
+
+/** Miniature live IME surface previewing [KeyboardTheme], height, size preset, key font scale, borders, and backdrop. */
 @Composable
 fun KeyboardThemePreview(
     theme: KeyboardTheme,
     keyboardHeightPreset: KeyboardHeightPreset = KeyboardHeightPreset.NORMAL,
     keyFontSizePercent: Int = KeyFontSize.DEFAULT_PERCENT,
+    keyButtonSizePreset: KeyButtonSizePreset = KeyButtonSizePreset.NORMAL,
     showKeyBorders: Boolean = true,
     bottomPaddingDp: Int = 0,
     isFrosted: Boolean = false,
     previewBackdropTone: PreviewBackdropTone = PreviewBackdropTone.DARK,
+    backdropConfig: CustomThemeBackdropConfig = CustomThemeBackdropConfig.Default,
+    backgroundImageBitmap: ImageBitmap? = null,
     modifier: Modifier = Modifier,
 ) {
     val fontScale = KeyFontSize.toScale(keyFontSizePercent)
@@ -163,6 +380,10 @@ fun KeyboardThemePreview(
         KeyboardHeightPreset.COMPACT -> 24.dp
         KeyboardHeightPreset.NORMAL -> 28.dp
         KeyboardHeightPreset.TALL -> 32.dp
+    }
+    val keyGap = when (keyButtonSizePreset) {
+        KeyButtonSizePreset.NORMAL -> 3.dp
+        KeyButtonSizePreset.SMALL -> 5.dp
     }
     val extraBottomPreviewPadding = (bottomPaddingDp.coerceIn(0, 48) * 0.45f).dp
     val borderStroke = if (showKeyBorders) BorderStroke(1.dp, Color(theme.keyBorder)) else null
@@ -176,146 +397,178 @@ fun KeyboardThemePreview(
             tonalElevation = 0.dp,
             border = BorderStroke(1.dp, Color(theme.stripDivider)),
         ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(
-                        start = 8.dp,
-                        top = 8.dp,
-                        end = 8.dp,
-                        bottom = 8.dp + extraBottomPreviewPadding,
-                    ),
-                verticalArrangement = Arrangement.spacedBy(5.dp),
-            ) {
-                // Top candidate / wordmark strip
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    Text(
-                        text = stringResource(R.string.app_name),
-                        color = Color(theme.wordmarkText),
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.padding(horizontal = 4.dp),
+            Box(modifier = Modifier.fillMaxWidth()) {
+                if (backgroundImageBitmap != null && backdropConfig.hasImage) {
+                    Image(
+                        bitmap = backgroundImageBitmap,
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.matchParentSize(),
                     )
-                    PreviewChip(
-                        label = "lat",
-                        fill = Color(theme.candidateChipFill),
-                        textColor = Color(theme.candidatePrimaryText),
-                    )
-                    PreviewChip(
-                        label = "လက်ကွက်",
-                        fill = Color(theme.candidateChipFill),
-                        textColor = Color(theme.candidatePrimaryText),
+                    Box(
+                        modifier = Modifier
+                            .matchParentSize()
+                            .background(
+                                Color(
+                                    KeyboardTheme.dimOverlayColor(
+                                        backgroundArgb = theme.background,
+                                        dimPercent = backdropConfig.imageDimPercent,
+                                    ),
+                                ),
+                            ),
                     )
                 }
 
-                HorizontalDivider(color = Color(theme.stripDivider))
-
-                // Row 1: regular character keys + pressed sample showing accentColor
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(
+                            start = 8.dp,
+                            top = 8.dp,
+                            end = 8.dp,
+                            bottom = 8.dp + extraBottomPreviewPadding,
+                        ),
+                    verticalArrangement = Arrangement.spacedBy(keyGap + 1.dp),
                 ) {
-                    val row1 = listOf("q" to "1", "w" to "2", "e" to "3", "r" to "4", "t" to "5")
-                    row1.forEachIndexed { idx, (label, hint) ->
-                        val keyFill = if (idx == 2) theme.keyPressedFill else theme.keyFill
+                    // Borderless top strip with `|` separated candidates (and no strip divider below)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 4.dp, vertical = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(
+                            text = "lat",
+                            color = Color(theme.candidatePrimaryText),
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        Text(
+                            text = "|",
+                            color = Color(theme.hintText),
+                            fontSize = 11.sp,
+                        )
+                        Text(
+                            text = "လက်ကွက်",
+                            color = Color(theme.candidatePrimaryText),
+                            fontSize = 11.sp,
+                        )
+                        Text(
+                            text = "|",
+                            color = Color(theme.hintText),
+                            fontSize = 11.sp,
+                        )
+                        Text(
+                            text = stringResource(R.string.app_name),
+                            color = Color(theme.wordmarkText),
+                            fontSize = 10.sp,
+                        )
+                    }
+
+                    // Row 1: regular character keys + pressed sample showing accentColor
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(keyGap),
+                    ) {
+                        val row1 = listOf("q" to "1", "w" to "2", "e" to "3", "r" to "4", "t" to "5")
+                        row1.forEachIndexed { idx, (label, hint) ->
+                            val keyFill = if (idx == 2) theme.keyPressedFill else theme.keyFill
+                            PreviewKey(
+                                label = label,
+                                hint = hint,
+                                fill = Color(keyFill),
+                                textColor = Color(theme.keyText),
+                                hintColor = Color(theme.hintText),
+                                fontScale = fontScale,
+                                keyHeight = keyHeight,
+                                borderStroke = borderStroke,
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                    }
+
+                    // Row 2: modifier + alpha keys + backspace
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(keyGap),
+                    ) {
                         PreviewKey(
-                            label = label,
-                            hint = hint,
-                            fill = Color(keyFill),
+                            label = "⇧",
+                            hint = null,
+                            fill = Color(theme.modifierKeyFill),
                             textColor = Color(theme.keyText),
                             hintColor = Color(theme.hintText),
                             fontScale = fontScale,
                             keyHeight = keyHeight,
                             borderStroke = borderStroke,
-                            modifier = Modifier.weight(1f),
+                            modifier = Modifier.weight(1.25f),
+                        )
+                        listOf("a" to "@", "s" to "#", "d" to "$").forEach { (label, hint) ->
+                            PreviewKey(
+                                label = label,
+                                hint = hint,
+                                fill = Color(theme.keyFill),
+                                textColor = Color(theme.keyText),
+                                hintColor = Color(theme.hintText),
+                                fontScale = fontScale,
+                                keyHeight = keyHeight,
+                                borderStroke = borderStroke,
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                        PreviewKey(
+                            label = "⌫",
+                            hint = null,
+                            fill = Color(theme.modifierKeyFill),
+                            textColor = Color(theme.keyText),
+                            hintColor = Color(theme.hintText),
+                            fontScale = fontScale,
+                            keyHeight = keyHeight,
+                            borderStroke = borderStroke,
+                            modifier = Modifier.weight(1.25f),
                         )
                     }
-                }
 
-                // Row 2: modifier + alpha keys + backspace
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    PreviewKey(
-                        label = "⇧",
-                        hint = null,
-                        fill = Color(theme.modifierKeyFill),
-                        textColor = Color(theme.keyText),
-                        hintColor = Color(theme.hintText),
-                        fontScale = fontScale,
-                        keyHeight = keyHeight,
-                        borderStroke = borderStroke,
-                        modifier = Modifier.weight(1.25f),
-                    )
-                    listOf("a" to "@", "s" to "#", "d" to "$").forEach { (label, hint) ->
+                    // Row 3: bottom row with modifier, spacebar, and accent enter key
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(keyGap),
+                    ) {
                         PreviewKey(
-                            label = label,
-                            hint = hint,
+                            label = "123",
+                            hint = null,
+                            fill = Color(theme.modifierKeyFill),
+                            textColor = Color(theme.keyText),
+                            hintColor = Color(theme.hintText),
+                            fontScale = fontScale,
+                            keyHeight = keyHeight,
+                            borderStroke = borderStroke,
+                            modifier = Modifier.weight(1.4f),
+                        )
+                        PreviewKey(
+                            label = stringResource(R.string.lang_english_title),
+                            hint = null,
                             fill = Color(theme.keyFill),
                             textColor = Color(theme.keyText),
                             hintColor = Color(theme.hintText),
                             fontScale = fontScale,
                             keyHeight = keyHeight,
                             borderStroke = borderStroke,
-                            modifier = Modifier.weight(1f),
+                            modifier = Modifier.weight(3.2f),
+                        )
+                        PreviewKey(
+                            label = "↵",
+                            hint = null,
+                            fill = Color(theme.enterKeyFill),
+                            textColor = Color(theme.keyText),
+                            hintColor = Color(theme.hintText),
+                            fontScale = fontScale,
+                            keyHeight = keyHeight,
+                            borderStroke = borderStroke,
+                            modifier = Modifier.weight(1.4f),
                         )
                     }
-                    PreviewKey(
-                        label = "⌫",
-                        hint = null,
-                        fill = Color(theme.modifierKeyFill),
-                        textColor = Color(theme.keyText),
-                        hintColor = Color(theme.hintText),
-                        fontScale = fontScale,
-                        keyHeight = keyHeight,
-                        borderStroke = borderStroke,
-                        modifier = Modifier.weight(1.25f),
-                    )
-                }
-
-                // Row 3: bottom row with modifier, spacebar, and accent enter key
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    PreviewKey(
-                        label = "123",
-                        hint = null,
-                        fill = Color(theme.modifierKeyFill),
-                        textColor = Color(theme.keyText),
-                        hintColor = Color(theme.hintText),
-                        fontScale = fontScale,
-                        keyHeight = keyHeight,
-                        borderStroke = borderStroke,
-                        modifier = Modifier.weight(1.4f),
-                    )
-                    PreviewKey(
-                        label = stringResource(R.string.lang_english_title),
-                        hint = null,
-                        fill = Color(theme.keyFill),
-                        textColor = Color(theme.keyText),
-                        hintColor = Color(theme.hintText),
-                        fontScale = fontScale,
-                        keyHeight = keyHeight,
-                        borderStroke = borderStroke,
-                        modifier = Modifier.weight(3.2f),
-                    )
-                    PreviewKey(
-                        label = "↵",
-                        hint = null,
-                        fill = Color(theme.enterKeyFill),
-                        textColor = Color(theme.keyText),
-                        hintColor = Color(theme.hintText),
-                        fontScale = fontScale,
-                        keyHeight = keyHeight,
-                        borderStroke = borderStroke,
-                        modifier = Modifier.weight(1.4f),
-                    )
                 }
             }
         }
@@ -411,27 +664,6 @@ fun KeyboardThemePreview(
         }
     } else {
         keyboardCard(modifier)
-    }
-}
-
-@Composable
-private fun PreviewChip(
-    label: String,
-    fill: Color,
-    textColor: Color,
-) {
-    Box(
-        modifier = Modifier
-            .clip(RoundedCornerShape(6.dp))
-            .background(fill)
-            .padding(horizontal = 8.dp, vertical = 2.dp),
-    ) {
-        Text(
-            text = label,
-            color = textColor,
-            fontSize = 10.sp,
-            maxLines = 1,
-        )
     }
 }
 

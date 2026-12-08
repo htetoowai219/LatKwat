@@ -16,6 +16,27 @@ data class ReleaseNote(
 object ReleaseNotes {
 
     private val entries: Map<String, ReleaseNote> = mapOf(
+        "0.5.1" to ReleaseNote(
+            version = "0.5.1",
+            highlights = listOf(
+                ReleaseHighlight(
+                    title = "Custom Background Images & Blur",
+                    detail = "Add your own photo background to Custom Themes, dial in image dimming and soft blur, and customize key border colors.",
+                ),
+                ReleaseHighlight(
+                    title = "Normal & Small Key Sizing",
+                    detail = "Switch between Normal and Small key button sizes in Themes to slightly widen gaps between keys.",
+                ),
+                ReleaseHighlight(
+                    title = "Cleaner Strip & Shift-Style Number Bar",
+                    detail = "Borderless candidates separated by |, no bottom strip divider, one-tap temporary numbers, and double-tap sticky number lock.",
+                ),
+                ReleaseHighlight(
+                    title = "Consistent Row Action & Language Teasers",
+                    detail = "Unified idle styling for layout buttons beside Settings plus upcoming Korean and Chinese language previews.",
+                ),
+            ),
+        ),
         "0.5.0" to ReleaseNote(
             version = "0.5.0",
             highlights = listOf(

@@ -6,6 +6,7 @@ import me.htetoowai.latkwat.core.InputAction
 import me.htetoowai.latkwat.core.KeyCodes
 import me.htetoowai.latkwat.core.KeySpec
 import me.htetoowai.latkwat.core.KeyboardState
+import me.htetoowai.latkwat.core.NumberBarMode
 import me.htetoowai.latkwat.core.PopupItem
 import me.htetoowai.latkwat.core.ShiftState
 import me.htetoowai.latkwat.engine.en.EnglishEngine
@@ -250,7 +251,7 @@ class LatKwatMultiScriptTest {
         val updated = PreferenceSyncPolicy.applyPreferences(
             state = KeyboardState(
                 activeEngineId = "my",
-                numberBarVisible = false,
+                numberBarMode = NumberBarMode.OFF,
                 burmeseTypingStyle = BurmeseTypingStyle.BAGAN,
                 doubleTapEnabled = true,
                 doubleSpacePeriodEnabled = true,
@@ -259,7 +260,9 @@ class LatKwatMultiScriptTest {
             preferences = stubPrefs,
         )
 
-        assertTrue(updated.numberBarVisible)
+        // PreferenceSyncPolicy preserves session numberBarMode (does not persist numberBarVisible across fields)
+        assertEquals(NumberBarMode.OFF, updated.numberBarMode)
+        assertFalse(updated.numberBarVisible)
         assertEquals(BurmeseTypingStyle.THIN_BONE_GYI, updated.burmeseTypingStyle)
         assertFalse(updated.doubleTapEnabled)
         assertFalse(updated.doubleSpacePeriodEnabled)

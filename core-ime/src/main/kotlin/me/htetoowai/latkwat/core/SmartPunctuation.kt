@@ -31,6 +31,7 @@ object SmartPunctuation {
         KeyCodes.NUM_BAR_EN,
         KeyCodes.NUM_BAR_MY,
         KeyCodes.NUM_BAR_JA,
+        KeyCodes.NUM_BAR_LOCK,
         KeyCodes.CANCEL,
         KeyCodes.SETTINGS,
         -> true

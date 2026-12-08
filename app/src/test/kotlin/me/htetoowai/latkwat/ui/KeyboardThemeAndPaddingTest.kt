@@ -2,7 +2,13 @@ package me.htetoowai.latkwat.ui
 
 import android.content.SharedPreferences
 import android.content.res.Configuration
+import me.htetoowai.latkwat.core.KeyCodes
+import me.htetoowai.latkwat.core.KeySpec
+import me.htetoowai.latkwat.core.KeyType
+import me.htetoowai.latkwat.prefs.CustomThemeBackdropConfig
+import me.htetoowai.latkwat.prefs.CustomThemeColors
 import me.htetoowai.latkwat.prefs.ImePreferences
+import me.htetoowai.latkwat.prefs.KeyButtonSizePreset
 import me.htetoowai.latkwat.prefs.SharedPreferencesImePreferences
 import me.htetoowai.latkwat.prefs.ThemeMode
 import org.junit.Assert.assertEquals
@@ -101,6 +107,81 @@ class KeyboardThemeAndPaddingTest {
                 isCrossWindowBlurEnabled = true,
             ),
         )
+    }
+
+    @Test
+    fun `custom theme keyBorder cross-window blur dim overlay button sizes and single-layout alpha work as specified`() {
+        val customColors = CustomThemeColors(
+            background = 0xFF20242A.toInt(),
+            keyBorder = 0xFF778899.toInt(),
+        )
+        val noImageBlur = CustomThemeBackdropConfig(
+            imagePath = null,
+            blurEnabled = true,
+            blurOpacityPercent = 75,
+        )
+        val blurredTheme = KeyboardTheme.fromCustom(
+            custom = customColors,
+            backdropConfig = noImageBlur,
+            sdkInt = 31,
+            isCrossWindowBlurEnabled = true,
+        )
+        assertEquals(0xFF778899.toInt(), blurredTheme.keyBorder)
+        assertEquals(0xBF20242A.toInt(), blurredTheme.background)
+
+        val fallbackPre31 = KeyboardTheme.fromCustom(
+            custom = customColors,
+            backdropConfig = noImageBlur,
+            sdkInt = 30,
+            isCrossWindowBlurEnabled = true,
+        )
+        assertEquals(0xFF20242A.toInt(), fallbackPre31.background)
+
+        val fallbackBlurOff = KeyboardTheme.fromCustom(
+            custom = customColors,
+            backdropConfig = noImageBlur,
+            sdkInt = 31,
+            isCrossWindowBlurEnabled = false,
+        )
+        assertEquals(0xFF20242A.toInt(), fallbackBlurOff.background)
+
+        // When image is set, background remains opaque scrim base and dimOverlayColor computes scrim alpha
+        val imageConfig = CustomThemeBackdropConfig(
+            imagePath = "/files/themes/custom_bg.jpg",
+            blurEnabled = true,
+            imageDimPercent = 50,
+        )
+        val imageTheme = KeyboardTheme.fromCustom(
+            custom = customColors,
+            backdropConfig = imageConfig,
+            sdkInt = 34,
+            isCrossWindowBlurEnabled = true,
+        )
+        assertEquals(0xFF20242A.toInt(), imageTheme.background)
+        assertEquals(
+            0x8020242A.toInt(),
+            KeyboardTheme.dimOverlayColor(customColors.background, dimPercent = 50),
+        )
+
+        // KeyButtonSizePreset NORMAL vs SMALL gaps
+        assertTrue(KeyButtonSizePreset.SMALL.horizontalGapDp > KeyButtonSizePreset.NORMAL.horizontalGapDp)
+        assertTrue(KeyButtonSizePreset.SMALL.verticalGapDp > KeyButtonSizePreset.NORMAL.verticalGapDp)
+
+        // Single-layout disabled SWITCH_LAYOUT renders full alpha while other disabled keys dim
+        val singleLayoutBtn = KeySpec(
+            code = KeyCodes.SWITCH_LAYOUT,
+            label = "EN",
+            keyType = KeyType.ACTION,
+            enabled = false,
+        )
+        val otherDisabledBtn = KeySpec(
+            code = KeyCodes.PASTE,
+            label = "Paste",
+            keyType = KeyType.ACTION,
+            enabled = false,
+        )
+        assertEquals(1.0f, KeyboardView.effectiveVisualAlpha(singleLayoutBtn), 0.0001f)
+        assertEquals(KeyboardView.DISABLED_KEY_ALPHA, KeyboardView.effectiveVisualAlpha(otherDisabledBtn), 0.0001f)
     }
 
     @Test

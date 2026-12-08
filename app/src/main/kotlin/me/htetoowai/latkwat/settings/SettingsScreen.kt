@@ -1,6 +1,10 @@
 package me.htetoowai.latkwat.settings
 
+import android.net.Uri
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -51,6 +55,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -63,6 +68,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.launch
 import me.htetoowai.latkwat.BuildConfig
 import me.htetoowai.latkwat.R
 import me.htetoowai.latkwat.core.BurmeseTypingStyle
@@ -71,6 +77,7 @@ import me.htetoowai.latkwat.handwriting.HandwritingModelStatus
 import me.htetoowai.latkwat.languages.LanguagePackItem
 import me.htetoowai.latkwat.prefs.CustomThemeColorSlot
 import me.htetoowai.latkwat.prefs.HandwritingAutoShiftDelay
+import me.htetoowai.latkwat.prefs.KeyButtonSizePreset
 import me.htetoowai.latkwat.prefs.KeyboardHeightPreset
 import me.htetoowai.latkwat.prefs.ThemeMode
 import me.htetoowai.latkwat.updater.AppUpdateDialog
@@ -108,7 +115,6 @@ fun SettingsScreen(
     onDoubleTapChanged: (Boolean) -> Unit,
     onJapaneseEnabledChanged: (Boolean) -> Unit = {},
     onJapaneseLayoutSelected: (String) -> Unit = {},
-    onNumberBarChanged: (Boolean) -> Unit,
     onDoubleSpacePeriodChanged: (Boolean) -> Unit = {},
     onAutoCapitalizeChanged: (Boolean) -> Unit = {},
     onHapticChanged: (Boolean) -> Unit,
@@ -120,9 +126,15 @@ fun SettingsScreen(
     onKeyboardHeightSelected: (KeyboardHeightPreset) -> Unit,
     onKeyboardBottomPaddingChanged: (Int) -> Unit = {},
     onKeyFontSizePercentChanged: (Int) -> Unit = {},
+    onKeyButtonSizeSelected: (KeyButtonSizePreset) -> Unit = {},
     onResetLayoutAndSizing: () -> Unit = {},
     onShowKeyBordersChanged: (Boolean) -> Unit = {},
     onUpdateCustomColor: (CustomThemeColorSlot, Int) -> Unit = { _, _ -> },
+    onImportCustomBackgroundImage: (Uri, onFailed: () -> Unit) -> Unit = { _, _ -> },
+    onClearCustomBackgroundImage: () -> Unit = {},
+    onCustomBlurChanged: (Boolean) -> Unit = {},
+    onCustomImageDimChanged: (Int) -> Unit = {},
+    onCustomBlurOpacityChanged: (Int) -> Unit = {},
     onResetCustomTheme: () -> Unit = {},
     languagePacks: List<LanguagePackItem> = emptyList(),
     onDownloadLanguagePack: (String) -> Unit = {},
@@ -150,6 +162,20 @@ fun SettingsScreen(
     var selectedTab by rememberSaveable { mutableStateOf(SettingsTab.LANGUAGES) }
     var activeLanguageSubScreen by rememberSaveable { mutableStateOf(LanguageSubScreen.NONE) }
     var showTestSheet by rememberSaveable { mutableStateOf(false) }
+
+    val uiScope = rememberCoroutineScope()
+    val importFailedMsg = stringResource(R.string.custom_theme_bg_import_failed)
+    val customBgPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia(),
+    ) { pickedUri ->
+        if (pickedUri != null) {
+            onImportCustomBackgroundImage(pickedUri) {
+                uiScope.launch {
+                    snackbarHostState.showSnackbar(importFailedMsg)
+                }
+            }
+        }
+    }
 
     val languagesScrollState = rememberScrollState()
     val themesScrollState = rememberScrollState()
@@ -315,18 +341,27 @@ fun SettingsScreen(
                         onKeyboardHeightSelected = onKeyboardHeightSelected,
                         onKeyboardBottomPaddingChanged = onKeyboardBottomPaddingChanged,
                         onKeyFontSizePercentChanged = onKeyFontSizePercentChanged,
+                        onKeyButtonSizeSelected = onKeyButtonSizeSelected,
                         onFrostedOpacityChanged = onFrostedOpacityChanged,
                         onResetLayoutAndSizing = onResetLayoutAndSizing,
                         onShowKeyBordersChanged = onShowKeyBordersChanged,
                         onThemeModeSelected = onThemeModeSelected,
                         onUpdateCustomColor = onUpdateCustomColor,
+                        onPickCustomBackgroundImage = {
+                            customBgPicker.launch(
+                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
+                            )
+                        },
+                        onClearCustomBackgroundImage = onClearCustomBackgroundImage,
+                        onCustomBlurChanged = onCustomBlurChanged,
+                        onCustomImageDimChanged = onCustomImageDimChanged,
+                        onCustomBlurOpacityChanged = onCustomBlurOpacityChanged,
                         onResetCustomTheme = onResetCustomTheme,
                         scrollState = themesScrollState,
                     )
 
                     SettingsTab.SETTINGS -> SettingsPreferencesTab(
                         uiState = uiState,
-                        onNumberBarChanged = onNumberBarChanged,
                         onHapticChanged = onHapticChanged,
                         onSoundChanged = onSoundChanged,
                         onQuickSwitchPairChanged = onQuickSwitchPairChanged,

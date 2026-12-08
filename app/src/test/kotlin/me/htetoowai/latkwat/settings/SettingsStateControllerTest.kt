@@ -13,11 +13,13 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import me.htetoowai.latkwat.core.BurmeseTypingStyle
 import me.htetoowai.latkwat.core.QuickSwitchPair
+import me.htetoowai.latkwat.prefs.CustomThemeBackdropConfig
 import me.htetoowai.latkwat.prefs.CustomThemeColorSlot
 import me.htetoowai.latkwat.prefs.CustomThemeColors
 import me.htetoowai.latkwat.prefs.CustomThemeRepository
 import me.htetoowai.latkwat.prefs.HandwritingAutoShiftDelay
 import me.htetoowai.latkwat.prefs.ImePreferences
+import me.htetoowai.latkwat.prefs.KeyButtonSizePreset
 import me.htetoowai.latkwat.prefs.KeyFontSize
 import me.htetoowai.latkwat.prefs.KeyboardHeightPreset
 import me.htetoowai.latkwat.prefs.SharedPreferencesImePreferences
@@ -364,20 +366,197 @@ class SettingsStateControllerTest {
         controller.dispose()
     }
 
+    @Test
+    fun `SettingsStateController updates backdrop key border and resets KeyButtonSizePreset cleanly`() {
+        val prefs = FakeImePreferences()
+        val repo = FakeCustomThemeRepository()
+        val controllerScope = CoroutineScope(SupervisorJob() + UnconfinedTestDispatcher())
+        val controller = SettingsStateController(
+            preferences = prefs,
+            customThemeRepository = repo,
+            coroutineScope = controllerScope,
+        )
+
+        controller.updateCustomColor(CustomThemeColorSlot.KEY_BORDER, 0xFF22AA88.toInt())
+        assertEquals(0xFF22AA88.toInt(), controller.uiState.customThemeColors.keyBorder)
+        assertEquals(0xFF22AA88.toInt(), repo.current().keyBorder)
+
+        controller.setKeyButtonSizePreset(KeyButtonSizePreset.SMALL)
+        assertEquals(KeyButtonSizePreset.SMALL, controller.uiState.keyButtonSizePreset)
+        assertEquals(KeyButtonSizePreset.SMALL, repo.currentButtonSizePreset())
+
+        controller.setCustomBackdropImagePath("/data/user/0/app/files/themes/custom_bg_1.jpg")
+        controller.setCustomBlurEnabled(true)
+        controller.setCustomImageDimPercent(55)
+        assertTrue(controller.uiState.customBackdropConfig.hasImage)
+        assertTrue(controller.uiState.customBackdropConfig.blurEnabled)
+        assertEquals(55, controller.uiState.customBackdropConfig.imageDimPercent)
+
+        controller.resetLayoutAndSizing()
+        assertEquals(KeyButtonSizePreset.NORMAL, controller.uiState.keyButtonSizePreset)
+        assertEquals(KeyButtonSizePreset.NORMAL, repo.currentButtonSizePreset())
+
+        controller.resetCustomTheme()
+        assertEquals(CustomThemeColors.Default, controller.uiState.customThemeColors)
+        assertEquals(CustomThemeBackdropConfig.Default, controller.uiState.customBackdropConfig)
+
+        controller.dispose()
+        controllerScope.cancel()
+    }
+
+    @Test
+    fun `importCustomBackgroundImage persists before cleanup, survives scope cancel, and rolls back on write error`() = runBlocking {
+        val prefs = FakeImePreferences(themeMode = ThemeMode.CUSTOM)
+        val events = mutableListOf<String>()
+        val importStarted = CompletableDeferred<Unit>()
+        val allowImportFinish = CompletableDeferred<Unit>()
+        val repo = FakeCustomThemeRepository().apply {
+            onWriteSuspend = { events += "persist_write" }
+        }
+        val testScope = CoroutineScope(SupervisorJob() + UnconfinedTestDispatcher())
+        val controller = SettingsStateController(
+            preferences = prefs,
+            customThemeRepository = repo,
+            coroutineScope = testScope,
+        )
+
+        var failedCount = 0
+        controller.importCustomBackgroundImage(
+            importTask = {
+                importStarted.complete(Unit)
+                runBlocking { allowImportFinish.await() }
+                events += "import"
+                "/files/themes/custom_bg_2.jpg"
+            },
+            cleanupOtherImages = { keepPath ->
+                events += "cleanup:$keepPath"
+            },
+            deleteImageFile = { path ->
+                events += "delete_orphan:$path"
+            },
+            ioDispatcher = Dispatchers.IO,
+            onFailed = { failedCount++ },
+        )
+        importStarted.await()
+        // Cancelling composition/controller scope mid-import must not prevent persistence + cleanup.
+        testScope.cancel()
+        controller.dispose()
+        allowImportFinish.complete(Unit)
+
+        // Wait briefly for IO transaction completion inside NonCancellable.
+        val deadline = System.currentTimeMillis() + 3_000L
+        while (!events.contains("cleanup:/files/themes/custom_bg_2.jpg") && System.currentTimeMillis() < deadline) {
+            kotlinx.coroutines.delay(10)
+        }
+        assertEquals(0, failedCount)
+        assertEquals(
+            listOf("import", "persist_write", "cleanup:/files/themes/custom_bg_2.jpg"),
+            events,
+        )
+        assertEquals("/files/themes/custom_bg_2.jpg", repo.currentBackdropConfig().imagePath)
+
+        // Failure on import or DataStore write must never wipe existing files and must clean up new orphan.
+        val failingEvents = mutableListOf<String>()
+        val failingRepo = FakeCustomThemeRepository().apply { throwOnWrite = true }
+        val failController = SettingsStateController(
+            preferences = prefs,
+            customThemeRepository = failingRepo,
+            coroutineScope = CoroutineScope(UnconfinedTestDispatcher()),
+        )
+        failController.setCustomBackdropImagePath("/files/themes/custom_bg_keep.jpg")
+        var writeFailed = false
+        failController.importCustomBackgroundImage(
+            importTask = { "/files/themes/custom_bg_bad_write.jpg" },
+            cleanupOtherImages = { failingEvents += "cleanup:$it" },
+            deleteImageFile = { failingEvents += "delete_orphan:$it" },
+            ioDispatcher = UnconfinedTestDispatcher(),
+            onFailed = { writeFailed = true },
+        )
+        assertTrue(writeFailed)
+        assertEquals(listOf("delete_orphan:/files/themes/custom_bg_bad_write.jpg"), failingEvents)
+
+        var exceptionFailed = false
+        failController.importCustomBackgroundImage(
+            importTask = { error("provider permission revoked") },
+            cleanupOtherImages = { failingEvents += "unexpected_cleanup" },
+            deleteImageFile = { failingEvents += "unexpected_delete" },
+            ioDispatcher = UnconfinedTestDispatcher(),
+            onFailed = { exceptionFailed = true },
+        )
+        assertTrue(exceptionFailed)
+        assertEquals(listOf("delete_orphan:/files/themes/custom_bg_bad_write.jpg"), failingEvents)
+        failController.dispose()
+    }
+
+    @Test
+    fun `clearCustomBackgroundImage and resetCustomTheme delete files only after persistence succeeds`() {
+        val prefs = FakeImePreferences(themeMode = ThemeMode.CUSTOM)
+        val events = mutableListOf<String>()
+        val repo = FakeCustomThemeRepository().apply {
+            onWriteSuspend = { events += "repo_write" }
+        }
+        val controller = SettingsStateController(
+            preferences = prefs,
+            customThemeRepository = repo,
+            coroutineScope = CoroutineScope(UnconfinedTestDispatcher()),
+        )
+
+        controller.setCustomBackdropImagePath("/files/themes/custom_bg_old.jpg")
+        events.clear()
+
+        controller.clearCustomBackgroundImage(
+            deleteImageFile = { path -> events += "delete:$path" },
+            ioDispatcher = UnconfinedTestDispatcher(),
+        )
+        assertEquals(listOf("repo_write", "delete:/files/themes/custom_bg_old.jpg"), events)
+        assertEquals(null, repo.currentBackdropConfig().imagePath)
+
+        events.clear()
+        controller.resetCustomTheme(
+            clearAllImages = { events += "clear_all" },
+            ioDispatcher = UnconfinedTestDispatcher(),
+        )
+        assertEquals(listOf("repo_write", "clear_all"), events)
+
+        // When persistence fails, disk files must not be deleted and DataStore keeps the previous path.
+        controller.setCustomBackdropImagePath("/files/themes/custom_bg_keep.jpg")
+        events.clear()
+        repo.throwOnWrite = true
+        controller.clearCustomBackgroundImage(
+            deleteImageFile = { path -> events += "delete:$path" },
+            ioDispatcher = UnconfinedTestDispatcher(),
+        )
+        controller.resetCustomTheme(
+            clearAllImages = { events += "clear_all" },
+            ioDispatcher = UnconfinedTestDispatcher(),
+        )
+        assertEquals(listOf("repo_write", "repo_write"), events)
+        assertEquals("/files/themes/custom_bg_keep.jpg", repo.currentBackdropConfig().imagePath)
+        controller.dispose()
+    }
+
     private class FakeCustomThemeRepository : CustomThemeRepository {
         private val flow = MutableStateFlow(CustomThemeColors.Default)
+        private val backdropFlow = MutableStateFlow(CustomThemeBackdropConfig.Default)
         private val fontSizeFlow = MutableStateFlow(KeyFontSize.DEFAULT_PERCENT)
+        private val buttonSizeFlow = MutableStateFlow(KeyButtonSizePreset.NORMAL)
         private val keyBordersFlow = MutableStateFlow(true)
         private val switchPairFlow = MutableStateFlow(QuickSwitchPair())
         private var writeComplete = CompletableDeferred<CustomThemeColors>()
         var throwOnWrite: Boolean = false
         var onWriteSuspend: (suspend () -> Unit)? = null
         override val customColorsFlow: Flow<CustomThemeColors> = flow
+        override val customBackdropConfigFlow: Flow<CustomThemeBackdropConfig> = backdropFlow
         override val keyFontSizePercentFlow: Flow<Int> = fontSizeFlow
+        override val keyButtonSizePresetFlow: Flow<KeyButtonSizePreset> = buttonSizeFlow
         override val showKeyBordersFlow: Flow<Boolean> = keyBordersFlow
         override val quickSwitchPairFlow: Flow<QuickSwitchPair> = switchPairFlow
 
         fun current(): CustomThemeColors = flow.value
+
+        fun currentBackdropConfig(): CustomThemeBackdropConfig = backdropFlow.value
+
+        fun currentButtonSizePreset(): KeyButtonSizePreset = buttonSizeFlow.value
 
         fun currentFontSizePercent(): Int = fontSizeFlow.value
 
@@ -399,12 +578,47 @@ class SettingsStateControllerTest {
             onWriteSuspend?.invoke()
             if (throwOnWrite) throw IOException("Disk full")
             flow.value = CustomThemeColors.Default
+            backdropFlow.value = CustomThemeBackdropConfig.Default
+        }
+
+        override suspend fun updateBackdropImagePath(imagePath: String?) {
+            onWriteSuspend?.invoke()
+            if (throwOnWrite) throw IOException("Disk full")
+            backdropFlow.value = backdropFlow.value.copy(imagePath = imagePath?.trim()?.ifEmpty { null })
+        }
+
+        override suspend fun updateCustomBlurEnabled(enabled: Boolean) {
+            onWriteSuspend?.invoke()
+            if (throwOnWrite) throw IOException("Disk full")
+            backdropFlow.value = backdropFlow.value.copy(blurEnabled = enabled)
+        }
+
+        override suspend fun updateCustomImageDimPercent(percent: Int) {
+            onWriteSuspend?.invoke()
+            if (throwOnWrite) throw IOException("Disk full")
+            backdropFlow.value = backdropFlow.value.copy(
+                imageDimPercent = CustomThemeBackdropConfig.clampImageDimPercent(percent),
+            )
+        }
+
+        override suspend fun updateCustomBlurOpacityPercent(percent: Int) {
+            onWriteSuspend?.invoke()
+            if (throwOnWrite) throw IOException("Disk full")
+            backdropFlow.value = backdropFlow.value.copy(
+                blurOpacityPercent = CustomThemeBackdropConfig.clampBlurOpacityPercent(percent),
+            )
         }
 
         override suspend fun updateKeyFontSizePercent(percent: Int) {
             onWriteSuspend?.invoke()
             if (throwOnWrite) throw IOException("Disk full")
             fontSizeFlow.value = KeyFontSize.migrateAndClampPercent(percent)
+        }
+
+        override suspend fun updateKeyButtonSizePreset(preset: KeyButtonSizePreset) {
+            onWriteSuspend?.invoke()
+            if (throwOnWrite) throw IOException("Disk full")
+            buttonSizeFlow.value = preset
         }
 
         override suspend fun updateShowKeyBorders(enabled: Boolean) {

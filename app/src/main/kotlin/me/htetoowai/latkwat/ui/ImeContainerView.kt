@@ -1,8 +1,11 @@
 package me.htetoowai.latkwat.ui
 
 import android.content.Context
-import android.view.Gravity
-import android.view.View
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Matrix
+import android.graphics.Paint
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import androidx.core.view.ViewCompat
@@ -13,7 +16,9 @@ import me.htetoowai.latkwat.core.KeyboardLayout
 import me.htetoowai.latkwat.core.KeyboardState
 import me.htetoowai.latkwat.handwriting.HandwritingLanguage
 import me.htetoowai.latkwat.handwriting.HandwritingModelStatus
+import me.htetoowai.latkwat.prefs.CustomThemeBackdropConfig
 import me.htetoowai.latkwat.prefs.ImePreferences
+import me.htetoowai.latkwat.prefs.KeyButtonSizePreset
 import me.htetoowai.latkwat.prefs.KeyFontSize
 import me.htetoowai.latkwat.prefs.KeyboardHeightPreset
 import kotlin.math.max
@@ -41,7 +46,6 @@ class ImeContainerView(context: Context) : LinearLayout(context) {
     val handwritingPromptView = HandwritingDownloadPromptView(context)
     val handwritingPadView = HandwritingPadView(context)
 
-    private val stripDividerView = View(context)
     private val topStripSlot = FrameLayout(context)
     private val contentSlot = FrameLayout(context)
 
@@ -49,6 +53,11 @@ class ImeContainerView(context: Context) : LinearLayout(context) {
     private var numberBarVisible: Boolean = false
     private var transientHintShowing: Boolean = false
     private var currentTheme: KeyboardTheme = KeyboardTheme.Dark
+    private var backdropConfig: CustomThemeBackdropConfig = CustomThemeBackdropConfig.Default
+    private var backgroundBitmap: Bitmap? = null
+    private val bitmapMatrix = Matrix()
+    private val bitmapPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+    private val scrimPaint = Paint()
     private var systemLeftInsetPx: Int = 0
     private var systemRightInsetPx: Int = 0
     private var systemBottomInsetPx: Int = 0
@@ -56,10 +65,10 @@ class ImeContainerView(context: Context) : LinearLayout(context) {
 
     init {
         orientation = VERTICAL
-        setBackgroundColor(currentTheme.background)
+        setWillNotDraw(false)
+        setBackgroundColor(Color.TRANSPARENT)
 
         val stripHeightPx = (currentTheme.topStripHeightDp * density).roundToInt()
-        val dividerHeightPx = max(1, (1f * density).roundToInt())
 
         topStripSlot.addView(
             candidateBarView,
@@ -68,10 +77,6 @@ class ImeContainerView(context: Context) : LinearLayout(context) {
         topStripSlot.addView(
             numberBarView.apply { visibility = GONE },
             FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT),
-        )
-        topStripSlot.addView(
-            stripDividerView.apply { setBackgroundColor(currentTheme.stripDivider) },
-            FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, dividerHeightPx, Gravity.BOTTOM),
         )
         addView(topStripSlot, LayoutParams(LayoutParams.MATCH_PARENT, stripHeightPx))
 
@@ -172,6 +177,26 @@ class ImeContainerView(context: Context) : LinearLayout(context) {
         syncTopStripVisibility()
     }
 
+    override fun onDraw(canvas: Canvas) {
+        canvas.drawColor(currentTheme.background)
+        val bmp = backgroundBitmap
+        if (bmp != null && !bmp.isRecycled && width > 0 && height > 0) {
+            val scale = max(width.toFloat() / bmp.width.toFloat(), height.toFloat() / bmp.height.toFloat())
+            val dx = (width - bmp.width * scale) * 0.5f
+            val dy = (height - bmp.height * scale) * 0.5f
+            bitmapMatrix.reset()
+            bitmapMatrix.setScale(scale, scale)
+            bitmapMatrix.postTranslate(dx, dy)
+            canvas.drawBitmap(bmp, bitmapMatrix, bitmapPaint)
+            scrimPaint.color = KeyboardTheme.dimOverlayColor(
+                backgroundArgb = currentTheme.background,
+                dimPercent = backdropConfig.imageDimPercent,
+            )
+            canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), scrimPaint)
+        }
+        super.onDraw(canvas)
+    }
+
     fun updateState(
         layout: KeyboardLayout,
         state: KeyboardState,
@@ -179,18 +204,27 @@ class ImeContainerView(context: Context) : LinearLayout(context) {
         theme: KeyboardTheme,
         heightPreset: KeyboardHeightPreset,
         keyFontSizePercent: Int = KeyFontSize.DEFAULT_PERCENT,
+        keyButtonSizePreset: KeyButtonSizePreset = KeyButtonSizePreset.NORMAL,
         showKeyBorders: Boolean = true,
         bottomPaddingDp: Int = 0,
+        backdropConfig: CustomThemeBackdropConfig = CustomThemeBackdropConfig.Default,
+        backgroundBitmap: Bitmap? = null,
         handwritingLanguage: HandwritingLanguage = HandwritingLanguage.fromEngineId(state.activeEngineId),
         handwritingModelStatus: HandwritingModelStatus = HandwritingModelStatus.Unknown,
     ) {
+        val containerVisualChanged = currentTheme != theme ||
+            this.backdropConfig != backdropConfig ||
+            this.backgroundBitmap !== backgroundBitmap
         currentTheme = theme
+        this.backdropConfig = backdropConfig
+        this.backgroundBitmap = backgroundBitmap
         numberBarVisible = state.numberBarVisible
         userBottomPaddingDp = ImePreferences.clampBottomPaddingDp(bottomPaddingDp)
         applyContainerPadding()
 
-        setBackgroundColor(theme.background)
-        stripDividerView.setBackgroundColor(theme.stripDivider)
+        if (containerVisualChanged) {
+            invalidate()
+        }
         val targetStripHeight = (theme.topStripHeightDp * density).roundToInt()
         if (topStripSlot.layoutParams?.height != targetStripHeight) {
             topStripSlot.layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, targetStripHeight)
@@ -208,6 +242,7 @@ class ImeContainerView(context: Context) : LinearLayout(context) {
             theme = theme,
             heightPreset = heightPreset,
             keyFontSizePercent = keyFontSizePercent,
+            keyButtonSizePreset = keyButtonSizePreset,
             showKeyBorders = showKeyBorders,
         )
         handwritingPromptView.setPreferredHeightPx(preferredHeightPx)

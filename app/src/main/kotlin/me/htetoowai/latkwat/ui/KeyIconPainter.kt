@@ -6,6 +6,7 @@ import android.graphics.Path
 import android.graphics.RectF
 import me.htetoowai.latkwat.core.ImeAction
 import me.htetoowai.latkwat.core.KeyCodes
+import me.htetoowai.latkwat.core.NumberBarMode
 import me.htetoowai.latkwat.core.ShiftState
 import kotlin.math.PI
 import kotlin.math.cos
@@ -134,18 +135,37 @@ object KeyIconPainter {
         cy: Float,
         size: Float,
         color: Int,
+        numberBarMode: NumberBarMode = NumberBarMode.OFF,
     ) {
         fillPaint.color = color
         val cols = 3
         val rows = 4
-        val dotR = size * 0.068f
+        val dotR = when (numberBarMode) {
+            NumberBarMode.OFF -> size * 0.068f
+            NumberBarMode.SINGLE,
+            NumberBarMode.LOCKED,
+            -> size * 0.082f
+        }
         val spacingX = size * 0.22f
         val spacingY = size * 0.19f
+        val centerOffsetY = if (numberBarMode == NumberBarMode.LOCKED) -size * 0.06f else 0f
         val startX = cx - spacingX
-        val startY = cy - spacingY * 1.5f
+        val startY = cy + centerOffsetY - spacingY * 1.5f
         for (row in 0 until rows) {
             for (col in 0 until cols) {
                 canvas.drawCircle(startX + col * spacingX, startY + row * spacingY, dotR, fillPaint)
+            }
+        }
+        if (numberBarMode == NumberBarMode.SINGLE || numberBarMode == NumberBarMode.LOCKED) {
+            val barY = startY + (rows - 1) * spacingY + size * 0.20f
+            val halfBar = spacingX * 0.85f
+            strokePaint.color = color
+            strokePaint.strokeWidth = maxStroke(size) * if (numberBarMode == NumberBarMode.LOCKED) 1.15f else 0.78f
+            if (numberBarMode == NumberBarMode.LOCKED) {
+                canvas.drawLine(cx - halfBar, barY, cx + halfBar, barY, strokePaint)
+            } else {
+                // Short horizontal dash under the grid for single-tap active state (distinct from sticky lock bar)
+                canvas.drawLine(cx - halfBar * 0.45f, barY, cx + halfBar * 0.45f, barY, strokePaint)
             }
         }
     }

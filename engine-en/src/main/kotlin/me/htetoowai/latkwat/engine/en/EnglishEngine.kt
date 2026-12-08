@@ -15,6 +15,7 @@ import me.htetoowai.latkwat.core.KeyboardLayout
 import me.htetoowai.latkwat.core.KeyboardLayoutVariant
 import me.htetoowai.latkwat.core.KeyboardState
 import me.htetoowai.latkwat.core.LogicalKeyCode
+import me.htetoowai.latkwat.core.NumberBarPolicy
 import me.htetoowai.latkwat.core.PrefixTrieSuggestionProvider
 import me.htetoowai.latkwat.core.ShiftState
 import me.htetoowai.latkwat.core.SmartPunctuation
@@ -97,7 +98,7 @@ class EnglishEngine(
         ) {
             candidateTrailingSpacePending = false
         }
-        return when (event.code) {
+        val rawResult = when (event.code) {
             KeyCodes.SHIFT -> handleShift(state, editor, buffer)
             KeyCodes.SHIFT_LOCK -> handleShiftLock(state, editor, buffer)
             KeyCodes.SYMBOLS -> handleSymbolsCycle(state, buffer)
@@ -105,14 +106,17 @@ class EnglishEngine(
             KeyCodes.NUM_BAR_EN,
             KeyCodes.NUM_BAR_MY,
             KeyCodes.NUM_BAR_JA,
-            -> {
-                val nextVisible = !state.numberBarVisible
-                EngineResult(
-                    actions = listOf(InputAction.ToggleNumberBar(nextVisible)),
-                    nextState = state.copy(numberBarVisible = nextVisible),
-                    candidates = suggestFor(buffer.composingText, editor),
-                )
-            }
+            -> NumberBarPolicy.applyToggleResult(
+                state = state,
+                lock = false,
+                candidates = suggestFor(buffer.composingText, editor),
+            )
+
+            KeyCodes.NUM_BAR_LOCK -> NumberBarPolicy.applyToggleResult(
+                state = state,
+                lock = true,
+                candidates = suggestFor(buffer.composingText, editor),
+            )
 
             KeyCodes.GLOBE -> handleGlobe(buffer, state)
             KeyCodes.SWITCH_ENGINE -> {
@@ -187,6 +191,7 @@ class EnglishEngine(
             }
             else -> handleCharacterKey(event, state, editor, buffer)
         }
+        return NumberBarPolicy.applyAfterKey(rawResult, event)
     }
 
     override fun onCandidateSelected(
@@ -231,10 +236,13 @@ class EnglishEngine(
         } else {
             listOf(InputAction.SendKeyEvent(LogicalKeyCode.DEL))
         }
-        return EngineResult(
-            actions = actions,
-            nextState = state,
-            candidates = nextCandidates,
+        return NumberBarPolicy.applyAfterKey(
+            EngineResult(
+                actions = actions,
+                nextState = state,
+                candidates = nextCandidates,
+            ),
+            EngineKeyEvent(code = KeyCodes.DELETE),
         )
     }
 

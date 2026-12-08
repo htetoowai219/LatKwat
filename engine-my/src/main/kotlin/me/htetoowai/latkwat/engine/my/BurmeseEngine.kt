@@ -15,6 +15,7 @@ import me.htetoowai.latkwat.core.KeyboardLayout
 import me.htetoowai.latkwat.core.KeyboardLayoutVariant
 import me.htetoowai.latkwat.core.KeyboardState
 import me.htetoowai.latkwat.core.LogicalKeyCode
+import me.htetoowai.latkwat.core.NumberBarPolicy
 import me.htetoowai.latkwat.core.PrefixTrieSuggestionProvider
 import me.htetoowai.latkwat.core.ShiftState
 import me.htetoowai.latkwat.core.SuggestionProvider
@@ -72,7 +73,8 @@ class BurmeseEngine(
         state: KeyboardState,
         editor: EditorContext,
         buffer: InputBufferContext,
-    ): EngineResult = when (event.code) {
+    ): EngineResult {
+        val rawResult = when (event.code) {
         KeyCodes.SHIFT -> {
             multiTapTracker.reset()
             val nextShift = when (state.shiftState) {
@@ -135,10 +137,18 @@ class BurmeseEngine(
         KeyCodes.NUM_BAR_JA,
         -> {
             multiTapTracker.reset()
-            val nextVisible = !state.numberBarVisible
-            EngineResult(
-                actions = listOf(InputAction.ToggleNumberBar(nextVisible)),
-                nextState = state.copy(numberBarVisible = nextVisible),
+            NumberBarPolicy.applyToggleResult(
+                state = state,
+                lock = false,
+                candidates = suggestFor(buffer.composingText, editor),
+            )
+        }
+
+        KeyCodes.NUM_BAR_LOCK -> {
+            multiTapTracker.reset()
+            NumberBarPolicy.applyToggleResult(
+                state = state,
+                lock = true,
                 candidates = suggestFor(buffer.composingText, editor),
             )
         }
@@ -228,6 +238,8 @@ class BurmeseEngine(
         KeyCodes.DOMAIN -> handleMultiCharCommit(event.outputText ?: ".com", state, buffer)
         else -> handleCharacterKey(event, state, editor, buffer)
     }
+        return NumberBarPolicy.applyAfterKey(rawResult, event)
+    }
 
     override fun onCandidateSelected(
         candidate: String,
@@ -254,9 +266,12 @@ class BurmeseEngine(
     ): EngineResult {
         multiTapTracker.reset()
         if (buffer.hasSelection) {
-            return EngineResult(
-                actions = listOf(InputAction.SendKeyEvent(LogicalKeyCode.DEL)),
-                nextState = state,
+            return NumberBarPolicy.applyAfterKey(
+                EngineResult(
+                    actions = listOf(InputAction.SendKeyEvent(LogicalKeyCode.DEL)),
+                    nextState = state,
+                ),
+                EngineKeyEvent(code = KeyCodes.DELETE),
             )
         }
 
@@ -295,10 +310,13 @@ class BurmeseEngine(
         } else {
             listOf(InputAction.SendKeyEvent(LogicalKeyCode.DEL))
         }
-        return EngineResult(
-            actions = actions,
-            nextState = state,
-            candidates = nextCandidates,
+        return NumberBarPolicy.applyAfterKey(
+            EngineResult(
+                actions = actions,
+                nextState = state,
+                candidates = nextCandidates,
+            ),
+            EngineKeyEvent(code = KeyCodes.DELETE),
         )
     }
 

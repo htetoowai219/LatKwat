@@ -10,6 +10,7 @@ import me.htetoowai.latkwat.core.KeyCodes
 import me.htetoowai.latkwat.core.KeyboardLayer
 import me.htetoowai.latkwat.core.KeyboardState
 import me.htetoowai.latkwat.core.LogicalKeyCode
+import me.htetoowai.latkwat.core.NumberBarMode
 import me.htetoowai.latkwat.core.ShiftState
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -180,12 +181,55 @@ class EnglishEngineTest {
     fun `number bar toggle flips visibility and onReset applies autoCaps only for standard`() {
         val toggleRes = engine.onKey(
             EngineKeyEvent(KeyCodes.NUM_BAR_EN),
-            KeyboardState(numberBarVisible = false),
+            KeyboardState(numberBarMode = NumberBarMode.OFF),
             EditorContext(),
             InputBufferContext(),
         )
+        assertEquals(NumberBarMode.SINGLE, toggleRes.nextState.numberBarMode)
         assertTrue(toggleRes.nextState.numberBarVisible)
         assertEquals(listOf(InputAction.ToggleNumberBar(true)), toggleRes.actions)
+
+        val digitTap = engine.onKey(
+            EngineKeyEvent('7'.code, outputText = "7"),
+            toggleRes.nextState,
+            EditorContext(),
+            InputBufferContext(),
+        )
+        assertEquals(NumberBarMode.SINGLE, digitTap.nextState.numberBarMode)
+
+        val letterTap = engine.onKey(
+            EngineKeyEvent('a'.code),
+            digitTap.nextState,
+            EditorContext(),
+            InputBufferContext(),
+        )
+        assertEquals(NumberBarMode.OFF, letterTap.nextState.numberBarMode)
+        assertFalse(letterTap.nextState.numberBarVisible)
+        assertTrue(InputAction.ToggleNumberBar(false) in letterTap.actions)
+
+        val lockRes = engine.onKey(
+            EngineKeyEvent(KeyCodes.NUM_BAR_LOCK),
+            KeyboardState(numberBarMode = NumberBarMode.SINGLE),
+            EditorContext(),
+            InputBufferContext(),
+        )
+        assertEquals(NumberBarMode.LOCKED, lockRes.nextState.numberBarMode)
+
+        val letterWhileLocked = engine.onKey(
+            EngineKeyEvent('b'.code),
+            lockRes.nextState,
+            EditorContext(),
+            InputBufferContext(),
+        )
+        assertEquals(NumberBarMode.LOCKED, letterWhileLocked.nextState.numberBarMode)
+
+        val lockOff = engine.onKey(
+            EngineKeyEvent(KeyCodes.NUM_BAR_EN),
+            letterWhileLocked.nextState,
+            EditorContext(),
+            InputBufferContext(),
+        )
+        assertEquals(NumberBarMode.OFF, lockOff.nextState.numberBarMode)
 
         val autoCapReset = engine.onReset(
             KeyboardState(layer = KeyboardLayer.SYMBOLS_MAIN, shiftState = ShiftState.OFF),

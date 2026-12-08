@@ -24,8 +24,11 @@ import me.htetoowai.latkwat.core.KeyType
 import me.htetoowai.latkwat.core.KeyboardGeometryCalculator
 import me.htetoowai.latkwat.core.KeyboardLayout
 import me.htetoowai.latkwat.core.KeyboardState
+import me.htetoowai.latkwat.core.NumberBarMode
+import me.htetoowai.latkwat.core.NumberBarPolicy
 import me.htetoowai.latkwat.core.PopupItem
 import me.htetoowai.latkwat.core.ShiftState
+import me.htetoowai.latkwat.prefs.KeyButtonSizePreset
 import me.htetoowai.latkwat.prefs.KeyFontSize
 import me.htetoowai.latkwat.prefs.KeyboardHeightPreset
 import kotlin.math.abs
@@ -54,6 +57,7 @@ class KeyboardView(context: Context) : View(context) {
         )
         fun onLongPressAction(code: Int)
         fun onShiftDoubleTap()
+        fun onNumberBarDoubleTap()
         fun onBackspaceRepeat(isShifted: Boolean)
         fun onSpaceSwipeSwitch()
     }
@@ -104,6 +108,7 @@ class KeyboardView(context: Context) : View(context) {
     private var theme: KeyboardTheme = KeyboardTheme.Dark
     private var heightPreset: KeyboardHeightPreset = KeyboardHeightPreset.NORMAL
     private var keyFontSizePercent: Int = KeyFontSize.DEFAULT_PERCENT
+    private var keyButtonSizePreset: KeyButtonSizePreset = KeyButtonSizePreset.NORMAL
     private var showKeyBorders: Boolean = true
     private var lastEffectiveRowHeightDp: Float = -1f
 
@@ -111,6 +116,7 @@ class KeyboardView(context: Context) : View(context) {
     private val geometryBoxes = mutableListOf<KeyGeometryBox>()
     private val activePointers = linkedMapOf<Int, PointerSession>()
     private var lastShiftTapUptimeMs: Long = 0L
+    private var lastNumberBarTapUptimeMs: Long = 0L
 
     private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
@@ -132,10 +138,12 @@ class KeyboardView(context: Context) : View(context) {
         theme: KeyboardTheme,
         heightPreset: KeyboardHeightPreset = KeyboardHeightPreset.NORMAL,
         keyFontSizePercent: Int = KeyFontSize.DEFAULT_PERCENT,
+        keyButtonSizePreset: KeyButtonSizePreset = KeyButtonSizePreset.NORMAL,
         showKeyBorders: Boolean = true,
     ) {
         val layoutChanged = this.layout != layout
         val rowCountChanged = this.layout?.rows?.size != layout.rows.size
+        val buttonSizeChanged = this.keyButtonSizePreset != keyButtonSizePreset
         val effectiveRowHeightDp = currentEffectiveRowHeightDp(heightPreset)
         val rowHeightChanged = effectiveRowHeightDp != lastEffectiveRowHeightDp
 
@@ -145,16 +153,21 @@ class KeyboardView(context: Context) : View(context) {
         this.theme = theme
         this.heightPreset = heightPreset
         this.keyFontSizePercent = KeyFontSize.migrateAndClampPercent(keyFontSizePercent)
+        this.keyButtonSizePreset = keyButtonSizePreset
         this.showKeyBorders = showKeyBorders
         this.lastEffectiveRowHeightDp = effectiveRowHeightDp
 
         if (rowCountChanged || rowHeightChanged) {
             requestLayout()
         }
-        if (layoutChanged || rowCountChanged || rowHeightChanged || keyBoxes.isEmpty()) {
+        if (layoutChanged || rowCountChanged || rowHeightChanged || buttonSizeChanged || keyBoxes.isEmpty()) {
             recomputeKeyBoxes(width, height)
         }
         invalidate()
+    }
+
+    fun resetNumberBarTapState() {
+        lastNumberBarTapUptimeMs = 0L
     }
 
     fun cancelTransientInteractions() {
@@ -165,6 +178,8 @@ class KeyboardView(context: Context) : View(context) {
             session.repeatRunnable?.let(::removeCallbacks)
         }
         activePointers.clear()
+        lastShiftTapUptimeMs = 0L
+        lastNumberBarTapUptimeMs = 0L
         popupOverlay.dismiss()
         invalidate()
     }
@@ -207,7 +222,7 @@ class KeyboardView(context: Context) : View(context) {
         for (box in keyBoxes) {
             val isEnabled = box.spec.enabled
             val isPressed = isEnabled && isKeyPressed(box)
-            val alphaFactor = if (isEnabled) 1f else DISABLED_KEY_ALPHA
+            val alphaFactor = effectiveVisualAlpha(box.spec)
             fillPaint.color = scaleColorAlpha(resolveKeyFillColor(box.spec, isPressed), alphaFactor)
             canvas.drawRoundRect(box.drawRect, corner, corner, fillPaint)
             if (showKeyBorders) {
@@ -437,6 +452,7 @@ class KeyboardView(context: Context) : View(context) {
     private fun dispatchTapWithDoubleTapShift(spec: KeySpec) {
         val now = SystemClock.uptimeMillis()
         if (spec.code == KeyCodes.SHIFT) {
+            lastNumberBarTapUptimeMs = 0L
             if (state.shiftState == ShiftState.SHIFTED &&
                 lastShiftTapUptimeMs > 0L &&
                 now - lastShiftTapUptimeMs <= SHIFT_DOUBLE_TAP_TIMEOUT_MS
@@ -449,7 +465,22 @@ class KeyboardView(context: Context) : View(context) {
             }
             return
         }
+        if (NumberBarPolicy.isToggleKey(spec.code)) {
+            lastShiftTapUptimeMs = 0L
+            if (state.numberBarMode == NumberBarMode.SINGLE &&
+                lastNumberBarTapUptimeMs > 0L &&
+                now - lastNumberBarTapUptimeMs <= SHIFT_DOUBLE_TAP_TIMEOUT_MS
+            ) {
+                lastNumberBarTapUptimeMs = 0L
+                callbacks?.onNumberBarDoubleTap()
+            } else {
+                lastNumberBarTapUptimeMs = now
+                callbacks?.onKeyTap(spec, null, now)
+            }
+            return
+        }
         lastShiftTapUptimeMs = 0L
+        lastNumberBarTapUptimeMs = 0L
         callbacks?.onKeyTap(spec, null, now)
     }
 
@@ -582,8 +613,8 @@ class KeyboardView(context: Context) : View(context) {
 
         val outerHPad = OUTER_HORIZONTAL_PADDING_DP * density
         val outerVPad = TOP_BOTTOM_PADDING_DP * density
-        val keyGapH = KEY_HORIZONTAL_GAP_DP * density
-        val keyGapV = KEY_VERTICAL_GAP_DP * density
+        val keyGapH = keyButtonSizePreset.horizontalGapDp * density
+        val keyGapV = keyButtonSizePreset.verticalGapDp * density
 
         val effectiveRowHeightDp = currentEffectiveRowHeightDp(heightPreset)
         val preferredRowsH = (currentLayout.rows.size * effectiveRowHeightDp * density).coerceAtLeast(1f)
@@ -637,7 +668,7 @@ class KeyboardView(context: Context) : View(context) {
         val cx = rect.centerX()
         val cy = rect.centerY()
         val iconSize = min(rect.width(), rect.height()) * 0.44f
-        val alphaFactor = if (spec.enabled) 1f else DISABLED_KEY_ALPHA
+        val alphaFactor = effectiveVisualAlpha(spec)
         val iconColor = scaleColorAlpha(theme.keyText, alphaFactor)
 
         when (spec.code) {
@@ -675,7 +706,14 @@ class KeyboardView(context: Context) : View(context) {
             KeyCodes.NUM_BAR_MY,
             KeyCodes.NUM_BAR_JA,
             -> {
-                KeyIconPainter.drawNumberBarGrid(canvas, cx, cy, iconSize, iconColor)
+                KeyIconPainter.drawNumberBarGrid(
+                    canvas = canvas,
+                    cx = cx,
+                    cy = cy,
+                    size = iconSize,
+                    color = iconColor,
+                    numberBarMode = state.numberBarMode,
+                )
                 return
             }
 
@@ -781,6 +819,9 @@ class KeyboardView(context: Context) : View(context) {
         const val SHIFT_DOUBLE_TAP_TIMEOUT_MS = 400L
         const val SPACE_SWIPE_THRESHOLD_DP = 28f
         const val DISABLED_KEY_ALPHA = 0.38f
+
+        internal fun effectiveVisualAlpha(spec: KeySpec): Float =
+            if (spec.enabled || spec.code == KeyCodes.SWITCH_LAYOUT) 1f else DISABLED_KEY_ALPHA
 
         internal fun scaleColorAlpha(color: Int, factor: Float): Int {
             if (factor >= 0.999f) return color

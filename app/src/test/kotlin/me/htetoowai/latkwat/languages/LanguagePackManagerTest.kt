@@ -229,18 +229,18 @@ class LanguagePackManagerTest {
             ),
         )
 
-        // Valid extra non-catalog pack ("ko")
-        val koEntry = LanguagePackManifestEntry(
-            id = "ko",
-            displayName = "Korean",
-            nativeName = "한국어",
-            localeTag = "ko_KR",
+        // Valid extra non-catalog pack ("vi")
+        val viEntry = LanguagePackManifestEntry(
+            id = "vi",
+            displayName = "Vietnamese",
+            nativeName = "Tiếng Việt",
+            localeTag = "vi_VN",
             version = 1,
             estimatedSizeMb = 4,
             source = LanguagePackSource.DOWNLOADABLE,
-            payloadFileName = "ko.bin",
+            payloadFileName = "vi.bin",
         )
-        storage.savePack(koEntry, ByteArray(128))
+        storage.savePack(viEntry, ByteArray(128))
 
         val manager = DefaultLanguagePackManager(
             storage = storage,
@@ -250,13 +250,13 @@ class LanguagePackManagerTest {
         manager.refresh()
 
         assertFalse(manager.items.value.any { it.manifest.id == "corrupt" || it.manifest.id == "../escape" })
-        val koItem = manager.items.value.firstOrNull { it.manifest.id == "ko" }
-        assertNotNull(koItem)
-        assertTrue(koItem!!.status is LanguagePackStatus.Installed)
+        val viItem = manager.items.value.firstOrNull { it.manifest.id == "vi" }
+        assertNotNull(viItem)
+        assertTrue(viItem!!.status is LanguagePackStatus.Installed)
 
         // Extra on-disk pack is deletable.
-        assertTrue(manager.deletePack("ko"))
-        assertFalse(manager.items.value.any { it.manifest.id == "ko" })
+        assertTrue(manager.deletePack("vi"))
+        assertFalse(manager.items.value.any { it.manifest.id == "vi" })
     }
 
     @Test
@@ -394,5 +394,21 @@ class LanguagePackManagerTest {
 
         val status = manager.items.value.first { it.manifest.id == "ja" }.status
         assertTrue("Expected Installed, got $status", status is LanguagePackStatus.Installed)
+    }
+
+    @Test
+    fun `DefaultCatalog includes Korean and Chinese Coming Soon teasers excluded from active downloads`() = runTest {
+        val root = tempFolder.newFolder("packs_teasers")
+        val manager = DefaultLanguagePackManager(
+            storage = LanguagePackStorage(root),
+            ioDispatcher = UnconfinedTestDispatcher(testScheduler),
+        )
+        val items = manager.items.value.associateBy { it.manifest.id }
+        val ko = items["ko"]
+        val zh = items["zh"]
+        assertTrue(ko?.manifest?.isComingSoon == true)
+        assertTrue(zh?.manifest?.isComingSoon == true)
+        assertEquals(LanguagePackStatus.ComingSoon, ko?.status)
+        assertEquals(LanguagePackStatus.ComingSoon, zh?.status)
     }
 }

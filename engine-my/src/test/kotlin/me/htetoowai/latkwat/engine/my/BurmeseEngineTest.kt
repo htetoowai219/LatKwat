@@ -9,6 +9,7 @@ import me.htetoowai.latkwat.core.KeyCodes
 import me.htetoowai.latkwat.core.KeyboardLayer
 import me.htetoowai.latkwat.core.KeyboardState
 import me.htetoowai.latkwat.core.LogicalKeyCode
+import me.htetoowai.latkwat.core.NumberBarMode
 import me.htetoowai.latkwat.core.ShiftState
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -390,7 +391,14 @@ class BurmeseEngineTest {
             standard,
             InputBufferContext(composingText = "ခ", textBeforeCursor = "ခ"),
         )
-        assertEquals(listOf(InputAction.SetComposingText("ခခ", 1)), t2AfterBar.actions)
+        assertEquals(
+            listOf(
+                InputAction.SetComposingText("ခခ", 1),
+                InputAction.ToggleNumberBar(visible = false),
+            ),
+            t2AfterBar.actions,
+        )
+        assertEquals(NumberBarMode.OFF, t2AfterBar.nextState.numberBarMode)
 
         // Non-composing onBackspace(isMultiTapReplace = true) performs Smart Backspace
         val nonComposing = EditorContext(fieldType = FieldType.PASSWORD_OR_RAW, supportsComposing = false)
@@ -483,5 +491,51 @@ class BurmeseEngineTest {
             InputBufferContext(composingText = "နေ"),
         )
         assertEquals(listOf(InputAction.FinishComposingText, InputAction.PasteClipboard), paste.actions)
+    }
+
+    @Test
+    fun `number bar SINGLE cancels on Burmese letter while digits and LOCKED persist`() {
+        val engine = BurmeseEngine()
+        val standard = EditorContext()
+
+        val openSingle = engine.onKey(
+            EngineKeyEvent(code = KeyCodes.NUM_BAR_MY),
+            KeyboardState(activeEngineId = "my"),
+            standard,
+            InputBufferContext(),
+        )
+        assertEquals(NumberBarMode.SINGLE, openSingle.nextState.numberBarMode)
+
+        val myanmarDigit = engine.onKey(
+            EngineKeyEvent(code = '၃'.code, outputText = "၃"),
+            openSingle.nextState,
+            standard,
+            InputBufferContext(),
+        )
+        assertEquals(NumberBarMode.SINGLE, myanmarDigit.nextState.numberBarMode)
+
+        val consonantTap = engine.onKey(
+            EngineKeyEvent(code = 'က'.code),
+            myanmarDigit.nextState,
+            standard,
+            InputBufferContext(),
+        )
+        assertEquals(NumberBarMode.OFF, consonantTap.nextState.numberBarMode)
+
+        val locked = engine.onKey(
+            EngineKeyEvent(code = KeyCodes.NUM_BAR_LOCK),
+            KeyboardState(activeEngineId = "my", numberBarMode = NumberBarMode.SINGLE),
+            standard,
+            InputBufferContext(),
+        )
+        assertEquals(NumberBarMode.LOCKED, locked.nextState.numberBarMode)
+
+        val consonantWhileLocked = engine.onKey(
+            EngineKeyEvent(code = 'ခ'.code),
+            locked.nextState,
+            standard,
+            InputBufferContext(),
+        )
+        assertEquals(NumberBarMode.LOCKED, consonantWhileLocked.nextState.numberBarMode)
     }
 }

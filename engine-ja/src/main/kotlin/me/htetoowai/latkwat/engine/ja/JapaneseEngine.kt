@@ -15,6 +15,7 @@ import me.htetoowai.latkwat.core.KeyboardLayout
 import me.htetoowai.latkwat.core.KeyboardLayoutVariant
 import me.htetoowai.latkwat.core.KeyboardState
 import me.htetoowai.latkwat.core.LogicalKeyCode
+import me.htetoowai.latkwat.core.NumberBarPolicy
 import me.htetoowai.latkwat.core.ShiftState
 
 /**
@@ -71,7 +72,8 @@ class JapaneseEngine(
         state: KeyboardState,
         editor: EditorContext,
         buffer: InputBufferContext,
-    ): EngineResult = when (event.code) {
+    ): EngineResult {
+        val rawResult = when (event.code) {
         KeyCodes.SHIFT -> {
             val commitActions = commitComposingIfActive(buffer)
             val nextShift = when (state.shiftState) {
@@ -128,14 +130,17 @@ class JapaneseEngine(
         KeyCodes.NUM_BAR_EN,
         KeyCodes.NUM_BAR_MY,
         KeyCodes.NUM_BAR_JA,
-        -> {
-            val nextVisible = !state.numberBarVisible
-            EngineResult(
-                actions = listOf(InputAction.ToggleNumberBar(nextVisible)),
-                nextState = state.copy(numberBarVisible = nextVisible),
-                candidates = currentCandidates(editor),
-            )
-        }
+        -> NumberBarPolicy.applyToggleResult(
+            state = state,
+            lock = false,
+            candidates = currentCandidates(editor),
+        )
+
+        KeyCodes.NUM_BAR_LOCK -> NumberBarPolicy.applyToggleResult(
+            state = state,
+            lock = true,
+            candidates = currentCandidates(editor),
+        )
 
         KeyCodes.GLOBE -> EngineResult(
             actions = commitComposingIfActive(buffer) + InputAction.SwitchEngine(targetEngineId = null),
@@ -214,6 +219,8 @@ class JapaneseEngine(
 
         else -> handleCharacterKey(event, state, editor, buffer)
     }
+        return NumberBarPolicy.applyAfterKey(rawResult, event)
+    }
 
     override fun onCandidateSelected(
         candidate: String,
@@ -251,16 +258,15 @@ class JapaneseEngine(
         editor: EditorContext,
         buffer: InputBufferContext,
     ): EngineResult {
-        if (!composingBuffer.isEmpty()) {
+        val rawResult = if (!composingBuffer.isEmpty()) {
             pendingUndo = null
             if (!composingBuffer.backspace()) {
-                return EngineResult(
+                EngineResult(
                     actions = listOf(InputAction.NoOp),
                     nextState = state.withComposingState(),
                     candidates = currentCandidates(editor),
                 )
-            }
-            return if (!composingBuffer.isEmpty()) {
+            } else if (!composingBuffer.isEmpty()) {
                 composingEngineResult(state, editor)
             } else {
                 EngineResult(
@@ -272,13 +278,15 @@ class JapaneseEngine(
                     candidates = emptyList(),
                 )
             }
+        } else {
+            pendingUndo = null
+            EngineResult(
+                actions = listOf(InputAction.SendKeyEvent(LogicalKeyCode.DEL)),
+                nextState = state.withComposingState(),
+                candidates = emptyList(),
+            )
         }
-        pendingUndo = null
-        return EngineResult(
-            actions = listOf(InputAction.SendKeyEvent(LogicalKeyCode.DEL)),
-            nextState = state.withComposingState(),
-            candidates = emptyList(),
-        )
+        return NumberBarPolicy.applyAfterKey(rawResult, EngineKeyEvent(code = KeyCodes.DELETE))
     }
 
     private fun handleSpace(

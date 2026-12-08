@@ -32,24 +32,32 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlin.math.roundToInt
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import me.htetoowai.latkwat.R
+import me.htetoowai.latkwat.prefs.CustomThemeBackdropConfig
 import me.htetoowai.latkwat.prefs.CustomThemeColorSlot
 import me.htetoowai.latkwat.prefs.CustomThemeColors
 import me.htetoowai.latkwat.prefs.ImePreferences
+import me.htetoowai.latkwat.prefs.KeyButtonSizePreset
 import me.htetoowai.latkwat.prefs.KeyFontSize
 import me.htetoowai.latkwat.prefs.KeyboardHeightPreset
 import me.htetoowai.latkwat.prefs.ThemeMode
+import me.htetoowai.latkwat.ui.CustomBackgroundImageStore
 import me.htetoowai.latkwat.ui.KeyboardTheme
 
 private val KeyboardHeightStops = listOf(
@@ -65,16 +73,28 @@ fun ThemeTab(
     onKeyboardHeightSelected: (KeyboardHeightPreset) -> Unit,
     onKeyboardBottomPaddingChanged: (Int) -> Unit = {},
     onKeyFontSizePercentChanged: (Int) -> Unit,
+    onKeyButtonSizeSelected: (KeyButtonSizePreset) -> Unit = {},
     onFrostedOpacityChanged: (Int) -> Unit = {},
     onResetLayoutAndSizing: () -> Unit = {},
     onShowKeyBordersChanged: (Boolean) -> Unit,
     onThemeModeSelected: (ThemeMode) -> Unit,
     onUpdateCustomColor: (CustomThemeColorSlot, Int) -> Unit,
+    onPickCustomBackgroundImage: () -> Unit = {},
+    onClearCustomBackgroundImage: () -> Unit = {},
+    onCustomBlurChanged: (Boolean) -> Unit = {},
+    onCustomImageDimChanged: (Int) -> Unit = {},
+    onCustomBlurOpacityChanged: (Int) -> Unit = {},
     onResetCustomTheme: () -> Unit,
     scrollState: ScrollState,
 ) {
     val systemDark = isSystemInDarkTheme()
     val frostedActive = uiState.frostedSupported && uiState.themeMode.isFrosted
+    val customWindowBlurActive = uiState.themeMode == ThemeMode.CUSTOM &&
+        !uiState.customBackdropConfig.hasImage &&
+        uiState.customBackdropConfig.blurEnabled &&
+        uiState.frostedSupported &&
+        uiState.isCrossWindowBlurEnabled
+    val showTranslucentBackdrop = frostedActive || customWindowBlurActive
     var previewBackdropTone by rememberSaveable(uiState.themeMode) {
         mutableStateOf(
             if (uiState.themeMode == ThemeMode.FROSTED_LIGHT) {
@@ -83,6 +103,26 @@ fun ThemeTab(
                 PreviewBackdropTone.LIGHT
             },
         )
+    }
+
+    val customBackgroundPreviewBitmap by produceState<ImageBitmap?>(
+        initialValue = null,
+        key1 = uiState.themeMode,
+        key2 = uiState.customBackdropConfig.imagePath,
+        key3 = uiState.customBackdropConfig.blurEnabled,
+    ) {
+        val path = uiState.customBackdropConfig.imagePath
+        value = if (uiState.themeMode == ThemeMode.CUSTOM && !path.isNullOrBlank()) {
+            withContext(Dispatchers.IO) {
+                CustomBackgroundImageStore.loadBitmap(
+                    imagePath = path,
+                    blur = uiState.customBackdropConfig.blurEnabled,
+                    maxEdgePx = 720,
+                )?.asImageBitmap()
+            }
+        } else {
+            null
+        }
     }
 
     val previewTheme = when (uiState.themeMode) {
@@ -99,7 +139,11 @@ fun ThemeTab(
         } else {
             KeyboardTheme.FrostedLightOpaque
         }
-        ThemeMode.CUSTOM -> KeyboardTheme.fromCustom(uiState.customThemeColors)
+        ThemeMode.CUSTOM -> KeyboardTheme.fromCustom(
+            custom = uiState.customThemeColors,
+            backdropConfig = uiState.customBackdropConfig,
+            isCrossWindowBlurEnabled = uiState.isCrossWindowBlurEnabled,
+        )
     }
 
     val themeName = when (uiState.themeMode) {
@@ -115,12 +159,17 @@ fun ThemeTab(
         KeyboardHeightPreset.NORMAL -> stringResource(R.string.keyboard_height_normal)
         KeyboardHeightPreset.TALL -> stringResource(R.string.keyboard_height_tall)
     }
+    val keySizeName = when (uiState.keyButtonSizePreset) {
+        KeyButtonSizePreset.NORMAL -> stringResource(R.string.key_button_size_normal)
+        KeyButtonSizePreset.SMALL -> stringResource(R.string.key_button_size_small)
+    }
     val fontPct = stringResource(R.string.key_font_size_pct_value, uiState.keyFontSizePercent)
-    val previewSummary = if (frostedActive) {
-        val opacityPct = stringResource(R.string.frosted_opacity_value, uiState.frostedOpacityPercent)
-        "$themeName · $opacityPct · $heightName · $fontPct"
-    } else {
-        "$themeName · $heightName · $fontPct"
+    val previewSummary = when {
+        frostedActive -> {
+            val opacityPct = stringResource(R.string.frosted_opacity_value, uiState.frostedOpacityPercent)
+            "$themeName · $opacityPct · $heightName · $keySizeName · $fontPct"
+        }
+        else -> "$themeName · $heightName · $keySizeName · $fontPct"
     }
 
     Column(modifier = Modifier.fillMaxSize()) {
@@ -148,7 +197,7 @@ fun ThemeTab(
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.primary,
                     )
-                    if (frostedActive) {
+                    if (showTranslucentBackdrop) {
                         PreviewBackdropToggleChip(
                             tone = previewBackdropTone,
                             onToggle = {
@@ -174,10 +223,21 @@ fun ThemeTab(
                 theme = previewTheme,
                 keyboardHeightPreset = uiState.keyboardHeightPreset,
                 keyFontSizePercent = uiState.keyFontSizePercent,
+                keyButtonSizePreset = uiState.keyButtonSizePreset,
                 showKeyBorders = uiState.showKeyBorders,
                 bottomPaddingDp = uiState.keyboardBottomPaddingDp,
-                isFrosted = frostedActive,
+                isFrosted = showTranslucentBackdrop,
                 previewBackdropTone = previewBackdropTone,
+                backdropConfig = if (uiState.themeMode == ThemeMode.CUSTOM) {
+                    uiState.customBackdropConfig
+                } else {
+                    CustomThemeBackdropConfig.Default
+                },
+                backgroundImageBitmap = if (uiState.themeMode == ThemeMode.CUSTOM) {
+                    customBackgroundPreviewBitmap
+                } else {
+                    null
+                },
                 modifier = Modifier.fillMaxWidth(),
             )
         }
@@ -355,7 +415,15 @@ fun ThemeTab(
                         ) {
                             CustomThemeEditor(
                                 colors = uiState.customThemeColors,
+                                backdropConfig = uiState.customBackdropConfig,
+                                frostedSupported = uiState.frostedSupported,
+                                isCrossWindowBlurEnabled = uiState.isCrossWindowBlurEnabled,
                                 onUpdateColor = onUpdateCustomColor,
+                                onPickBackgroundImage = onPickCustomBackgroundImage,
+                                onClearBackgroundImage = onClearCustomBackgroundImage,
+                                onBlurEnabledChanged = onCustomBlurChanged,
+                                onImageDimPercentChanged = onCustomImageDimChanged,
+                                onBlurOpacityPercentChanged = onCustomBlurOpacityChanged,
                                 onResetCustomTheme = onResetCustomTheme,
                             )
                         }
@@ -405,6 +473,15 @@ fun ThemeTab(
                     KeyFontSizeSliderContent(
                         fontSizePercent = uiState.keyFontSizePercent,
                         onFontSizePercentChanged = onKeyFontSizePercentChanged,
+                    )
+
+                    HorizontalDivider(
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+                    )
+
+                    KeyButtonSizeSelectorContent(
+                        selectedPreset = uiState.keyButtonSizePreset,
+                        onPresetSelected = onKeyButtonSizeSelected,
                     )
 
                     HorizontalDivider(
@@ -836,6 +913,69 @@ private fun KeyFontSizeSliderContent(
                     maxLines = 1,
                     softWrap = false,
                 )
+            }
+        }
+    }
+}
+
+@Composable
+private fun KeyButtonSizeSelectorContent(
+    selectedPreset: KeyButtonSizePreset,
+    onPresetSelected: (KeyButtonSizePreset) -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Text(
+            text = stringResource(R.string.key_button_size_label),
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.onSurface,
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            listOf(
+                KeyButtonSizePreset.NORMAL to R.string.key_button_size_normal,
+                KeyButtonSizePreset.SMALL to R.string.key_button_size_small,
+            ).forEach { (preset, labelRes) ->
+                val isSelected = selectedPreset == preset
+                Surface(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clickable { onPresetSelected(preset) },
+                    shape = RoundedCornerShape(10.dp),
+                    color = if (isSelected) {
+                        MaterialTheme.colorScheme.secondaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.surfaceContainer
+                    },
+                    border = BorderStroke(
+                        width = if (isSelected) 1.5.dp else 1.dp,
+                        color = if (isSelected) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
+                        },
+                    ),
+                    shadowElevation = 0.dp,
+                    tonalElevation = 0.dp,
+                ) {
+                    Text(
+                        text = stringResource(labelRes),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = if (isSelected) {
+                            MaterialTheme.colorScheme.onSecondaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                        modifier = Modifier.padding(vertical = 10.dp, horizontal = 12.dp),
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                    )
+                }
             }
         }
     }

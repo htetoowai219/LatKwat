@@ -1,8 +1,9 @@
 package me.htetoowai.latkwat.ui
 
 import android.content.Context
+import android.graphics.Color
 import android.graphics.Typeface
-import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.StateListDrawable
 import android.text.TextUtils
 import android.util.TypedValue
@@ -127,59 +128,64 @@ class CandidateBarView(context: Context) : FrameLayout(context) {
         scrollView.scrollTo(0, 0)
         if (currentCandidates.isEmpty()) return
 
-        val chipPadH = (12f * density).roundToInt()
-        val chipPadV = (4f * density).roundToInt()
-        val chipMarginV = (5f * density).roundToInt()
-        val chipMarginEnd = (6f * density).roundToInt()
-        val minChipWidth = (44f * density).roundToInt()
+        val itemPadH = (12f * density).roundToInt()
+        val itemPadV = (4f * density).roundToInt()
+        val separatorPadH = (2f * density).roundToInt()
+        val minItemWidth = (44f * density).roundToInt()
 
         currentCandidates.forEachIndexed { index, candidate ->
-            val chip = TextView(context).apply {
+            if (index > 0) {
+                val separator = TextView(context).apply {
+                    text = "|"
+                    gravity = Gravity.CENTER
+                    maxLines = 1
+                    isSingleLine = true
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+                    setTextColor(theme.hintText)
+                    setPadding(separatorPadH, 0, separatorPadH, 0)
+                    isClickable = false
+                    isFocusable = false
+                }
+                chipsRow.addView(
+                    separator,
+                    LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.WRAP_CONTENT,
+                        LinearLayout.LayoutParams.MATCH_PARENT,
+                    ),
+                )
+            }
+            val item = TextView(context).apply {
                 text = candidate
                 gravity = Gravity.CENTER
                 maxLines = 1
                 isSingleLine = true
-                minWidth = minChipWidth
+                minWidth = minItemWidth
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
                 setTextColor(theme.candidatePrimaryText)
                 typeface = if (index == 0) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
-                setPadding(chipPadH, chipPadV, chipPadH, chipPadV)
-                background = createChipBackground(theme)
+                setPadding(itemPadH, itemPadV, itemPadH, itemPadV)
+                background = createBorderlessHighlight(theme)
                 isClickable = true
                 isFocusable = false
                 setOnClickListener {
                     onCandidateClicked?.invoke(candidate)
                 }
             }
-            val lp = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-                LinearLayout.LayoutParams.MATCH_PARENT,
-            ).apply {
-                topMargin = chipMarginV
-                bottomMargin = chipMarginV
-                marginEnd = if (index < currentCandidates.lastIndex) chipMarginEnd else 0
-            }
-            chipsRow.addView(chip, lp)
+            chipsRow.addView(
+                item,
+                LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                ),
+            )
         }
     }
 
-    private fun createChipBackground(currentTheme: KeyboardTheme): StateListDrawable {
-        val radius = currentTheme.keyCornerRadiusDp * density
-        val pressed = GradientDrawable().apply {
-            shape = GradientDrawable.RECTANGLE
-            cornerRadius = radius
-            setColor(currentTheme.keyPressedFill)
+    private fun createBorderlessHighlight(currentTheme: KeyboardTheme): StateListDrawable =
+        StateListDrawable().apply {
+            addState(intArrayOf(android.R.attr.state_pressed), ColorDrawable(currentTheme.keyPressedFill))
+            addState(IntArray(0), ColorDrawable(Color.TRANSPARENT))
         }
-        val normal = GradientDrawable().apply {
-            shape = GradientDrawable.RECTANGLE
-            cornerRadius = radius
-            setColor(currentTheme.candidateChipFill)
-        }
-        return StateListDrawable().apply {
-            addState(intArrayOf(android.R.attr.state_pressed), pressed)
-            addState(IntArray(0), normal)
-        }
-    }
 
     private companion object {
         const val DEFAULT_HINT_DURATION_MS = 2_000L

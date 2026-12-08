@@ -20,6 +20,7 @@ object KeyCodes {
     const val NUM_BAR_EN: Int = -82
     const val NUM_BAR_MY: Int = -83
     const val NUM_BAR_JA: Int = -84
+    const val NUM_BAR_LOCK: Int = -85
     const val GLOBE: Int = -99
     const val SETTINGS: Int = -100
     const val OPEN_SETTINGS: Int = -101

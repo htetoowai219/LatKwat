@@ -5,6 +5,7 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.res.Configuration
+import android.graphics.Bitmap
 import android.graphics.Color
 import android.inputmethodservice.InputMethodService
 import android.os.Build
@@ -22,6 +23,7 @@ import java.util.function.Consumer
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
@@ -41,6 +43,7 @@ import me.htetoowai.latkwat.core.KeySpec
 import me.htetoowai.latkwat.core.KeyboardLayer
 import me.htetoowai.latkwat.core.KeyboardLayout
 import me.htetoowai.latkwat.core.KeyboardState
+import me.htetoowai.latkwat.core.NumberBarMode
 import me.htetoowai.latkwat.core.PopupItem
 import me.htetoowai.latkwat.core.QuickSwitchPair
 import me.htetoowai.latkwat.core.QuickSwitchPolicy
@@ -66,9 +69,11 @@ import me.htetoowai.latkwat.languages.LanguagePackRegistry
 import me.htetoowai.latkwat.languages.LanguagePackStatus
 import me.htetoowai.latkwat.languages.LanguagePackStorage
 import me.htetoowai.latkwat.languages.SqliteKanjiDictionaryStore
+import me.htetoowai.latkwat.prefs.CustomThemeBackdropConfig
 import me.htetoowai.latkwat.prefs.CustomThemeColors
 import me.htetoowai.latkwat.prefs.CustomThemeRegistry
 import me.htetoowai.latkwat.prefs.ImePreferences
+import me.htetoowai.latkwat.prefs.KeyButtonSizePreset
 import me.htetoowai.latkwat.prefs.KeyFontSize
 import me.htetoowai.latkwat.prefs.SharedPreferencesImePreferences
 import me.htetoowai.latkwat.prefs.ThemeMode
@@ -76,6 +81,7 @@ import me.htetoowai.latkwat.settings.SettingsActivity
 import me.htetoowai.latkwat.ui.ChangeKeyboardDialog
 import me.htetoowai.latkwat.ui.ChangeKeyboardModeItem
 import me.htetoowai.latkwat.ui.CrossWindowBlurCompat
+import me.htetoowai.latkwat.ui.CustomBackgroundImageStore
 import me.htetoowai.latkwat.ui.ExternalImeFilter
 import me.htetoowai.latkwat.ui.HandwritingDownloadPromptView
 import me.htetoowai.latkwat.ui.HandwritingPadView
@@ -113,9 +119,14 @@ class LatKwatImeService : InputMethodService() {
     private var handwritingCheckToken: Long = 0L
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var cachedCustomColors: CustomThemeColors = CustomThemeColors.Default
+    private var cachedBackdropConfig: CustomThemeBackdropConfig = CustomThemeBackdropConfig.Default
     private var cachedKeyFontSizePercent: Int = KeyFontSize.DEFAULT_PERCENT
+    private var cachedKeyButtonSizePreset: KeyButtonSizePreset = KeyButtonSizePreset.NORMAL
     private var cachedShowKeyBorders: Boolean = true
     private var cachedQuickSwitchPair: QuickSwitchPair = QuickSwitchPair()
+    private var cachedBackgroundBitmap: Bitmap? = null
+    private var cachedBackgroundBitmapKey: String? = null
+    private var backgroundLoadJob: Job? = null
     private var changeKeyboardDialog: Dialog? = null
     private var isCrossWindowBlurEnabled: Boolean = true
     private var crossWindowBlurListener: Consumer<Boolean>? = null
@@ -189,6 +200,7 @@ class LatKwatImeService : InputMethodService() {
                 imeContainerView?.cancelTransientInteractions()
             }
             applyPreferenceFlags()
+            reloadCustomBackgroundBitmapIfNeeded(cachedBackdropConfig)
             renderKeyboard()
         }
     }
@@ -339,12 +351,6 @@ class LatKwatImeService : InputMethodService() {
 
         override fun onToggleNumberBar(visible: Boolean) {
             if (visible) imeContainerView?.clearStatusHint()
-            suppressPrefRender = true
-            try {
-                preferences.numberBarVisible = visible
-            } finally {
-                suppressPrefRender = false
-            }
         }
 
         override fun onOpenSettings() {
@@ -463,6 +469,10 @@ class LatKwatImeService : InputMethodService() {
             dispatchEngineKeyEvent(EngineKeyEvent(code = KeyCodes.SHIFT_LOCK))
         }
 
+        override fun onNumberBarDoubleTap() {
+            dispatchEngineKeyEvent(EngineKeyEvent(code = KeyCodes.NUM_BAR_LOCK))
+        }
+
         override fun onBackspaceRepeat(isShifted: Boolean) {
             handwritingTrailingSpacePending = false
             val engine = registry.activeEngine(keyboardState.activeEngineId)
@@ -574,8 +584,23 @@ class LatKwatImeService : InputMethodService() {
             }
         }
         serviceScope.launch {
+            customThemeRepository.customBackdropConfigFlow.collect { backdrop ->
+                cachedBackdropConfig = backdrop
+                reloadCustomBackgroundBitmapIfNeeded(backdrop)
+                if (preferences.themeMode == ThemeMode.CUSTOM) {
+                    renderKeyboard()
+                }
+            }
+        }
+        serviceScope.launch {
             customThemeRepository.keyFontSizePercentFlow.collect { fontSizePercent ->
                 cachedKeyFontSizePercent = fontSizePercent
+                renderKeyboard()
+            }
+        }
+        serviceScope.launch {
+            customThemeRepository.keyButtonSizePresetFlow.collect { preset ->
+                cachedKeyButtonSizePreset = preset
                 renderKeyboard()
             }
         }
@@ -625,7 +650,7 @@ class LatKwatImeService : InputMethodService() {
         )
         keyboardState = KeyboardState(
             activeEngineId = resolveActiveEnabledEngine(preferences.activeEngineId).id,
-            numberBarVisible = preferences.numberBarVisible,
+            numberBarMode = NumberBarMode.OFF,
             burmeseTypingStyle = preferences.burmeseTypingStyle,
             doubleTapEnabled = preferences.doubleTapEnabled,
             doubleSpacePeriodEnabled = preferences.doubleSpacePeriodEnabled,
@@ -663,6 +688,7 @@ class LatKwatImeService : InputMethodService() {
             handwritingPadView.callbacks = handwritingPadCallbacks
             onCandidateSelected = ::handleCandidateSelected
             onNumberBarDigitTap = { digit ->
+                keyboardView.resetNumberBarTapState()
                 viewCallbacks.onKeyTap(digit, null, SystemClock.uptimeMillis())
             }
         }
@@ -701,7 +727,7 @@ class LatKwatImeService : InputMethodService() {
         keyboardState = engine.onReset(
             state = keyboardState.copy(
                 activeEngineId = engine.id,
-                numberBarVisible = preferences.numberBarVisible,
+                numberBarMode = NumberBarMode.OFF,
                 burmeseTypingStyle = preferences.burmeseTypingStyle,
                 doubleTapEnabled = preferences.doubleTapEnabled,
                 doubleSpacePeriodEnabled = preferences.doubleSpacePeriodEnabled,
@@ -843,7 +869,11 @@ class LatKwatImeService : InputMethodService() {
         keyboardState = target.onReset(
             state = keyboardState.copy(
                 activeEngineId = target.id,
-                numberBarVisible = preferences.numberBarVisible,
+                numberBarMode = if (keyboardState.numberBarMode == NumberBarMode.LOCKED) {
+                    NumberBarMode.LOCKED
+                } else {
+                    NumberBarMode.OFF
+                },
                 burmeseTypingStyle = preferences.burmeseTypingStyle,
                 doubleTapEnabled = preferences.doubleTapEnabled,
                 doubleSpacePeriodEnabled = preferences.doubleSpacePeriodEnabled,
@@ -871,6 +901,7 @@ class LatKwatImeService : InputMethodService() {
         imeContainerView?.clearStatusHint()
         actionExecutor.resetComposingMirror()
         selectionSyncTracker.reset()
+        keyboardState = keyboardState.copy(numberBarMode = NumberBarMode.OFF)
         updateCandidates(emptyList())
         hasSelection = false
         super.onFinishInputView(finishingInput)
@@ -902,6 +933,9 @@ class LatKwatImeService : InputMethodService() {
     override fun onDestroy() {
         dismissChangeKeyboardDialog()
         serviceScope.cancel()
+        backgroundLoadJob = null
+        cachedBackgroundBitmap = null
+        cachedBackgroundBitmapKey = null
         if (::handwritingModelManager.isInitialized) {
             handwritingModelManager.removeListener(handwritingModelListener)
         }
@@ -1111,6 +1145,7 @@ class LatKwatImeService : InputMethodService() {
             customColors = cachedCustomColors,
             isCrossWindowBlurEnabled = isCrossWindowBlurEnabled,
             frostedOpacityPercent = preferences.frostedOpacityPercent,
+            customBackdropConfig = cachedBackdropConfig,
         )
         return effectiveThemeMode to theme
     }
@@ -1135,7 +1170,11 @@ class LatKwatImeService : InputMethodService() {
         WindowCompat.getInsetsController(imeWindow, anchorView).isAppearanceLightNavigationBars =
             theme.isLightBackground()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            val blurActive = effectiveThemeMode.isFrosted && isCrossWindowBlurEnabled
+            val customBlurActive = effectiveThemeMode == ThemeMode.CUSTOM &&
+                !cachedBackdropConfig.hasImage &&
+                cachedBackdropConfig.blurEnabled &&
+                isCrossWindowBlurEnabled
+            val blurActive = (effectiveThemeMode.isFrosted && isCrossWindowBlurEnabled) || customBlurActive
             val blurRadiusPx =
                 (KeyboardTheme.FROSTED_BLUR_RADIUS_DP * resources.displayMetrics.density).roundToInt()
             CrossWindowBlurCompat.applyImeWindowBlur(
@@ -1146,12 +1185,51 @@ class LatKwatImeService : InputMethodService() {
         }
     }
 
+    private fun reloadCustomBackgroundBitmapIfNeeded(backdrop: CustomThemeBackdropConfig) {
+        val customThemeActive = preferences.themeMode == ThemeMode.CUSTOM
+        val path = if (customThemeActive) backdrop.imagePath?.takeIf { it.isNotBlank() } else null
+        if (path == null) {
+            backgroundLoadJob?.cancel()
+            cachedBackgroundBitmapKey = null
+            cachedBackgroundBitmap = null
+            return
+        }
+        val key = "$path:${backdrop.blurEnabled}"
+        if (cachedBackgroundBitmapKey == key &&
+            (cachedBackgroundBitmap != null || backgroundLoadJob?.isActive == true)
+        ) {
+            return
+        }
+        cachedBackgroundBitmapKey = key
+        cachedBackgroundBitmap = null
+        backgroundLoadJob?.cancel()
+        backgroundLoadJob = serviceScope.launch {
+            val loaded = withContext(Dispatchers.IO) {
+                CustomBackgroundImageStore.loadBitmap(
+                    imagePath = path,
+                    blur = backdrop.blurEnabled,
+                )
+            }
+            if (cachedBackgroundBitmapKey == key) {
+                cachedBackgroundBitmap = loaded
+                if (preferences.themeMode == ThemeMode.CUSTOM) {
+                    renderKeyboard()
+                }
+            }
+        }
+    }
+
     private fun renderKeyboard() {
         val container = imeContainerView ?: return
         val (effectiveThemeMode, theme) = resolveCurrentTheme()
         val engine = registry.activeEngine(keyboardState.activeEngineId)
         val layout = injectHoldGlobePopups(engine.getLayout(keyboardState, editorContext))
         val hwLang = activeHandwritingLanguage()
+        val activeBitmap = if (effectiveThemeMode == ThemeMode.CUSTOM && cachedBackdropConfig.hasImage) {
+            cachedBackgroundBitmap
+        } else {
+            null
+        }
         container.updateState(
             layout = layout,
             state = keyboardState,
@@ -1159,8 +1237,11 @@ class LatKwatImeService : InputMethodService() {
             theme = theme,
             heightPreset = preferences.keyboardHeightPreset,
             keyFontSizePercent = cachedKeyFontSizePercent,
+            keyButtonSizePreset = cachedKeyButtonSizePreset,
             showKeyBorders = cachedShowKeyBorders,
             bottomPaddingDp = preferences.keyboardBottomPaddingDp,
+            backdropConfig = cachedBackdropConfig,
+            backgroundBitmap = activeBitmap,
             handwritingLanguage = hwLang,
             handwritingModelStatus = handwritingModelManager.getCachedStatus(hwLang),
         )
@@ -1593,7 +1674,6 @@ internal object PreferenceSyncPolicy {
         state: KeyboardState,
         preferences: ImePreferences,
     ): KeyboardState = state.copy(
-        numberBarVisible = preferences.numberBarVisible,
         burmeseTypingStyle = preferences.burmeseTypingStyle,
         doubleTapEnabled = preferences.doubleTapEnabled,
         doubleSpacePeriodEnabled = preferences.doubleSpacePeriodEnabled,

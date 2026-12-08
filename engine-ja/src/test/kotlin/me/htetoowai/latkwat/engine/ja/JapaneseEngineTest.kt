@@ -11,6 +11,7 @@ import me.htetoowai.latkwat.core.KeyCodes
 import me.htetoowai.latkwat.core.KeyboardLayer
 import me.htetoowai.latkwat.core.KeyboardState
 import me.htetoowai.latkwat.core.LogicalKeyCode
+import me.htetoowai.latkwat.core.NumberBarMode
 import me.htetoowai.latkwat.core.ShiftState
 import me.htetoowai.latkwat.core.SymbolKeymaps
 import org.junit.Assert.assertEquals
@@ -312,5 +313,51 @@ class JapaneseEngineTest {
             InputBufferContext(),
         )
         assertEquals(listOf(InputAction.NoOp), result.actions)
+    }
+
+    @Test
+    fun `number bar SINGLE cancels on romaji letter while digits and LOCKED persist`() {
+        val engine = JapaneseEngine()
+        val standard = EditorContext()
+
+        val singleRes = engine.onKey(
+            EngineKeyEvent(code = KeyCodes.NUM_BAR_JA),
+            KeyboardState(activeEngineId = "ja"),
+            standard,
+            InputBufferContext(),
+        )
+        assertEquals(NumberBarMode.SINGLE, singleRes.nextState.numberBarMode)
+
+        val digitRes = engine.onKey(
+            EngineKeyEvent(code = '9'.code, outputText = "9"),
+            singleRes.nextState,
+            standard,
+            InputBufferContext(),
+        )
+        assertEquals(NumberBarMode.SINGLE, digitRes.nextState.numberBarMode)
+
+        val romajiRes = engine.onKey(
+            EngineKeyEvent(code = 'k'.code),
+            digitRes.nextState,
+            standard,
+            InputBufferContext(),
+        )
+        assertEquals(NumberBarMode.OFF, romajiRes.nextState.numberBarMode)
+
+        val lockRes = engine.onKey(
+            EngineKeyEvent(code = KeyCodes.NUM_BAR_LOCK),
+            KeyboardState(activeEngineId = "ja", numberBarMode = NumberBarMode.SINGLE),
+            standard,
+            InputBufferContext(),
+        )
+        assertEquals(NumberBarMode.LOCKED, lockRes.nextState.numberBarMode)
+
+        val romajiWhileLocked = engine.onKey(
+            EngineKeyEvent(code = 'a'.code),
+            lockRes.nextState,
+            standard,
+            InputBufferContext(),
+        )
+        assertEquals(NumberBarMode.LOCKED, romajiWhileLocked.nextState.numberBarMode)
     }
 }

@@ -43,6 +43,7 @@ import me.htetoowai.latkwat.languages.LanguagePackRegistry
 import me.htetoowai.latkwat.prefs.CustomThemeRegistry
 import me.htetoowai.latkwat.prefs.SharedPreferencesImePreferences
 import me.htetoowai.latkwat.ui.CrossWindowBlurCompat
+import me.htetoowai.latkwat.ui.CustomBackgroundImageStore
 import me.htetoowai.latkwat.updater.AppUpdateController
 import me.htetoowai.latkwat.updater.AppUpdaterRegistry
 
@@ -128,7 +129,6 @@ class SettingsActivity : ComponentActivity() {
                     onDoubleTapChanged = controller::setDoubleTapEnabled,
                     onJapaneseEnabledChanged = controller::setJapaneseEnabled,
                     onJapaneseLayoutSelected = controller::setJapaneseLayoutId,
-                    onNumberBarChanged = controller::setNumberBarVisible,
                     onDoubleSpacePeriodChanged = controller::setDoubleSpacePeriodEnabled,
                     onAutoCapitalizeChanged = controller::setAutoCapitalizeEnabled,
                     onHapticChanged = controller::setHapticEnabled,
@@ -140,10 +140,37 @@ class SettingsActivity : ComponentActivity() {
                     onKeyboardHeightSelected = controller::setKeyboardHeightPreset,
                     onKeyboardBottomPaddingChanged = controller::setKeyboardBottomPaddingDp,
                     onKeyFontSizePercentChanged = controller::setKeyFontSizePercent,
+                    onKeyButtonSizeSelected = controller::setKeyButtonSizePreset,
                     onResetLayoutAndSizing = controller::resetLayoutAndSizing,
                     onShowKeyBordersChanged = controller::setShowKeyBorders,
                     onUpdateCustomColor = controller::updateCustomColor,
-                    onResetCustomTheme = controller::resetCustomTheme,
+                    onImportCustomBackgroundImage = { pickedUri, onFailed ->
+                        val appContext = applicationContext
+                        controller.importCustomBackgroundImage(
+                            importTask = {
+                                CustomBackgroundImageStore.importFromUri(appContext, pickedUri)
+                            },
+                            cleanupOtherImages = { keepPath ->
+                                CustomBackgroundImageStore.cleanupOtherImages(appContext, keepPath)
+                            },
+                            deleteImageFile = CustomBackgroundImageStore::deleteImageFile,
+                            onFailed = onFailed,
+                        )
+                    },
+                    onClearCustomBackgroundImage = {
+                        controller.clearCustomBackgroundImage(
+                            deleteImageFile = CustomBackgroundImageStore::deleteImageFile,
+                        )
+                    },
+                    onCustomBlurChanged = controller::setCustomBlurEnabled,
+                    onCustomImageDimChanged = controller::setCustomImageDimPercent,
+                    onCustomBlurOpacityChanged = controller::setCustomBlurOpacityPercent,
+                    onResetCustomTheme = {
+                        val appContext = applicationContext
+                        controller.resetCustomTheme(
+                            clearAllImages = { CustomBackgroundImageStore.clearAllImages(appContext) },
+                        )
+                    },
                     languagePacks = languagePacks,
                     onDownloadLanguagePack = languagePackManager::download,
                     onDeleteLanguagePack = languagePackManager::delete,

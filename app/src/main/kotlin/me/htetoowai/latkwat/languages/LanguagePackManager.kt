@@ -582,6 +582,26 @@ class DefaultLanguagePackManager(
                 sha256 = null,
                 isGzipped = true,
             ),
+            LanguagePackManifestEntry(
+                id = "ko",
+                displayName = "Korean",
+                nativeName = "한국어",
+                localeTag = "ko_KR",
+                version = 1,
+                estimatedSizeMb = 0,
+                source = LanguagePackSource.DOWNLOADABLE,
+                isComingSoon = true,
+            ),
+            LanguagePackManifestEntry(
+                id = "zh",
+                displayName = "Chinese",
+                nativeName = "中文",
+                localeTag = "zh_CN",
+                version = 1,
+                estimatedSizeMb = 0,
+                source = LanguagePackSource.DOWNLOADABLE,
+                isComingSoon = true,
+            ),
         )
     }
 }
