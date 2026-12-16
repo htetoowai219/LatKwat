@@ -97,6 +97,7 @@ import me.htetoowai.latkwat.prefs.ThemeImportError
 import me.htetoowai.latkwat.prefs.ThemeImportResult
 import me.htetoowai.latkwat.prefs.ThemeMode
 import me.htetoowai.latkwat.prefs.ThemeShareCodec
+import me.htetoowai.latkwat.ui.NormalizedCropRect
 import me.htetoowai.latkwat.updater.AppUpdateDialog
 import me.htetoowai.latkwat.updater.AppUpdateUiState
 import me.htetoowai.latkwat.updater.UpdateAvailableBanner
@@ -152,7 +153,13 @@ fun SettingsScreen(
     onResetLayoutAndSizing: () -> Unit = {},
     onShowKeyBordersChanged: (Boolean) -> Unit = {},
     onUpdateCustomColor: (CustomThemeColorSlot, Int) -> Unit = { _, _ -> },
-    onImportCustomBackgroundImage: (Uri, onFailed: () -> Unit) -> Unit = { _, _ -> },
+    onImportCustomBackgroundImage: (
+        Uri,
+        NormalizedCropRect?,
+        Int,
+        onSucceeded: () -> Unit,
+        onFailed: () -> Unit,
+    ) -> Unit = { _, _, _, _, _ -> },
     onClearCustomBackgroundImage: () -> Unit = {},
     onCustomBlurChanged: (Boolean) -> Unit = {},
     onCustomImageDimChanged: (Int) -> Unit = {},
@@ -236,15 +243,15 @@ fun SettingsScreen(
         }
     }
 
+    var pendingCropImageUri by rememberSaveable { mutableStateOf<Uri?>(null) }
+    var isSavingCroppedImage by remember { mutableStateOf(false) }
+
     val customBgPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia(),
     ) { pickedUri ->
         if (pickedUri != null) {
-            onImportCustomBackgroundImage(pickedUri) {
-                uiScope.launch {
-                    snackbarHostState.showSnackbar(importFailedMsg)
-                }
-            }
+            isSavingCroppedImage = false
+            pendingCropImageUri = pickedUri
         }
     }
 
@@ -605,6 +612,46 @@ fun SettingsScreen(
             testText = testText,
             onTestTextChange = onTestTextChange,
             onDismiss = { showTestSheet = false },
+        )
+    }
+
+    pendingCropImageUri?.let { sourceUri ->
+        BackgroundImageCropDialog(
+            sourceUri = sourceUri,
+            keyboardHeightPreset = uiState.keyboardHeightPreset,
+            keyboardBottomPaddingDp = uiState.keyboardBottomPaddingDp,
+            isSaving = isSavingCroppedImage,
+            onDismiss = {
+                if (!isSavingCroppedImage) {
+                    pendingCropImageUri = null
+                }
+            },
+            onLoadFailed = {
+                isSavingCroppedImage = false
+                pendingCropImageUri = null
+                uiScope.launch {
+                    snackbarHostState.showSnackbar(importFailedMsg)
+                }
+            },
+            onConfirmCrop = { cropRect, rotationQuarterTurns ->
+                isSavingCroppedImage = true
+                onImportCustomBackgroundImage(
+                    sourceUri,
+                    cropRect,
+                    rotationQuarterTurns,
+                    {
+                        isSavingCroppedImage = false
+                        pendingCropImageUri = null
+                    },
+                    {
+                        isSavingCroppedImage = false
+                        pendingCropImageUri = null
+                        uiScope.launch {
+                            snackbarHostState.showSnackbar(importFailedMsg)
+                        }
+                    },
+                )
+            },
         )
     }
 }

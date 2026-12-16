@@ -146,22 +146,37 @@ class KeyboardThemeAndPaddingTest {
         )
         assertEquals(0xFF20242A.toInt(), fallbackBlurOff.background)
 
-        // When image is set, background remains opaque scrim base and dimOverlayColor computes scrim alpha
+        // When image is set with default background, neutral black avoids color tints and buttons drop alpha so the image shows through
+        val defaultBgImageColors = CustomThemeColors(
+            actionKeyAccent = 0xFFEF2222.toInt(),
+            keyPressHighlight = 0xFFEF2222.toInt(),
+        )
         val imageConfig = CustomThemeBackdropConfig(
             imagePath = "/files/themes/custom_bg.jpg",
             blurEnabled = true,
             imageDimPercent = 50,
         )
         val imageTheme = KeyboardTheme.fromCustom(
-            custom = customColors,
+            custom = defaultBgImageColors,
             backdropConfig = imageConfig,
             sdkInt = 34,
             isCrossWindowBlurEnabled = true,
         )
-        assertEquals(0xFF20242A.toInt(), imageTheme.background)
+        assertEquals(0xFF000000.toInt(), imageTheme.background)
+        assertEquals(0x00000000, imageTheme.candidateStripBackground)
         assertEquals(
-            0x8020242A.toInt(),
-            KeyboardTheme.dimOverlayColor(customColors.background, dimPercent = 50),
+            0x80000000.toInt(),
+            KeyboardTheme.dimOverlayColor(imageTheme.background, dimPercent = 50),
+        )
+        assertTrue(((imageTheme.keyFill ushr 24) and 0xFF) < 0x40)
+        assertTrue(((imageTheme.modifierKeyFill ushr 24) and 0xFF) < 0x50)
+        assertTrue(((imageTheme.enterKeyFill ushr 24) and 0xFF) < 0x70)
+        assertTrue(((imageTheme.keyBorder ushr 24) and 0xFF) < 0x50)
+        assertEquals(0xEF2222, imageTheme.enterKeyFill and 0x00FFFFFF)
+        assertEquals(0xFF, (imageTheme.popupBackground ushr 24) and 0xFF)
+        assertEquals(
+            10,
+            CustomThemeBackdropConfig.DEFAULT_IMAGE_DIM_PERCENT,
         )
 
         // KeySpacingPreset TIGHT < NORMAL < SPACIOUS gaps, plus legacy SMALL migration

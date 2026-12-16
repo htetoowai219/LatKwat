@@ -350,6 +350,7 @@ class SettingsStateController(
         cleanupOtherImages: (keepPath: String?) -> Unit,
         deleteImageFile: (String?) -> Unit,
         ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+        onSucceeded: () -> Unit = {},
         onFailed: () -> Unit = {},
     ) {
         val activeScope = scope
@@ -363,10 +364,16 @@ class SettingsStateController(
                 onFailed()
                 return
             }
+            val resetColors = uiState.customThemeColors.withImageBackdropDefaults()
             uiState = uiState.copy(
-                customBackdropConfig = uiState.customBackdropConfig.copy(imagePath = importedPath),
+                customThemeColors = resetColors,
+                customBackdropConfig = uiState.customBackdropConfig.copy(
+                    imagePath = importedPath,
+                    imageDimPercent = CustomThemeBackdropConfig.DEFAULT_IMAGE_DIM_PERCENT,
+                ),
             )
             cleanupOtherImages(importedPath)
+            onSucceeded()
             return
         }
 
@@ -386,7 +393,7 @@ class SettingsStateController(
                     val repo = customThemeRepository
                     if (repo != null) {
                         try {
-                            repo.updateBackdropImagePath(importedPath)
+                            repo.applyBackgroundImage(importedPath)
                         } catch (_: IOException) {
                             withContext(ioDispatcher) { deleteImageFile(importedPath) }
                             onFailed()
@@ -394,10 +401,16 @@ class SettingsStateController(
                         }
                     }
 
+                    val resetColors = uiState.customThemeColors.withImageBackdropDefaults()
                     uiState = uiState.copy(
-                        customBackdropConfig = uiState.customBackdropConfig.copy(imagePath = importedPath),
+                        customThemeColors = resetColors,
+                        customBackdropConfig = uiState.customBackdropConfig.copy(
+                            imagePath = importedPath,
+                            imageDimPercent = CustomThemeBackdropConfig.DEFAULT_IMAGE_DIM_PERCENT,
+                        ),
                     )
                     withContext(ioDispatcher) { cleanupOtherImages(importedPath) }
+                    onSucceeded()
                 }
             }
         }

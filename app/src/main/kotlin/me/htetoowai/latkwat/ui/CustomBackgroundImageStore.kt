@@ -12,6 +12,30 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 
+/** Normalized crop rectangle in `[0f, 1f]` coordinates relative to the oriented source image. */
+data class NormalizedCropRect(
+    val left: Float,
+    val top: Float,
+    val right: Float,
+    val bottom: Float,
+) {
+    fun normalized(): NormalizedCropRect {
+        val l = left.coerceIn(0f, 1f)
+        val t = top.coerceIn(0f, 1f)
+        val r = right.coerceIn(l, 1f)
+        val b = bottom.coerceIn(t, 1f)
+        return NormalizedCropRect(l, t, r, b)
+    }
+}
+
+/** Integer pixel crop bounds validated against image dimensions. */
+data class PixelCropRect(
+    val left: Int,
+    val top: Int,
+    val width: Int,
+    val height: Int,
+)
+
 /**
  * Manages internal app storage (`filesDir/themes/`) for custom keyboard background images
  * and pure-Kotlin downscaled StackBlur processing across API 26+.
@@ -22,58 +46,104 @@ object CustomBackgroundImageStore {
     private const val FILE_PREFIX = "custom_bg_"
     private const val FILE_EXTENSION = ".jpg"
     private const val MAX_STORED_EDGE_PX = 1440
+    private const val MAX_CROP_PREVIEW_EDGE_PX = 2048
+    private const val MAX_CROP_SOURCE_EDGE_PX = 2880
     private const val MAX_BLUR_INPUT_EDGE_PX = 320
     private const val BLUR_RADIUS = 16
     private const val JPEG_QUALITY = 88
 
+    internal fun normalizeQuarterTurns(turns: Int): Int = ((turns % 4) + 4) % 4
+
+    internal fun computePixelCropRect(
+        imageWidth: Int,
+        imageHeight: Int,
+        crop: NormalizedCropRect,
+    ): PixelCropRect {
+        require(imageWidth > 0 && imageHeight > 0) { "Image dimensions must be positive" }
+        val n = crop.normalized()
+        val leftPx = (n.left * imageWidth).roundToInt().coerceIn(0, imageWidth - 1)
+        val topPx = (n.top * imageHeight).roundToInt().coerceIn(0, imageHeight - 1)
+        val rightPx = (n.right * imageWidth).roundToInt().coerceIn(leftPx + 1, imageWidth)
+        val bottomPx = (n.bottom * imageHeight).roundToInt().coerceIn(topPx + 1, imageHeight)
+        return PixelCropRect(
+            left = leftPx,
+            top = topPx,
+            width = rightPx - leftPx,
+            height = bottomPx - topPx,
+        )
+    }
+
+    /** Loads an EXIF-oriented, bounded-resolution [Bitmap] suitable for interactive cropping. */
+    fun loadCropPreviewBitmap(
+        context: Context,
+        uri: Uri,
+        maxEdgePx: Int = MAX_CROP_PREVIEW_EDGE_PX,
+    ): Bitmap? {
+        val oriented = decodeExifOrientedBitmap(context, uri, maxEdgePx) ?: return null
+        val scaled = scaleDownIfNeeded(oriented, maxEdgePx)
+        if (scaled !== oriented) {
+            oriented.recycle()
+        }
+        return scaled
+    }
+
+    /** Returns a new [Bitmap] rotated clockwise by `quarterTurns * 90` degrees, or [bitmap] if 0. */
+    fun rotateClockwise(bitmap: Bitmap, quarterTurns: Int): Bitmap {
+        val turns = normalizeQuarterTurns(quarterTurns)
+        if (turns == 0) return bitmap
+        val matrix = Matrix().apply { postRotate(turns * 90f) }
+        return Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, matrix, true)
+    }
+
     /**
-     * Decodes, EXIF-orients, downscales (`<= 1440px`), and writes [uri] into app-internal
-     * `filesDir/themes/` as a new timestamped JPEG, returning its path or `null` on any error.
+     * Decodes, EXIF-orients, optionally rotates/crops, downscales (`<= 1440px`), and writes [uri]
+     * into app-internal `filesDir/themes/` as a new timestamped JPEG, returning its path or `null`.
      * Old images are left intact until the caller persists the new path via [cleanupOtherImages].
      */
-    fun importFromUri(context: Context, uri: Uri): String? {
-        var decoded: Bitmap? = null
+    fun importFromUri(
+        context: Context,
+        uri: Uri,
+        cropRect: NormalizedCropRect? = null,
+        rotationQuarterTurns: Int = 0,
+    ): String? {
         var oriented: Bitmap? = null
+        var rotated: Bitmap? = null
+        var cropped: Bitmap? = null
         var finalBitmap: Bitmap? = null
         var tempFile: File? = null
         return try {
-            val resolver = context.contentResolver
-            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            resolver.openInputStream(uri)?.use { stream ->
-                BitmapFactory.decodeStream(stream, null, bounds)
-            } ?: return null
-
-            val srcWidth = bounds.outWidth
-            val srcHeight = bounds.outHeight
-            if (srcWidth <= 0 || srcHeight <= 0) return null
-
-            val sampleSize = computeSampleSize(srcWidth, srcHeight, MAX_STORED_EDGE_PX)
-            val decodeOpts = BitmapFactory.Options().apply {
-                inSampleSize = sampleSize
-                inPreferredConfig = Bitmap.Config.ARGB_8888
+            val decodeTargetEdge = if (cropRect != null) {
+                val n = cropRect.normalized()
+                val maxFraction = max(n.right - n.left, n.bottom - n.top).coerceAtLeast(0.25f)
+                (MAX_STORED_EDGE_PX / maxFraction).roundToInt()
+                    .coerceIn(MAX_STORED_EDGE_PX, MAX_CROP_SOURCE_EDGE_PX)
+            } else {
+                MAX_STORED_EDGE_PX
             }
-            decoded = resolver.openInputStream(uri)?.use { stream ->
-                BitmapFactory.decodeStream(stream, null, decodeOpts)
-            } ?: return null
 
-            val orientation = resolver.openInputStream(uri)?.use { stream ->
-                runCatching {
-                    ExifInterface(stream).getAttributeInt(
-                        ExifInterface.TAG_ORIENTATION,
-                        ExifInterface.ORIENTATION_NORMAL,
-                    )
-                }.getOrDefault(ExifInterface.ORIENTATION_NORMAL)
-            } ?: ExifInterface.ORIENTATION_NORMAL
+            oriented = decodeExifOrientedBitmap(context, uri, decodeTargetEdge) ?: return null
 
-            oriented = applyExifOrientation(decoded, orientation)
-            if (oriented !== decoded) {
-                decoded.recycle()
-                decoded = null
-            }
-            finalBitmap = scaleDownIfNeeded(oriented, MAX_STORED_EDGE_PX)
-            if (finalBitmap !== oriented) {
+            rotated = rotateClockwise(oriented, rotationQuarterTurns)
+            if (rotated !== oriented) {
                 oriented.recycle()
                 oriented = null
+            }
+
+            cropped = if (cropRect != null) {
+                val rect = computePixelCropRect(rotated.width, rotated.height, cropRect)
+                Bitmap.createBitmap(rotated, rect.left, rect.top, rect.width, rect.height)
+            } else {
+                rotated
+            }
+            if (cropped !== rotated) {
+                rotated.recycle()
+                rotated = null
+            }
+
+            finalBitmap = scaleDownIfNeeded(cropped, MAX_STORED_EDGE_PX)
+            if (finalBitmap !== cropped) {
+                cropped.recycle()
+                cropped = null
             }
 
             val themesDir = File(context.filesDir, THEMES_DIR_NAME).apply { mkdirs() }
@@ -97,8 +167,57 @@ object CustomBackgroundImageStore {
             null
         } finally {
             finalBitmap?.takeIf { !it.isRecycled }?.recycle()
+            cropped?.takeIf { !it.isRecycled }?.recycle()
+            rotated?.takeIf { !it.isRecycled }?.recycle()
             oriented?.takeIf { !it.isRecycled }?.recycle()
+        }
+    }
+
+    private fun decodeExifOrientedBitmap(
+        context: Context,
+        uri: Uri,
+        targetMaxEdgePx: Int,
+    ): Bitmap? {
+        var decoded: Bitmap? = null
+        return try {
+            val resolver = context.contentResolver
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            // decodeStream with inJustDecodeBounds=true always returns null, so check openInputStream itself.
+            val boundsStream = resolver.openInputStream(uri) ?: return null
+            boundsStream.use { stream ->
+                BitmapFactory.decodeStream(stream, null, bounds)
+            }
+
+            val srcWidth = bounds.outWidth
+            val srcHeight = bounds.outHeight
+            if (srcWidth <= 0 || srcHeight <= 0) return null
+
+            val decodeOpts = BitmapFactory.Options().apply {
+                inSampleSize = computeSampleSize(srcWidth, srcHeight, targetMaxEdgePx)
+                inPreferredConfig = Bitmap.Config.ARGB_8888
+            }
+            decoded = resolver.openInputStream(uri)?.use { stream ->
+                BitmapFactory.decodeStream(stream, null, decodeOpts)
+            } ?: return null
+
+            val orientation = resolver.openInputStream(uri)?.use { stream ->
+                runCatching {
+                    ExifInterface(stream).getAttributeInt(
+                        ExifInterface.TAG_ORIENTATION,
+                        ExifInterface.ORIENTATION_NORMAL,
+                    )
+                }.getOrDefault(ExifInterface.ORIENTATION_NORMAL)
+            } ?: ExifInterface.ORIENTATION_NORMAL
+
+            val oriented = applyExifOrientation(decoded, orientation)
+            if (oriented !== decoded) {
+                decoded.recycle()
+                decoded = null
+            }
+            oriented
+        } catch (_: Exception) {
             decoded?.takeIf { !it.isRecycled }?.recycle()
+            null
         }
     }
 

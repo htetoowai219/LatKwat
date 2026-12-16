@@ -54,6 +54,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.math.roundToInt
@@ -310,58 +311,34 @@ fun CustomThemeEditor(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                OutlinedButton(
+                ThemeShareButton(
+                    label = stringResource(R.string.custom_theme_copy_code),
                     onClick = onCopyThemeCode,
-                    shape = RoundedCornerShape(10.dp),
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
                     modifier = Modifier.weight(1f),
-                ) {
-                    Text(
-                        text = stringResource(R.string.custom_theme_copy_code),
-                        maxLines = 1,
-                    )
-                }
-                OutlinedButton(
+                )
+                ThemeShareButton(
+                    label = stringResource(R.string.custom_theme_import_code),
                     onClick = {
                         importCodePrefill = onRefreshClipboardCode()
                         showImportCodeDialog = true
                     },
-                    shape = RoundedCornerShape(10.dp),
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
                     modifier = Modifier.weight(1f),
-                ) {
-                    Text(
-                        text = stringResource(R.string.custom_theme_import_code),
-                        maxLines = 1,
-                    )
-                }
+                )
             }
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                OutlinedButton(
+                ThemeShareButton(
+                    label = stringResource(R.string.custom_theme_export_json),
                     onClick = onExportThemeJson,
-                    shape = RoundedCornerShape(10.dp),
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
                     modifier = Modifier.weight(1f),
-                ) {
-                    Text(
-                        text = stringResource(R.string.custom_theme_export_json),
-                        maxLines = 1,
-                    )
-                }
-                OutlinedButton(
+                )
+                ThemeShareButton(
+                    label = stringResource(R.string.custom_theme_import_json),
                     onClick = onImportThemeJson,
-                    shape = RoundedCornerShape(10.dp),
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
                     modifier = Modifier.weight(1f),
-                ) {
-                    Text(
-                        text = stringResource(R.string.custom_theme_import_json),
-                        maxLines = 1,
-                    )
-                }
+                )
             }
         }
 
@@ -406,6 +383,28 @@ fun CustomThemeEditor(
                 }
                 result
             },
+        )
+    }
+}
+
+@Composable
+private fun ThemeShareButton(
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    OutlinedButton(
+        onClick = onClick,
+        shape = RoundedCornerShape(10.dp),
+        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+        modifier = modifier,
+    ) {
+        Text(
+            text = label,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center,
         )
     }
 }

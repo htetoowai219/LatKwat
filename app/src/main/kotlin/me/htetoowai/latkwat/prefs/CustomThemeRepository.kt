@@ -90,7 +90,7 @@ data class CustomThemeBackdropConfig(
     companion object {
         const val MIN_IMAGE_DIM_PERCENT = 0
         const val MAX_IMAGE_DIM_PERCENT = 85
-        const val DEFAULT_IMAGE_DIM_PERCENT = 35
+        const val DEFAULT_IMAGE_DIM_PERCENT = 10
         const val MIN_BLUR_OPACITY_PERCENT = 40
         const val MAX_BLUR_OPACITY_PERCENT = 90
         const val DEFAULT_BLUR_OPACITY_PERCENT = 75
@@ -181,6 +181,15 @@ data class CustomThemeColors(
         }
     }
 
+    /** Restores backdrop and key-surface colors to neutral defaults when a background image is applied. */
+    fun withImageBackdropDefaults(): CustomThemeColors = copy(
+        background = DEFAULT_BACKGROUND,
+        candidateStripBackground = DEFAULT_CANDIDATE_STRIP_BACKGROUND,
+        keyColor = DEFAULT_KEY_COLOR,
+        modifierKeyColor = DEFAULT_MODIFIER_KEY_COLOR,
+        keyBorder = DEFAULT_KEY_BORDER,
+    )
+
     companion object {
         private const val OPAQUE_ALPHA_MASK = 0xFF000000.toInt()
         const val DEFAULT_BACKGROUND = 0xFF1C1F24.toInt()
@@ -226,6 +235,7 @@ interface CustomThemeRepository {
     suspend fun updateColor(slot: CustomThemeColorSlot, argb: Int)
     suspend fun resetToDefault()
     suspend fun updateBackdropImagePath(imagePath: String?)
+    suspend fun applyBackgroundImage(imagePath: String)
     suspend fun updateCustomBlurEnabled(enabled: Boolean)
     suspend fun updateCustomImageDimPercent(percent: Int)
     suspend fun updateCustomBlurOpacityPercent(percent: Int)
@@ -424,6 +434,26 @@ class DataStoreCustomThemeRepository(
                     } else {
                         prefs[KEY_BG_IMAGE_PATH] = trimmed
                     }
+                }
+            } catch (_: IOException) {
+                // Preserve in-memory state if disk persistence fails.
+            }
+        }
+    }
+
+    override suspend fun applyBackgroundImage(imagePath: String) {
+        val trimmed = imagePath.trim()
+        if (trimmed.isEmpty()) return
+        withContext(NonCancellable) {
+            try {
+                dataStore.edit { prefs ->
+                    prefs[KEY_BG_IMAGE_PATH] = trimmed
+                    prefs[KEY_BG_DIM_PERCENT] = CustomThemeBackdropConfig.DEFAULT_IMAGE_DIM_PERCENT
+                    prefs.remove(KEY_BACKGROUND)
+                    prefs.remove(KEY_CANDIDATE_STRIP_BACKGROUND)
+                    prefs.remove(KEY_KEY_COLOR)
+                    prefs.remove(KEY_MODIFIER_KEY_COLOR)
+                    prefs.remove(KEY_KEY_BORDER)
                 }
             } catch (_: IOException) {
                 // Preserve in-memory state if disk persistence fails.

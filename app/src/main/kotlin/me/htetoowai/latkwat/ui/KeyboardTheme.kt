@@ -191,7 +191,17 @@ data class KeyboardTheme(
 
         private const val FROSTED_DARK_BASE_RGB = 0x0F172A
         private const val FROSTED_LIGHT_BASE_RGB = 0xF1F5F9
+        private const val IMAGE_BACKDROP_NEUTRAL_BLACK = 0xFF000000.toInt()
+        private const val IMAGE_KEY_FILL_ALPHA = 0x2E
+        private const val IMAGE_MODIFIER_FILL_ALPHA = 0x42
+        private const val IMAGE_ENTER_FILL_ALPHA = 0x5C
+        private const val IMAGE_PRESSED_FILL_ALPHA = 0x8C
+        private const val IMAGE_KEY_BORDER_ALPHA = 0x3D
+        private const val IMAGE_STRIP_ALPHA = 0x2E
         const val FROSTED_BLUR_RADIUS_DP = 28f
+
+        private fun withAlpha(argb: Int, alpha: Int): Int =
+            ((alpha.coerceIn(0, 255)) shl 24) or (argb and 0x00FFFFFF)
 
         /**
          * Derives a crisp flat bevel ledge color from [fillArgb]:
@@ -225,41 +235,75 @@ data class KeyboardTheme(
             isCrossWindowBlurEnabled: Boolean = false,
             keyCornerRadiusDp: Int = KeyCornerRadius.DEFAULT_DP,
         ): KeyboardTheme {
-            val crossWindowBlurActive = !backdropConfig.hasImage &&
+            val hasImage = backdropConfig.hasImage
+            val crossWindowBlurActive = !hasImage &&
                 backdropConfig.blurEnabled &&
                 isCrossWindowBlurEnabled &&
                 sdkInt >= ThemeMode.FROSTED_MIN_API
-            val resolvedBackground = if (crossWindowBlurActive) {
-                val alpha = frostedAlphaByte(backdropConfig.blurOpacityPercent)
-                (alpha shl 24) or (custom.background and 0x00FFFFFF)
-            } else {
-                custom.background
+            val resolvedBackground = when {
+                hasImage && custom.background == CustomThemeColors.DEFAULT_BACKGROUND ->
+                    IMAGE_BACKDROP_NEUTRAL_BLACK
+                crossWindowBlurActive -> {
+                    val alpha = frostedAlphaByte(backdropConfig.blurOpacityPercent)
+                    (alpha shl 24) or (custom.background and 0x00FFFFFF)
+                }
+                else -> custom.background
             }
-            val backdropSeamless = (backdropConfig.hasImage || crossWindowBlurActive) &&
+            val backdropSeamless = (hasImage || crossWindowBlurActive) &&
                 custom.candidateStripBackground == custom.background
-            val resolvedStripBackground = if (backdropSeamless) {
-                TRANSPARENT_COLOR
+            val resolvedStripBackground = when {
+                backdropSeamless -> TRANSPARENT_COLOR
+                hasImage -> withAlpha(custom.candidateStripBackground, IMAGE_STRIP_ALPHA)
+                else -> custom.candidateStripBackground
+            }
+            val resolvedKeyFill = if (hasImage) {
+                withAlpha(custom.keyColor, IMAGE_KEY_FILL_ALPHA)
             } else {
-                custom.candidateStripBackground
+                custom.keyColor
+            }
+            val resolvedKeyPressedFill = if (hasImage) {
+                withAlpha(custom.keyPressHighlight, IMAGE_PRESSED_FILL_ALPHA)
+            } else {
+                custom.keyPressHighlight
+            }
+            val resolvedModifierKeyFill = if (hasImage) {
+                withAlpha(custom.modifierKeyColor, IMAGE_MODIFIER_FILL_ALPHA)
+            } else {
+                custom.modifierKeyColor
+            }
+            val resolvedEnterKeyFill = if (hasImage) {
+                withAlpha(custom.actionKeyAccent, IMAGE_ENTER_FILL_ALPHA)
+            } else {
+                custom.actionKeyAccent
+            }
+            val resolvedKeyBorder = if (hasImage) {
+                withAlpha(custom.keyBorder, IMAGE_KEY_BORDER_ALPHA)
+            } else {
+                custom.keyBorder
+            }
+            val resolvedStripDivider = if (hasImage) {
+                withAlpha(custom.modifierKeyColor, IMAGE_STRIP_ALPHA)
+            } else {
+                custom.modifierKeyColor
             }
             return KeyboardTheme(
                 background = resolvedBackground,
                 candidateStripBackground = resolvedStripBackground,
-                keyFill = custom.keyColor,
-                keyPressedFill = custom.keyPressHighlight,
-                modifierKeyFill = custom.modifierKeyColor,
-                enterKeyFill = custom.actionKeyAccent,
+                keyFill = resolvedKeyFill,
+                keyPressedFill = resolvedKeyPressedFill,
+                modifierKeyFill = resolvedModifierKeyFill,
+                enterKeyFill = resolvedEnterKeyFill,
                 keyText = custom.keyText,
                 hintText = custom.hintText,
                 numberBarText = custom.keyText,
-                stripDivider = custom.modifierKeyColor,
-                candidateChipFill = custom.modifierKeyColor,
+                stripDivider = resolvedStripDivider,
+                candidateChipFill = resolvedModifierKeyFill,
                 candidatePrimaryText = custom.keyText,
                 wordmarkText = custom.hintText,
                 popupBackground = custom.modifierKeyColor,
                 popupHighlight = custom.actionKeyAccent,
                 popupBorder = custom.actionKeyAccent,
-                keyBorder = custom.keyBorder,
+                keyBorder = resolvedKeyBorder,
                 keyCornerRadiusDp = KeyCornerRadius.clampDp(keyCornerRadiusDp).toFloat(),
             )
         }

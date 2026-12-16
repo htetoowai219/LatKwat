@@ -152,16 +152,22 @@ class SettingsActivity : ComponentActivity() {
                     onResetLayoutAndSizing = controller::resetLayoutAndSizing,
                     onShowKeyBordersChanged = controller::setShowKeyBorders,
                     onUpdateCustomColor = controller::updateCustomColor,
-                    onImportCustomBackgroundImage = { pickedUri, onFailed ->
+                    onImportCustomBackgroundImage = { pickedUri, cropRect, rotationQuarterTurns, onSucceeded, onFailed ->
                         val appContext = applicationContext
                         controller.importCustomBackgroundImage(
                             importTask = {
-                                CustomBackgroundImageStore.importFromUri(appContext, pickedUri)
+                                CustomBackgroundImageStore.importFromUri(
+                                    context = appContext,
+                                    uri = pickedUri,
+                                    cropRect = cropRect,
+                                    rotationQuarterTurns = rotationQuarterTurns,
+                                )
                             },
                             cleanupOtherImages = { keepPath ->
                                 CustomBackgroundImageStore.cleanupOtherImages(appContext, keepPath)
                             },
                             deleteImageFile = CustomBackgroundImageStore::deleteImageFile,
+                            onSucceeded = onSucceeded,
                             onFailed = onFailed,
                         )
                     },

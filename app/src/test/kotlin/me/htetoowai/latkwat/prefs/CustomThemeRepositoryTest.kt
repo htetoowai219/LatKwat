@@ -300,6 +300,23 @@ class CustomThemeRepositoryTest {
         assertEquals("/tmp/themes/local_photo.jpg", repo2.customBackdropConfigFlow.first().imagePath)
         assertEquals(45, repo2.customBackdropConfigFlow.first().imageDimPercent)
         assertEquals(65, repo2.customBackdropConfigFlow.first().blurOpacityPercent)
+        // Verify applyBackgroundImage resets backdrop/key-surface tints & sets low dim while keeping accent/text
+        repo2.updateColor(CustomThemeColorSlot.BACKGROUND, 0xFFAA1122.toInt())
+        repo2.updateColor(CustomThemeColorSlot.KEY_COLOR, 0xFF334455.toInt())
+        repo2.updateColor(CustomThemeColorSlot.ACTION_KEY_ACCENT, 0xFF14B8A6.toInt())
+        repo2.updateCustomImageDimPercent(75)
+        repo2.applyBackgroundImage("/tmp/themes/cropped_photo.jpg")
+        val afterBgColors = repo2.customColorsFlow.first()
+        val afterBgBackdrop = repo2.customBackdropConfigFlow.first()
+        assertEquals(CustomThemeColors.DEFAULT_BACKGROUND, afterBgColors.background)
+        assertEquals(CustomThemeColors.DEFAULT_CANDIDATE_STRIP_BACKGROUND, afterBgColors.candidateStripBackground)
+        assertEquals(CustomThemeColors.DEFAULT_KEY_COLOR, afterBgColors.keyColor)
+        assertEquals(CustomThemeColors.DEFAULT_MODIFIER_KEY_COLOR, afterBgColors.modifierKeyColor)
+        assertEquals(CustomThemeColors.DEFAULT_KEY_BORDER, afterBgColors.keyBorder)
+        assertEquals(0xFF14B8A6.toInt(), afterBgColors.actionKeyAccent)
+        assertEquals("/tmp/themes/cropped_photo.jpg", afterBgBackdrop.imagePath)
+        assertEquals(CustomThemeBackdropConfig.DEFAULT_IMAGE_DIM_PERCENT, afterBgBackdrop.imageDimPercent)
+
         job2.cancelAndJoin()
 
         // Verify legacy v0.5.1 migration: KEY_ACCENT_COLOR + KEY_BUTTON_SIZE_PRESET ("SMALL" -> SPACIOUS)

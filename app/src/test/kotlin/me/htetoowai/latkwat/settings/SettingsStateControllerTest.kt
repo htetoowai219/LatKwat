@@ -477,8 +477,15 @@ class SettingsStateControllerTest {
             customThemeRepository = repo,
             coroutineScope = testScope,
         )
+        // Customize background, key color, and high dim before importing an image.
+        controller.updateCustomColor(CustomThemeColorSlot.BACKGROUND, 0xFFEF4444.toInt())
+        controller.updateCustomColor(CustomThemeColorSlot.KEY_COLOR, 0xFF38BDF8.toInt())
+        controller.updateCustomColor(CustomThemeColorSlot.ACTION_KEY_ACCENT, 0xFF10B981.toInt())
+        controller.setCustomImageDimPercent(65)
+        events.clear()
 
         var failedCount = 0
+        var succeededCount = 0
         controller.importCustomBackgroundImage(
             importTask = {
                 importStarted.complete(Unit)
@@ -493,6 +500,7 @@ class SettingsStateControllerTest {
                 events += "delete_orphan:$path"
             },
             ioDispatcher = Dispatchers.IO,
+            onSucceeded = { succeededCount++ },
             onFailed = { failedCount++ },
         )
         importStarted.await()
@@ -507,11 +515,19 @@ class SettingsStateControllerTest {
             kotlinx.coroutines.delay(10)
         }
         assertEquals(0, failedCount)
+        assertEquals(1, succeededCount)
         assertEquals(
             listOf("import", "persist_write", "cleanup:/files/themes/custom_bg_2.jpg"),
             events,
         )
         assertEquals("/files/themes/custom_bg_2.jpg", repo.currentBackdropConfig().imagePath)
+        assertEquals(
+            CustomThemeBackdropConfig.DEFAULT_IMAGE_DIM_PERCENT,
+            repo.currentBackdropConfig().imageDimPercent,
+        )
+        assertEquals(CustomThemeColors.DEFAULT_BACKGROUND, repo.current().background)
+        assertEquals(CustomThemeColors.DEFAULT_KEY_COLOR, repo.current().keyColor)
+        assertEquals(0xFF10B981.toInt(), repo.current().actionKeyAccent)
 
         // Failure on import or DataStore write must never wipe existing files and must clean up new orphan.
         val failingEvents = mutableListOf<String>()
@@ -674,6 +690,16 @@ class SettingsStateControllerTest {
             onWriteSuspend?.invoke()
             if (throwOnWrite) throw IOException("Disk full")
             backdropFlow.value = backdropFlow.value.copy(imagePath = imagePath?.trim()?.ifEmpty { null })
+        }
+
+        override suspend fun applyBackgroundImage(imagePath: String) {
+            onWriteSuspend?.invoke()
+            if (throwOnWrite) throw IOException("Disk full")
+            flow.value = flow.value.withImageBackdropDefaults()
+            backdropFlow.value = backdropFlow.value.copy(
+                imagePath = imagePath.trim(),
+                imageDimPercent = CustomThemeBackdropConfig.DEFAULT_IMAGE_DIM_PERCENT,
+            )
         }
 
         override suspend fun updateCustomBlurEnabled(enabled: Boolean) {
