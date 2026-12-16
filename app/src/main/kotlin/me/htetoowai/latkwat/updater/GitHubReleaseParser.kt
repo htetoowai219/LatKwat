@@ -137,14 +137,14 @@ object GitHubReleaseParser {
     }
 }
 
-private class PureJsonReader(private val input: String) {
+internal class PureJsonReader(private val input: String) {
     private var index = 0
 
     fun readRootObject(): Map<String, Any?>? {
         return try {
             skipWhitespace()
             if (index >= input.length || input[index] != '{') return null
-            val obj = readObject()
+            val obj = readObject(depth = 0)
             skipWhitespace()
             if (index != input.length) return null
             obj
@@ -153,12 +153,12 @@ private class PureJsonReader(private val input: String) {
         }
     }
 
-    private fun readValue(): Any? {
+    private fun readValue(depth: Int): Any? {
         skipWhitespace()
         if (index >= input.length) throw IllegalArgumentException("Unexpected end of JSON")
         return when (val ch = input[index]) {
-            '{' -> readObject()
-            '[' -> readArray()
+            '{' -> readObject(depth)
+            '[' -> readArray(depth)
             '"' -> readString()
             't' -> readLiteral("true", true)
             'f' -> readLiteral("false", false)
@@ -168,7 +168,10 @@ private class PureJsonReader(private val input: String) {
         }
     }
 
-    private fun readObject(): Map<String, Any?> {
+    private fun readObject(depth: Int): Map<String, Any?> {
+        if (depth >= MAX_JSON_DEPTH) {
+            throw IllegalArgumentException("Max JSON nesting depth exceeded")
+        }
         expect('{')
         val result = linkedMapOf<String, Any?>()
         skipWhitespace()
@@ -181,7 +184,7 @@ private class PureJsonReader(private val input: String) {
             val key = readString()
             skipWhitespace()
             expect(':')
-            val value = readValue()
+            val value = readValue(depth + 1)
             result[key] = value
             skipWhitespace()
             when (peek()) {
@@ -195,7 +198,10 @@ private class PureJsonReader(private val input: String) {
         }
     }
 
-    private fun readArray(): List<Any?> {
+    private fun readArray(depth: Int): List<Any?> {
+        if (depth >= MAX_JSON_DEPTH) {
+            throw IllegalArgumentException("Max JSON nesting depth exceeded")
+        }
         expect('[')
         val result = mutableListOf<Any?>()
         skipWhitespace()
@@ -204,7 +210,7 @@ private class PureJsonReader(private val input: String) {
             return result
         }
         while (true) {
-            result += readValue()
+            result += readValue(depth + 1)
             skipWhitespace()
             when (peek()) {
                 ',' -> index++
@@ -215,6 +221,10 @@ private class PureJsonReader(private val input: String) {
                 else -> throw IllegalArgumentException("Expected ',' or ']' at $index")
             }
         }
+    }
+
+    companion object {
+        private const val MAX_JSON_DEPTH = 64
     }
 
     private fun readString(): String {

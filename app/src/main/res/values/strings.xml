@@ -5,6 +5,7 @@
     <string name="subtype_en_us">English (LatKwat)</string>
     <string name="subtype_my_mm">Burmese Unicode (LatKwat)</string>
     <string name="subtype_ja_jp">Japanese (LatKwat)</string>
+    <string name="subtype_ko_kr">Korean (LatKwat)</string>
 
     <string name="setup_card_title">Set up LatKwat</string>
     <string name="setup_step_1_title">1. Enable LatKwat</string>
@@ -38,6 +39,8 @@
     <string name="lang_burmese_meta_fmt">မြန်မာ · my_MM · %1$s</string>
     <string name="lang_japanese_title">Japanese</string>
     <string name="lang_japanese_meta_fmt">日本語 · ja_JP · %1$s</string>
+    <string name="lang_korean_title">Korean</string>
+    <string name="lang_korean_meta_2bulsik">한국어 · ko_KR · 2-Bulsik</string>
     <string name="language_action_download">Download</string>
     <string name="language_action_delete">Delete</string>
 
@@ -54,6 +57,13 @@
     <string name="japanese_style_romaji_desc">Type Japanese using Roman letters (e.g. nihongo → にほんご / 日本語)</string>
     <string name="japanese_style_flick_title">12-Key (Flick)</string>
     <string name="japanese_style_flick_desc">Traditional Japanese kana keypad with directional flick gestures</string>
+    <string name="korean_settings_title">Korean Settings</string>
+    <string name="korean_settings_subtitle">한국어 · ko_KR</string>
+    <string name="korean_enable_title">Enable Korean</string>
+    <string name="korean_enable_desc">Include Korean (한국어) in Globe, Quick-Switch, and Change Keyboard</string>
+    <string name="korean_layout_label">Korean Layout</string>
+    <string name="korean_style_2bulsik_title">2-Bulsik (두벌식)</string>
+    <string name="korean_style_2bulsik_desc">Standard Korean QWERTY + Shift layout with Hangul Jamo composition</string>
     <string name="section_kanji_dictionary">Kanji Dictionary</string>
     <string name="kanji_pack_title">Mozc Kanji Pack</string>
     <string name="kanji_pack_meta">Offline Kana-to-Kanji conversion (~%1$d MB)</string>
@@ -108,6 +118,13 @@
     <string name="section_live_preview">Live Keyboard Preview</string>
     <string name="section_layout_sizing">Layout &amp; Sizing</string>
     <string name="show_key_borders_title">Show Key Borders</string>
+    <string name="key_depth_title">3D Keycap Style</string>
+    <string name="key_depth_desc">Render a flat bevel ledge with key-press depth</string>
+    <string name="key_corner_radius_label">Key Corner Radius</string>
+    <string name="key_spacing_label">Key Spacing</string>
+    <string name="key_spacing_tight">Tight</string>
+    <string name="key_spacing_normal">Normal</string>
+    <string name="key_spacing_spacious">Spacious</string>
     <string name="theme_label">Theme</string>
     <string name="theme_system">System</string>
     <string name="theme_dark">Dark</string>
@@ -134,11 +151,15 @@
 
     <string name="custom_theme_title">Custom Palette</string>
     <string name="custom_theme_slot_background">Background</string>
+    <string name="custom_theme_slot_candidate_strip">Candidate Strip Background</string>
     <string name="custom_theme_slot_key_color">Key Color</string>
     <string name="custom_theme_slot_modifier_key">Modifier Key Color</string>
     <string name="custom_theme_slot_key_text">Key Text</string>
     <string name="custom_theme_slot_hint_text">Hint Text</string>
-    <string name="custom_theme_slot_accent">Accent / Pressed</string>
+    <string name="custom_theme_slot_action_key_accent">Action Key Accent</string>
+    <string name="custom_theme_slot_key_press_highlight">Key Press Highlight</string>
+    <string name="color_picker_hue_label">Hue</string>
+    <string name="color_picker_swatches_label">Quick Swatches</string>
     <string name="custom_theme_reset">Reset to Default</string>
     <string name="custom_theme_dialog_title">Edit %1$s</string>
     <string name="custom_theme_hex_label">Hex Color (#RRGGBB)</string>
@@ -260,10 +281,38 @@
     <string name="custom_theme_blur_paused">System window blur is currently paused or unavailable; showing solid background.</string>
     <string name="custom_theme_image_dim_label">Image Dimming</string>
     <string name="custom_theme_blur_opacity_label">Backdrop Opacity</string>
-    <string name="key_button_size_label">Key Button Size</string>
-    <string name="key_button_size_normal">Normal</string>
-    <string name="key_button_size_small">Small</string>
+    <string name="custom_theme_sharing_title">Theme Sharing</string>
+    <string name="custom_theme_copy_code">Copy Theme Code</string>
+    <string name="custom_theme_import_code">Import Code</string>
+    <string name="custom_theme_export_json">Export JSON</string>
+    <string name="custom_theme_import_json">Import JSON</string>
+    <string name="custom_theme_clipboard_banner_title">Theme code detected in clipboard</string>
+    <string name="custom_theme_clipboard_banner_action">Import</string>
+    <string name="custom_theme_import_dialog_title">Import Theme Code</string>
+    <string name="custom_theme_import_code_label">Theme Code (LKTHEME1:…)</string>
+    <string name="custom_theme_import_clipboard_detected">Clipboard theme code detected and prefilled</string>
+    <string name="custom_theme_code_copied">Theme code copied to clipboard</string>
+    <string name="custom_theme_imported">Theme applied to Custom</string>
+    <string name="custom_theme_exported_json">Theme exported to JSON</string>
+    <string name="custom_theme_import_error_generic">Invalid or unsupported theme code or file</string>
+    <string name="custom_theme_export_error">Could not export theme JSON file</string>
     <string name="lang_coming_soon_badge">Coming Soon</string>
-    <string name="lang_korean_meta">Hangul 2-Set · 한국어</string>
     <string name="lang_chinese_meta">Pinyin · 中文</string>
+
+    <string name="clipboard_drawer_title">Clipboard</string>
+    <string name="clipboard_action_clear_unpinned">Clear Unpinned</string>
+    <string name="clipboard_action_close">Close</string>
+    <string name="clipboard_section_pinned">Pinned</string>
+    <string name="clipboard_section_recent">Recent</string>
+    <string name="clipboard_action_pin">Pin</string>
+    <string name="clipboard_action_unpin">Unpin</string>
+    <string name="clipboard_action_delete">Delete</string>
+    <string name="clipboard_empty_title">No recent clips</string>
+    <string name="clipboard_empty_subtitle">Copied non-sensitive text stays here for 1 hour unless pinned.</string>
+    <string name="clipboard_paused_title">Clipboard history is paused</string>
+    <string name="clipboard_paused_subtitle">Turn on Clipboard History in Settings to save copied text. Long-press the clipboard key to paste directly.</string>
+    <string name="clipboard_quick_paste_prefix">Paste: %1$s</string>
+    <string name="settings_clipboard_history_title">Clipboard History</string>
+    <string name="settings_clipboard_history_desc">Save copied non-sensitive text locally for 1 hour and show quick-paste chips</string>
+    <string name="settings_clipboard_history_disabled_desc">Capture is paused and unpinned recent clips are cleared (pinned items stay safe)</string>
 </resources>

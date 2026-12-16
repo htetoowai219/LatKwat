@@ -397,7 +397,7 @@ class LanguagePackManagerTest {
     }
 
     @Test
-    fun `DefaultCatalog includes Korean and Chinese Coming Soon teasers excluded from active downloads`() = runTest {
+    fun `DefaultCatalog marks Korean bundled active and keeps Chinese as Coming Soon`() = runTest {
         val root = tempFolder.newFolder("packs_teasers")
         val manager = DefaultLanguagePackManager(
             storage = LanguagePackStorage(root),
@@ -406,9 +406,10 @@ class LanguagePackManagerTest {
         val items = manager.items.value.associateBy { it.manifest.id }
         val ko = items["ko"]
         val zh = items["zh"]
-        assertTrue(ko?.manifest?.isComingSoon == true)
+        assertFalse(ko?.manifest?.isComingSoon == true)
+        assertEquals(LanguagePackSource.BUNDLED, ko?.manifest?.source)
+        assertEquals(LanguagePackStatus.Bundled, ko?.status)
         assertTrue(zh?.manifest?.isComingSoon == true)
-        assertEquals(LanguagePackStatus.ComingSoon, ko?.status)
         assertEquals(LanguagePackStatus.ComingSoon, zh?.status)
     }
 }

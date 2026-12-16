@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.ColorDrawable
+import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.StateListDrawable
 import android.text.TextUtils
 import android.util.TypedValue
@@ -12,19 +13,22 @@ import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.TextView
+import me.htetoowai.latkwat.R
 import kotlin.math.roundToInt
 
 /**
- * Flat `42dp` horizontally scrollable candidate bar shared between composing input
- * and future handwriting recognition results, with a transient status hint slot.
+ * Flat `42dp` horizontally scrollable candidate bar shared between composing input,
+ * handwriting recognition results, transient status hints, and an idle Quick-Paste chip.
  */
 class CandidateBarView(context: Context) : FrameLayout(context) {
 
     var onCandidateClicked: ((String) -> Unit)? = null
+    var onQuickPasteClicked: ((String) -> Unit)? = null
 
     private val density: Float = resources.displayMetrics.density
     private var theme: KeyboardTheme = KeyboardTheme.Dark
     private var currentCandidates: List<String> = emptyList()
+    private var quickPasteText: String? = null
     private var hintActive: Boolean = false
     private var hintDismissCallback: (() -> Unit)? = null
 
@@ -73,6 +77,15 @@ class CandidateBarView(context: Context) : FrameLayout(context) {
         rebuildChips()
     }
 
+    /** Surfaces or clears a single idle Quick-Paste chip shown when no candidates are active. */
+    fun setQuickPasteClip(text: String?) {
+        if (quickPasteText == text) return
+        quickPasteText = text
+        if (currentCandidates.isEmpty()) {
+            rebuildChips()
+        }
+    }
+
     fun showStatusHint(
         message: String,
         durationMs: Long = DEFAULT_HINT_DURATION_MS,
@@ -95,7 +108,7 @@ class CandidateBarView(context: Context) : FrameLayout(context) {
         if (theme == newTheme) return
         theme = newTheme
         applyThemeColors()
-        if (currentCandidates.isNotEmpty()) {
+        if (currentCandidates.isNotEmpty() || quickPasteText != null) {
             rebuildChips()
         }
     }
@@ -126,8 +139,17 @@ class CandidateBarView(context: Context) : FrameLayout(context) {
     private fun rebuildChips() {
         chipsRow.removeAllViews()
         scrollView.scrollTo(0, 0)
-        if (currentCandidates.isEmpty()) return
+        if (currentCandidates.isNotEmpty()) {
+            rebuildCandidateChips()
+        } else {
+            val quickPaste = quickPasteText
+            if (quickPaste != null) {
+                rebuildQuickPasteChip(quickPaste)
+            }
+        }
+    }
 
+    private fun rebuildCandidateChips() {
         val itemPadH = (12f * density).roundToInt()
         val itemPadV = (4f * density).roundToInt()
         val separatorPadH = (2f * density).roundToInt()
@@ -181,6 +203,64 @@ class CandidateBarView(context: Context) : FrameLayout(context) {
         }
     }
 
+    private fun rebuildQuickPasteChip(rawText: String) {
+        val preview = rawText.take(QUICK_PASTE_PREVIEW_MAX_CHARS).replace(WHITESPACE_REGEX, " ").trim()
+        val label = context.getString(R.string.clipboard_quick_paste_prefix, preview)
+        val padH = (12f * density).roundToInt()
+        val padV = (5f * density).roundToInt()
+        val vMargin = (5f * density).roundToInt()
+        val hMargin = (4f * density).roundToInt()
+        val maxChipWidth = (300f * density).roundToInt()
+
+        val chip = TextView(context).apply {
+            text = label
+            gravity = Gravity.CENTER_VERTICAL
+            maxLines = 1
+            isSingleLine = true
+            ellipsize = TextUtils.TruncateAt.END
+            maxWidth = maxChipWidth
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            setTextColor(theme.candidatePrimaryText)
+            setPadding(padH, padV, padH, padV)
+            background = createFlatQuickPasteBackground(theme)
+            isClickable = true
+            isFocusable = false
+            setOnClickListener {
+                onQuickPasteClicked?.invoke(rawText)
+            }
+        }
+        chipsRow.addView(
+            chip,
+            LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.MATCH_PARENT,
+            ).apply {
+                setMargins(hMargin, vMargin, hMargin, vMargin)
+            },
+        )
+    }
+
+    private fun createFlatQuickPasteBackground(currentTheme: KeyboardTheme): StateListDrawable {
+        val radius = currentTheme.keyCornerRadiusDp * density
+        val borderPx = (1f * density).roundToInt().coerceAtLeast(1)
+        val pressed = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = radius
+            setColor(currentTheme.keyPressedFill)
+            setStroke(borderPx, currentTheme.keyBorder)
+        }
+        val normal = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = radius
+            setColor(currentTheme.candidateChipFill)
+            setStroke(borderPx, currentTheme.keyBorder)
+        }
+        return StateListDrawable().apply {
+            addState(intArrayOf(android.R.attr.state_pressed), pressed)
+            addState(IntArray(0), normal)
+        }
+    }
+
     private fun createBorderlessHighlight(currentTheme: KeyboardTheme): StateListDrawable =
         StateListDrawable().apply {
             addState(intArrayOf(android.R.attr.state_pressed), ColorDrawable(currentTheme.keyPressedFill))
@@ -189,5 +269,7 @@ class CandidateBarView(context: Context) : FrameLayout(context) {
 
     private companion object {
         const val DEFAULT_HINT_DURATION_MS = 2_000L
+        const val QUICK_PASTE_PREVIEW_MAX_CHARS = 120
+        val WHITESPACE_REGEX = Regex("\\s+")
     }
 }

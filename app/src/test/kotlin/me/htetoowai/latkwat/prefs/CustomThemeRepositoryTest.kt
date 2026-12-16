@@ -50,10 +50,14 @@ class CustomThemeRepositoryTest {
         assertEquals(CustomThemeColors.Default, repo1.customColorsFlow.first())
 
         repo1.updateColor(CustomThemeColorSlot.BACKGROUND, 0xFF102030.toInt())
-        repo1.updateColor(CustomThemeColorSlot.ACCENT_COLOR, 0xFFE53935.toInt())
+        repo1.updateColor(CustomThemeColorSlot.CANDIDATE_STRIP_BACKGROUND, 0xFF14181F.toInt())
+        repo1.updateColor(CustomThemeColorSlot.ACTION_KEY_ACCENT, 0xFFE53935.toInt())
+        repo1.updateColor(CustomThemeColorSlot.KEY_PRESS_HIGHLIGHT, 0xFF22C55E.toInt())
         val updated = repo1.customColorsFlow.first()
         assertEquals(0xFF102030.toInt(), updated.background)
-        assertEquals(0xFFE53935.toInt(), updated.accentColor)
+        assertEquals(0xFF14181F.toInt(), updated.candidateStripBackground)
+        assertEquals(0xFFE53935.toInt(), updated.actionKeyAccent)
+        assertEquals(0xFF22C55E.toInt(), updated.keyPressHighlight)
         assertEquals(CustomThemeColors.DEFAULT_KEY_COLOR, updated.keyColor)
 
         job1.cancelAndJoin()
@@ -66,7 +70,9 @@ class CustomThemeRepositoryTest {
         val repo2 = DataStoreCustomThemeRepository(dataStore2)
         val reloaded = repo2.customColorsFlow.first()
         assertEquals(0xFF102030.toInt(), reloaded.background)
-        assertEquals(0xFFE53935.toInt(), reloaded.accentColor)
+        assertEquals(0xFF14181F.toInt(), reloaded.candidateStripBackground)
+        assertEquals(0xFFE53935.toInt(), reloaded.actionKeyAccent)
+        assertEquals(0xFF22C55E.toInt(), reloaded.keyPressHighlight)
 
         repo2.resetToDefault()
         assertEquals(CustomThemeColors.Default, repo2.customColorsFlow.first())
@@ -74,22 +80,25 @@ class CustomThemeRepositoryTest {
     }
 
     @Test
-    fun `KeyboardTheme fromCustom maps all tokens and computes background luminance`() {
+    fun `KeyboardTheme fromCustom maps all 9 tokens and computes background luminance`() {
         val custom = CustomThemeColors(
             background = 0xFFF5F7FA.toInt(),
+            candidateStripBackground = 0xFFE8EEF5.toInt(),
             keyColor = 0xFFFFFFFF.toInt(),
             modifierKeyColor = 0xFFE2E6EE.toInt(),
             keyText = 0xFF1E232A.toInt(),
             hintText = 0xFF6B7280.toInt(),
-            accentColor = 0xFF2563EB.toInt(),
+            actionKeyAccent = 0xFF2563EB.toInt(),
+            keyPressHighlight = 0xFF0EA5E9.toInt(),
         )
-        val theme = KeyboardTheme.fromCustom(custom)
+        val theme = KeyboardTheme.fromCustom(custom, keyCornerRadiusDp = 10)
 
         assertEquals(custom.background, theme.background)
+        assertEquals(custom.candidateStripBackground, theme.candidateStripBackground)
         assertEquals(custom.keyColor, theme.keyFill)
-        assertEquals(custom.accentColor, theme.keyPressedFill)
+        assertEquals(custom.keyPressHighlight, theme.keyPressedFill)
         assertEquals(custom.modifierKeyColor, theme.modifierKeyFill)
-        assertEquals(custom.accentColor, theme.enterKeyFill)
+        assertEquals(custom.actionKeyAccent, theme.enterKeyFill)
         assertEquals(custom.keyText, theme.keyText)
         assertEquals(custom.hintText, theme.hintText)
         assertEquals(custom.keyText, theme.numberBarText)
@@ -98,8 +107,9 @@ class CustomThemeRepositoryTest {
         assertEquals(custom.keyText, theme.candidatePrimaryText)
         assertEquals(custom.hintText, theme.wordmarkText)
         assertEquals(custom.modifierKeyColor, theme.popupBackground)
-        assertEquals(custom.accentColor, theme.popupHighlight)
-        assertEquals(custom.accentColor, theme.popupBorder)
+        assertEquals(custom.actionKeyAccent, theme.popupHighlight)
+        assertEquals(custom.actionKeyAccent, theme.popupBorder)
+        assertEquals(10f, theme.keyCornerRadiusDp, 0.001f)
 
         assertTrue(theme.isLightBackground())
         assertTrue(KeyboardTheme.Light.isLightBackground())
@@ -211,7 +221,7 @@ class CustomThemeRepositoryTest {
     }
 
     @Test
-    fun `DataStoreCustomThemeRepository persists KEY_BORDER backdrop image blur dim opacity and button size`() = runBlocking {
+    fun `DataStoreCustomThemeRepository persists KEY_BORDER, cornerRadius, keyDepth, backdrop, spacing, and migrates legacy v0_5_1 keys`() = runBlocking {
         val prefsFile = tempFolder.newFile("custom_backdrop.preferences_pb").apply { delete() }
 
         val job1 = SupervisorJob()
@@ -222,14 +232,18 @@ class CustomThemeRepositoryTest {
         val repo1 = DataStoreCustomThemeRepository(ds1)
         assertEquals(CustomThemeColors.DEFAULT_KEY_BORDER, repo1.customColorsFlow.first().keyBorder)
         assertEquals(CustomThemeBackdropConfig.Default, repo1.customBackdropConfigFlow.first())
-        assertEquals(KeyButtonSizePreset.NORMAL, repo1.keyButtonSizePresetFlow.first())
+        assertEquals(KeySpacingPreset.NORMAL, repo1.keySpacingPresetFlow.first())
+        assertEquals(KeyCornerRadius.DEFAULT_DP, repo1.keyCornerRadiusDpFlow.first())
+        assertFalse(repo1.keyDepthEnabledFlow.first())
 
         repo1.updateColor(CustomThemeColorSlot.KEY_BORDER, 0xFF336699.toInt())
         repo1.updateBackdropImagePath("/tmp/themes/custom_bg_1.jpg")
         repo1.updateCustomBlurEnabled(true)
         repo1.updateCustomImageDimPercent(60)
         repo1.updateCustomBlurOpacityPercent(80)
-        repo1.updateKeyButtonSizePreset(KeyButtonSizePreset.SMALL)
+        repo1.updateKeySpacingPreset(KeySpacingPreset.SPACIOUS)
+        repo1.updateKeyCornerRadiusDp(20) // clamped to 12
+        repo1.updateKeyDepthEnabled(true)
         job1.cancelAndJoin()
 
         val job2 = SupervisorJob()
@@ -248,13 +262,66 @@ class CustomThemeRepositoryTest {
             ),
             repo2.customBackdropConfigFlow.first(),
         )
-        assertEquals(KeyButtonSizePreset.SMALL, repo2.keyButtonSizePresetFlow.first())
+        assertEquals(KeySpacingPreset.SPACIOUS, repo2.keySpacingPresetFlow.first())
+        assertEquals(KeyCornerRadius.MAX_DP, repo2.keyCornerRadiusDpFlow.first())
+        assertTrue(repo2.keyDepthEnabledFlow.first())
 
         repo2.resetToDefault()
         assertEquals(CustomThemeColors.Default, repo2.customColorsFlow.first())
         assertEquals(CustomThemeBackdropConfig.Default, repo2.customBackdropConfigFlow.first())
-        // Key button size lives in Layout & Sizing so custom palette reset preserves it.
-        assertEquals(KeyButtonSizePreset.SMALL, repo2.keyButtonSizePresetFlow.first())
+        // Layout & Sizing settings remain preserved across custom color reset.
+        assertEquals(KeySpacingPreset.SPACIOUS, repo2.keySpacingPresetFlow.first())
+        assertEquals(KeyCornerRadius.MAX_DP, repo2.keyCornerRadiusDpFlow.first())
+        assertTrue(repo2.keyDepthEnabledFlow.first())
+
+        // Verify applyImportedTheme updates palette + layout scalars while leaving local image path untouched
+        repo2.updateBackdropImagePath("/tmp/themes/local_photo.jpg")
+        val imported = SharedThemePayload(
+            colors = CustomThemeColors(
+                background = 0xFF10141A.toInt(),
+                candidateStripBackground = 0xFF18202A.toInt(),
+                actionKeyAccent = 0xFF14B8A6.toInt(),
+                keyPressHighlight = 0xFF38BDF8.toInt(),
+            ),
+            keyCornerRadiusDp = 4,
+            keySpacing = KeySpacingPreset.TIGHT,
+            keyDepthEnabled = true,
+            showKeyBorders = false,
+            blurEnabled = true,
+            imageDimPercent = 45,
+            blurOpacityPercent = 65,
+        )
+        repo2.applyImportedTheme(imported)
+        assertEquals(imported.colors, repo2.customColorsFlow.first())
+        assertEquals(4, repo2.keyCornerRadiusDpFlow.first())
+        assertEquals(KeySpacingPreset.TIGHT, repo2.keySpacingPresetFlow.first())
+        assertTrue(repo2.keyDepthEnabledFlow.first())
+        assertFalse(repo2.showKeyBordersFlow.first())
+        assertEquals("/tmp/themes/local_photo.jpg", repo2.customBackdropConfigFlow.first().imagePath)
+        assertEquals(45, repo2.customBackdropConfigFlow.first().imageDimPercent)
+        assertEquals(65, repo2.customBackdropConfigFlow.first().blurOpacityPercent)
         job2.cancelAndJoin()
+
+        // Verify legacy v0.5.1 migration: KEY_ACCENT_COLOR + KEY_BUTTON_SIZE_PRESET ("SMALL" -> SPACIOUS)
+        val legacyFile = tempFolder.newFile("legacy_v051.preferences_pb").apply { delete() }
+        val legacyJob = SupervisorJob()
+        val legacyDs = PreferenceDataStoreFactory.create(
+            scope = CoroutineScope(Dispatchers.IO + legacyJob),
+            produceFile = { legacyFile },
+        )
+        legacyDs.edit { prefs ->
+            prefs[DataStoreCustomThemeRepository.KEY_ACCENT_COLOR] = 0xFFEF4444.toInt()
+            prefs[DataStoreCustomThemeRepository.KEY_BUTTON_SIZE_PRESET] = "SMALL"
+        }
+        val legacyRepo = DataStoreCustomThemeRepository(legacyDs)
+        val migratedColors = legacyRepo.customColorsFlow.first()
+        assertEquals(0xFFEF4444.toInt(), migratedColors.actionKeyAccent)
+        assertEquals(0xFFEF4444.toInt(), migratedColors.keyPressHighlight)
+        assertEquals(KeySpacingPreset.SPACIOUS, legacyRepo.keySpacingPresetFlow.first())
+        legacyRepo.updateColor(CustomThemeColorSlot.KEY_PRESS_HIGHLIGHT, 0xFF10B981.toInt())
+        val partiallyOverridden = legacyRepo.customColorsFlow.first()
+        assertEquals(0xFFEF4444.toInt(), partiallyOverridden.actionKeyAccent)
+        assertEquals(0xFF10B981.toInt(), partiallyOverridden.keyPressHighlight)
+        legacyJob.cancelAndJoin()
     }
 }

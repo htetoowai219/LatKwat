@@ -8,7 +8,8 @@ import me.htetoowai.latkwat.core.KeyType
 import me.htetoowai.latkwat.prefs.CustomThemeBackdropConfig
 import me.htetoowai.latkwat.prefs.CustomThemeColors
 import me.htetoowai.latkwat.prefs.ImePreferences
-import me.htetoowai.latkwat.prefs.KeyButtonSizePreset
+import me.htetoowai.latkwat.prefs.KeyCornerRadius
+import me.htetoowai.latkwat.prefs.KeySpacingPreset
 import me.htetoowai.latkwat.prefs.SharedPreferencesImePreferences
 import me.htetoowai.latkwat.prefs.ThemeMode
 import org.junit.Assert.assertEquals
@@ -163,9 +164,47 @@ class KeyboardThemeAndPaddingTest {
             KeyboardTheme.dimOverlayColor(customColors.background, dimPercent = 50),
         )
 
-        // KeyButtonSizePreset NORMAL vs SMALL gaps
-        assertTrue(KeyButtonSizePreset.SMALL.horizontalGapDp > KeyButtonSizePreset.NORMAL.horizontalGapDp)
-        assertTrue(KeyButtonSizePreset.SMALL.verticalGapDp > KeyButtonSizePreset.NORMAL.verticalGapDp)
+        // KeySpacingPreset TIGHT < NORMAL < SPACIOUS gaps, plus legacy SMALL migration
+        assertTrue(KeySpacingPreset.TIGHT.horizontalGapDp < KeySpacingPreset.NORMAL.horizontalGapDp)
+        assertTrue(KeySpacingPreset.NORMAL.horizontalGapDp < KeySpacingPreset.SPACIOUS.horizontalGapDp)
+        assertTrue(KeySpacingPreset.TIGHT.verticalGapDp < KeySpacingPreset.NORMAL.verticalGapDp)
+        assertTrue(KeySpacingPreset.NORMAL.verticalGapDp < KeySpacingPreset.SPACIOUS.verticalGapDp)
+        assertEquals(KeySpacingPreset.SPACIOUS, KeySpacingPreset.fromStored(null, legacySizePreset = "SMALL"))
+        assertEquals(KeySpacingPreset.NORMAL, KeySpacingPreset.fromStored(null, legacySizePreset = "NORMAL"))
+
+        // Derive bevel ledge color for opaque, near-black, and translucent Frosted keys
+        assertEquals(0x470F172A, KeyboardTheme.deriveKeyBevelColor(0x24FFFFFF))
+        assertEquals(0xFF1E2228.toInt(), KeyboardTheme.deriveKeyBevelColor(0xFF000000.toInt()))
+        assertEquals(0xFF1E2228.toInt(), KeyboardTheme.deriveKeyBevelColor(0xFF101214.toInt()))
+        val darkenedGray = KeyboardTheme.deriveKeyBevelColor(0xFF646464.toInt())
+        assertEquals(0xFF3E3E3E.toInt(), darkenedGray)
+
+        // Candidate strip stays transparent on seamless backdrop/blur when uncustomized, but shows custom override
+        val seamlessBlurCustom = KeyboardTheme.fromCustom(
+            custom = CustomThemeColors(
+                background = 0xFF20242A.toInt(),
+                candidateStripBackground = 0xFF20242A.toInt(),
+            ),
+            backdropConfig = noImageBlur,
+            sdkInt = 31,
+            isCrossWindowBlurEnabled = true,
+            keyCornerRadiusDp = 11,
+        )
+        assertEquals(0x00000000, seamlessBlurCustom.candidateStripBackground)
+        assertEquals(11f, seamlessBlurCustom.keyCornerRadiusDp, 0.001f)
+
+        val distinctStripCustom = KeyboardTheme.fromCustom(
+            custom = CustomThemeColors(
+                background = 0xFF20242A.toInt(),
+                candidateStripBackground = 0xFF334155.toInt(),
+            ),
+            backdropConfig = noImageBlur,
+            sdkInt = 31,
+            isCrossWindowBlurEnabled = true,
+            keyCornerRadiusDp = 2, // clamps to 4dp
+        )
+        assertEquals(0xFF334155.toInt(), distinctStripCustom.candidateStripBackground)
+        assertEquals(KeyCornerRadius.MIN_DP.toFloat(), distinctStripCustom.keyCornerRadiusDp, 0.001f)
 
         // Single-layout disabled SWITCH_LAYOUT renders full alpha while other disabled keys dim
         val singleLayoutBtn = KeySpec(
@@ -304,6 +343,11 @@ class KeyboardThemeAndPaddingTest {
         assertFalse(prefs.autoCapitalizeEnabled)
         assertTrue(SharedPreferencesImePreferences.KEY_AUTO_CAPITALIZE_ENABLED in changedKeys)
         assertTrue(prefs.hasPriorUserPrefs())
+
+        assertTrue(prefs.clipboardHistoryEnabled)
+        prefs.clipboardHistoryEnabled = false
+        assertFalse(prefs.clipboardHistoryEnabled)
+        assertTrue(SharedPreferencesImePreferences.KEY_CLIPBOARD_HISTORY_ENABLED in changedKeys)
 
         prefs.unregisterListener(listener)
     }

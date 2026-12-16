@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.selection.toggleable
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -38,8 +37,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.ClipOp
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
@@ -55,9 +62,12 @@ import me.htetoowai.latkwat.prefs.CustomThemeBackdropConfig
 import me.htetoowai.latkwat.prefs.CustomThemeColorSlot
 import me.htetoowai.latkwat.prefs.CustomThemeColors
 import me.htetoowai.latkwat.prefs.HexColorCodec
-import me.htetoowai.latkwat.prefs.KeyButtonSizePreset
 import me.htetoowai.latkwat.prefs.KeyFontSize
+import me.htetoowai.latkwat.prefs.KeySpacingPreset
 import me.htetoowai.latkwat.prefs.KeyboardHeightPreset
+import me.htetoowai.latkwat.prefs.ThemeImportError
+import me.htetoowai.latkwat.prefs.ThemeImportResult
+import me.htetoowai.latkwat.prefs.ThemeShareCodec
 import me.htetoowai.latkwat.ui.KeyboardTheme
 
 enum class PreviewBackdropTone {
@@ -65,37 +75,20 @@ enum class PreviewBackdropTone {
     LIGHT,
 }
 
-private val CuratedSwatches: List<Int> = listOf(
-    0xFF1C1F24.toInt(),
-    0xFF2E333B.toInt(),
-    0xFF24282F.toInt(),
-    0xFFF3F5F8.toInt(),
-    0xFFFFFFFF.toInt(),
-    0xFF141619.toInt(),
-    0xFF3B5B78.toInt(),
-    0xFF9BB5CE.toInt(),
-    0xFF5E81AC.toInt(),
-    0xFF0D9488.toInt(),
-    0xFFF59E0B.toInt(),
-    0xFFEF4444.toInt(),
-    0xFFEC4899.toInt(),
-    0xFF8B5CF6.toInt(),
-    0xFF6B7280.toInt(),
-    0xFF9AA2AE.toInt(),
-)
-
 private fun slotLabelRes(slot: CustomThemeColorSlot): Int =
     when (slot) {
         CustomThemeColorSlot.BACKGROUND -> R.string.custom_theme_slot_background
+        CustomThemeColorSlot.CANDIDATE_STRIP_BACKGROUND -> R.string.custom_theme_slot_candidate_strip
         CustomThemeColorSlot.KEY_COLOR -> R.string.custom_theme_slot_key_color
         CustomThemeColorSlot.MODIFIER_KEY_COLOR -> R.string.custom_theme_slot_modifier_key
         CustomThemeColorSlot.KEY_BORDER -> R.string.custom_theme_slot_key_border
         CustomThemeColorSlot.KEY_TEXT -> R.string.custom_theme_slot_key_text
         CustomThemeColorSlot.HINT_TEXT -> R.string.custom_theme_slot_hint_text
-        CustomThemeColorSlot.ACCENT_COLOR -> R.string.custom_theme_slot_accent
+        CustomThemeColorSlot.ACTION_KEY_ACCENT -> R.string.custom_theme_slot_action_key_accent
+        CustomThemeColorSlot.KEY_PRESS_HIGHLIGHT -> R.string.custom_theme_slot_key_press_highlight
     }
 
-/** Inline custom theme editor exposing the 7 color slots, background image picker, blur toggle, and reset button. */
+/** Inline custom theme editor exposing the 9 color slots, background image picker, blur toggle, and reset button. */
 @Composable
 fun CustomThemeEditor(
     colors: CustomThemeColors,
@@ -108,9 +101,18 @@ fun CustomThemeEditor(
     onBlurEnabledChanged: (Boolean) -> Unit = {},
     onImageDimPercentChanged: (Int) -> Unit = {},
     onBlurOpacityPercentChanged: (Int) -> Unit = {},
+    onCopyThemeCode: () -> Unit = {},
+    onImportThemeCode: (String) -> ThemeImportResult = {
+        ThemeImportResult.Error(ThemeImportError.EMPTY_INPUT, "Import unavailable")
+    },
+    onRefreshClipboardCode: () -> String? = { null },
+    onExportThemeJson: () -> Unit = {},
+    onImportThemeJson: () -> Unit = {},
     onResetCustomTheme: () -> Unit,
 ) {
     var editingSlot by rememberSaveable { mutableStateOf<CustomThemeColorSlot?>(null) }
+    var showImportCodeDialog by rememberSaveable { mutableStateOf(false) }
+    var importCodePrefill by rememberSaveable { mutableStateOf<String?>(null) }
 
     Column(
         modifier = Modifier
@@ -288,6 +290,81 @@ fun CustomThemeEditor(
             }
         }
 
+        HorizontalDivider(
+            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+            modifier = Modifier.padding(horizontal = 16.dp),
+        )
+
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 4.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(
+                text = stringResource(R.string.custom_theme_sharing_title),
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                OutlinedButton(
+                    onClick = onCopyThemeCode,
+                    shape = RoundedCornerShape(10.dp),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Text(
+                        text = stringResource(R.string.custom_theme_copy_code),
+                        maxLines = 1,
+                    )
+                }
+                OutlinedButton(
+                    onClick = {
+                        importCodePrefill = onRefreshClipboardCode()
+                        showImportCodeDialog = true
+                    },
+                    shape = RoundedCornerShape(10.dp),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Text(
+                        text = stringResource(R.string.custom_theme_import_code),
+                        maxLines = 1,
+                    )
+                }
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                OutlinedButton(
+                    onClick = onExportThemeJson,
+                    shape = RoundedCornerShape(10.dp),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Text(
+                        text = stringResource(R.string.custom_theme_export_json),
+                        maxLines = 1,
+                    )
+                }
+                OutlinedButton(
+                    onClick = onImportThemeJson,
+                    shape = RoundedCornerShape(10.dp),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Text(
+                        text = stringResource(R.string.custom_theme_import_json),
+                        maxLines = 1,
+                    )
+                }
+            }
+        }
+
         OutlinedButton(
             onClick = onResetCustomTheme,
             shape = RoundedCornerShape(12.dp),
@@ -301,7 +378,7 @@ fun CustomThemeEditor(
     }
 
     editingSlot?.let { slot ->
-        ColorPickerDialog(
+        ColorPickerBottomSheet(
             slotLabel = stringResource(slotLabelRes(slot)),
             initialColor = colors.colorFor(slot),
             onDismiss = { editingSlot = null },
@@ -311,6 +388,96 @@ fun CustomThemeEditor(
             },
         )
     }
+
+    if (showImportCodeDialog) {
+        val prefill = importCodePrefill
+        ImportThemeCodeDialog(
+            initialCode = prefill.orEmpty(),
+            prefilledFromClipboard = prefill != null,
+            onDismiss = {
+                showImportCodeDialog = false
+                importCodePrefill = null
+            },
+            onImport = { rawCode ->
+                val result = onImportThemeCode(rawCode)
+                if (result is ThemeImportResult.Success) {
+                    showImportCodeDialog = false
+                    importCodePrefill = null
+                }
+                result
+            },
+        )
+    }
+}
+
+@Composable
+private fun ImportThemeCodeDialog(
+    initialCode: String,
+    prefilledFromClipboard: Boolean,
+    onDismiss: () -> Unit,
+    onImport: (String) -> ThemeImportResult,
+) {
+    var codeInput by rememberSaveable(initialCode) { mutableStateOf(initialCode) }
+    var errorMessage by rememberSaveable { mutableStateOf<String?>(null) }
+    val genericErrorText = stringResource(R.string.custom_theme_import_error_generic)
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+        tonalElevation = 0.dp,
+        title = {
+            Text(text = stringResource(R.string.custom_theme_import_dialog_title))
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (prefilledFromClipboard) {
+                    Text(
+                        text = stringResource(R.string.custom_theme_import_clipboard_detected),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
+                OutlinedTextField(
+                    value = codeInput,
+                    onValueChange = { next ->
+                        codeInput = next
+                        errorMessage = null
+                    },
+                    label = { Text(text = stringResource(R.string.custom_theme_import_code_label)) },
+                    isError = errorMessage != null,
+                    supportingText = errorMessage?.let { msg -> { Text(text = msg) } },
+                    maxLines = 4,
+                    textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(text = stringResource(R.string.action_cancel))
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    val trimmed = codeInput.trim()
+                    val previewValidation = ThemeShareCodec.decodeShareCode(trimmed)
+                    if (previewValidation is ThemeImportResult.Error) {
+                        errorMessage = previewValidation.detail.ifBlank { genericErrorText }
+                    } else {
+                        val applyResult = onImport(trimmed)
+                        if (applyResult is ThemeImportResult.Error) {
+                            errorMessage = applyResult.detail.ifBlank { genericErrorText }
+                        }
+                    }
+                },
+                enabled = codeInput.isNotBlank(),
+                shape = RoundedCornerShape(10.dp),
+            ) {
+                Text(text = stringResource(R.string.action_apply))
+            }
+        },
+    )
 }
 
 @Composable
@@ -360,14 +527,15 @@ private fun CustomBackdropPercentSlider(
     }
 }
 
-/** Miniature live IME surface previewing [KeyboardTheme], height, size preset, key font scale, borders, and backdrop. */
+/** Miniature live IME surface previewing [KeyboardTheme], height, spacing, corner radius, borders, 3D depth, and backdrop. */
 @Composable
 fun KeyboardThemePreview(
     theme: KeyboardTheme,
     keyboardHeightPreset: KeyboardHeightPreset = KeyboardHeightPreset.NORMAL,
     keyFontSizePercent: Int = KeyFontSize.DEFAULT_PERCENT,
-    keyButtonSizePreset: KeyButtonSizePreset = KeyButtonSizePreset.NORMAL,
+    keySpacingPreset: KeySpacingPreset = KeySpacingPreset.NORMAL,
     showKeyBorders: Boolean = true,
+    keyDepthEnabled: Boolean = false,
     bottomPaddingDp: Int = 0,
     isFrosted: Boolean = false,
     previewBackdropTone: PreviewBackdropTone = PreviewBackdropTone.DARK,
@@ -381,12 +549,14 @@ fun KeyboardThemePreview(
         KeyboardHeightPreset.NORMAL -> 28.dp
         KeyboardHeightPreset.TALL -> 32.dp
     }
-    val keyGap = when (keyButtonSizePreset) {
-        KeyButtonSizePreset.NORMAL -> 3.dp
-        KeyButtonSizePreset.SMALL -> 5.dp
+    val keyGap = when (keySpacingPreset) {
+        KeySpacingPreset.TIGHT -> 2.dp
+        KeySpacingPreset.NORMAL -> 3.dp
+        KeySpacingPreset.SPACIOUS -> 5.dp
     }
     val extraBottomPreviewPadding = (bottomPaddingDp.coerceIn(0, 48) * 0.45f).dp
     val borderStroke = if (showKeyBorders) BorderStroke(1.dp, Color(theme.keyBorder)) else null
+    val cornerRadiusDp = theme.keyCornerRadiusDp
 
     val keyboardCard: @Composable (Modifier) -> Unit = { surfaceModifier ->
         Surface(
@@ -419,22 +589,13 @@ fun KeyboardThemePreview(
                     )
                 }
 
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(
-                            start = 8.dp,
-                            top = 8.dp,
-                            end = 8.dp,
-                            bottom = 8.dp + extraBottomPreviewPadding,
-                        ),
-                    verticalArrangement = Arrangement.spacedBy(keyGap + 1.dp),
-                ) {
-                    // Borderless top strip with `|` separated candidates (and no strip divider below)
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    // Top candidate strip reflecting theme.candidateStripBackground
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 4.dp, vertical = 2.dp),
+                            .background(Color(theme.candidateStripBackground))
+                            .padding(horizontal = 12.dp, vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
@@ -466,108 +627,143 @@ fun KeyboardThemePreview(
                         )
                     }
 
-                    // Row 1: regular character keys + pressed sample showing accentColor
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(keyGap),
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(
+                                start = 8.dp,
+                                top = 6.dp,
+                                end = 8.dp,
+                                bottom = 8.dp + extraBottomPreviewPadding,
+                            ),
+                        verticalArrangement = Arrangement.spacedBy(keyGap + 1.dp),
                     ) {
-                        val row1 = listOf("q" to "1", "w" to "2", "e" to "3", "r" to "4", "t" to "5")
-                        row1.forEachIndexed { idx, (label, hint) ->
-                            val keyFill = if (idx == 2) theme.keyPressedFill else theme.keyFill
+                        // Row 1: regular character keys + pressed sample showing keyPressHighlight + press shift
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(keyGap),
+                        ) {
+                            val row1 = listOf("q" to "1", "w" to "2", "e" to "3", "r" to "4", "t" to "5")
+                            row1.forEachIndexed { idx, (label, hint) ->
+                                val isPressedSample = idx == 2
+                                val keyFill = if (isPressedSample) theme.keyPressedFill else theme.keyFill
+                                PreviewKey(
+                                    label = label,
+                                    hint = hint,
+                                    fill = Color(keyFill),
+                                    bevelColor = Color(KeyboardTheme.deriveKeyBevelColor(theme.keyFill)),
+                                    textColor = Color(theme.keyText),
+                                    hintColor = Color(theme.hintText),
+                                    fontScale = fontScale,
+                                    keyHeight = keyHeight,
+                                    cornerRadiusDp = cornerRadiusDp,
+                                    borderStroke = borderStroke,
+                                    keyDepthEnabled = keyDepthEnabled,
+                                    isPressedSample = isPressedSample,
+                                    modifier = Modifier.weight(1f),
+                                )
+                            }
+                        }
+
+                        // Row 2: modifier + alpha keys + backspace
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(keyGap),
+                        ) {
                             PreviewKey(
-                                label = label,
-                                hint = hint,
-                                fill = Color(keyFill),
+                                label = "⇧",
+                                hint = null,
+                                fill = Color(theme.modifierKeyFill),
+                                bevelColor = Color(KeyboardTheme.deriveKeyBevelColor(theme.modifierKeyFill)),
                                 textColor = Color(theme.keyText),
                                 hintColor = Color(theme.hintText),
                                 fontScale = fontScale,
                                 keyHeight = keyHeight,
+                                cornerRadiusDp = cornerRadiusDp,
                                 borderStroke = borderStroke,
-                                modifier = Modifier.weight(1f),
+                                keyDepthEnabled = keyDepthEnabled,
+                                modifier = Modifier.weight(1.25f),
+                            )
+                            listOf("a" to "@", "s" to "#", "d" to "$").forEach { (label, hint) ->
+                                PreviewKey(
+                                    label = label,
+                                    hint = hint,
+                                    fill = Color(theme.keyFill),
+                                    bevelColor = Color(KeyboardTheme.deriveKeyBevelColor(theme.keyFill)),
+                                    textColor = Color(theme.keyText),
+                                    hintColor = Color(theme.hintText),
+                                    fontScale = fontScale,
+                                    keyHeight = keyHeight,
+                                    cornerRadiusDp = cornerRadiusDp,
+                                    borderStroke = borderStroke,
+                                    keyDepthEnabled = keyDepthEnabled,
+                                    modifier = Modifier.weight(1f),
+                                )
+                            }
+                            PreviewKey(
+                                label = "⌫",
+                                hint = null,
+                                fill = Color(theme.modifierKeyFill),
+                                bevelColor = Color(KeyboardTheme.deriveKeyBevelColor(theme.modifierKeyFill)),
+                                textColor = Color(theme.keyText),
+                                hintColor = Color(theme.hintText),
+                                fontScale = fontScale,
+                                keyHeight = keyHeight,
+                                cornerRadiusDp = cornerRadiusDp,
+                                borderStroke = borderStroke,
+                                keyDepthEnabled = keyDepthEnabled,
+                                modifier = Modifier.weight(1.25f),
                             )
                         }
-                    }
 
-                    // Row 2: modifier + alpha keys + backspace
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(keyGap),
-                    ) {
-                        PreviewKey(
-                            label = "⇧",
-                            hint = null,
-                            fill = Color(theme.modifierKeyFill),
-                            textColor = Color(theme.keyText),
-                            hintColor = Color(theme.hintText),
-                            fontScale = fontScale,
-                            keyHeight = keyHeight,
-                            borderStroke = borderStroke,
-                            modifier = Modifier.weight(1.25f),
-                        )
-                        listOf("a" to "@", "s" to "#", "d" to "$").forEach { (label, hint) ->
+                        // Row 3: bottom row with modifier, spacebar, and action accent enter key
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(keyGap),
+                        ) {
                             PreviewKey(
-                                label = label,
-                                hint = hint,
+                                label = "123",
+                                hint = null,
+                                fill = Color(theme.modifierKeyFill),
+                                bevelColor = Color(KeyboardTheme.deriveKeyBevelColor(theme.modifierKeyFill)),
+                                textColor = Color(theme.keyText),
+                                hintColor = Color(theme.hintText),
+                                fontScale = fontScale,
+                                keyHeight = keyHeight,
+                                cornerRadiusDp = cornerRadiusDp,
+                                borderStroke = borderStroke,
+                                keyDepthEnabled = keyDepthEnabled,
+                                modifier = Modifier.weight(1.4f),
+                            )
+                            PreviewKey(
+                                label = stringResource(R.string.lang_english_title),
+                                hint = null,
                                 fill = Color(theme.keyFill),
+                                bevelColor = Color(KeyboardTheme.deriveKeyBevelColor(theme.keyFill)),
                                 textColor = Color(theme.keyText),
                                 hintColor = Color(theme.hintText),
                                 fontScale = fontScale,
                                 keyHeight = keyHeight,
+                                cornerRadiusDp = cornerRadiusDp,
                                 borderStroke = borderStroke,
-                                modifier = Modifier.weight(1f),
+                                keyDepthEnabled = keyDepthEnabled,
+                                modifier = Modifier.weight(3.2f),
+                            )
+                            PreviewKey(
+                                label = "↵",
+                                hint = null,
+                                fill = Color(theme.enterKeyFill),
+                                bevelColor = Color(KeyboardTheme.deriveKeyBevelColor(theme.enterKeyFill)),
+                                textColor = Color(theme.keyText),
+                                hintColor = Color(theme.hintText),
+                                fontScale = fontScale,
+                                keyHeight = keyHeight,
+                                cornerRadiusDp = cornerRadiusDp,
+                                borderStroke = borderStroke,
+                                keyDepthEnabled = keyDepthEnabled,
+                                modifier = Modifier.weight(1.4f),
                             )
                         }
-                        PreviewKey(
-                            label = "⌫",
-                            hint = null,
-                            fill = Color(theme.modifierKeyFill),
-                            textColor = Color(theme.keyText),
-                            hintColor = Color(theme.hintText),
-                            fontScale = fontScale,
-                            keyHeight = keyHeight,
-                            borderStroke = borderStroke,
-                            modifier = Modifier.weight(1.25f),
-                        )
-                    }
-
-                    // Row 3: bottom row with modifier, spacebar, and accent enter key
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(keyGap),
-                    ) {
-                        PreviewKey(
-                            label = "123",
-                            hint = null,
-                            fill = Color(theme.modifierKeyFill),
-                            textColor = Color(theme.keyText),
-                            hintColor = Color(theme.hintText),
-                            fontScale = fontScale,
-                            keyHeight = keyHeight,
-                            borderStroke = borderStroke,
-                            modifier = Modifier.weight(1.4f),
-                        )
-                        PreviewKey(
-                            label = stringResource(R.string.lang_english_title),
-                            hint = null,
-                            fill = Color(theme.keyFill),
-                            textColor = Color(theme.keyText),
-                            hintColor = Color(theme.hintText),
-                            fontScale = fontScale,
-                            keyHeight = keyHeight,
-                            borderStroke = borderStroke,
-                            modifier = Modifier.weight(3.2f),
-                        )
-                        PreviewKey(
-                            label = "↵",
-                            hint = null,
-                            fill = Color(theme.enterKeyFill),
-                            textColor = Color(theme.keyText),
-                            hintColor = Color(theme.hintText),
-                            fontScale = fontScale,
-                            keyHeight = keyHeight,
-                            borderStroke = borderStroke,
-                            modifier = Modifier.weight(1.4f),
-                        )
                     }
                 }
             }
@@ -599,7 +795,6 @@ fun KeyboardThemePreview(
                 )
                 .padding(6.dp),
         ) {
-            // Flat contrasting app placeholder bars behind the translucent surface so opacity changes read clearly.
             Column(
                 modifier = Modifier
                     .matchParentSize()
@@ -672,11 +867,15 @@ private fun PreviewKey(
     label: String,
     hint: String?,
     fill: Color,
+    bevelColor: Color,
     textColor: Color,
     hintColor: Color,
     fontScale: Float,
     keyHeight: androidx.compose.ui.unit.Dp,
+    cornerRadiusDp: Float,
     borderStroke: BorderStroke?,
+    keyDepthEnabled: Boolean = false,
+    isPressedSample: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     val density = LocalDensity.current
@@ -686,40 +885,103 @@ private fun PreviewKey(
     val labelLineHeight = with(density) { (labelDp + 2f).dp.toSp() }
     val hintSize = with(density) { hintDp.dp.toSp() }
     val hintLineHeight = with(density) { (hintDp + 1f).dp.toSp() }
-    val shape = RoundedCornerShape(6.dp)
+    val shape = RoundedCornerShape(cornerRadiusDp.dp)
 
-    Box(
-        modifier = modifier
-            .height(keyHeight)
-            .clip(shape)
-            .background(fill)
-            .then(
-                if (borderStroke != null) Modifier.border(borderStroke, shape) else Modifier,
-            )
-            .padding(horizontal = 3.dp, vertical = 2.dp),
-    ) {
-        if (hint != null) {
+    val faceContent: @Composable (Modifier) -> Unit = { faceMod ->
+        Box(
+            modifier = faceMod
+                .clip(shape)
+                .background(fill)
+                .then(
+                    if (borderStroke != null) Modifier.border(borderStroke, shape) else Modifier,
+                )
+                .padding(horizontal = 3.dp, vertical = 2.dp),
+        ) {
+            if (hint != null) {
+                Text(
+                    text = hint,
+                    color = hintColor,
+                    fontSize = hintSize,
+                    lineHeight = hintLineHeight,
+                    maxLines = 1,
+                    softWrap = false,
+                    modifier = Modifier.align(Alignment.TopEnd),
+                )
+            }
             Text(
-                text = hint,
-                color = hintColor,
-                fontSize = hintSize,
-                lineHeight = hintLineHeight,
+                text = label,
+                color = textColor,
+                fontSize = labelSize,
+                lineHeight = labelLineHeight,
+                fontWeight = FontWeight.Medium,
+                textAlign = TextAlign.Center,
                 maxLines = 1,
                 softWrap = false,
-                modifier = Modifier.align(Alignment.TopEnd),
+                modifier = Modifier.align(Alignment.Center),
             )
         }
-        Text(
-            text = label,
-            color = textColor,
-            fontSize = labelSize,
-            lineHeight = labelLineHeight,
-            fontWeight = FontWeight.Medium,
-            textAlign = TextAlign.Center,
-            maxLines = 1,
-            softWrap = false,
-            modifier = Modifier.align(Alignment.Center),
-        )
+    }
+
+    if (keyDepthEnabled) {
+        val cornerPx = with(density) { cornerRadiusDp.dp.toPx() }
+        val ledgePx = with(density) { 2.dp.toPx() }
+        val pressShiftPx = with(density) { 1.5.dp.toPx() }
+        Box(
+            modifier = modifier
+                .height(keyHeight)
+                .drawBehind {
+                    val shift = if (isPressedSample) pressShiftPx else 0f
+                    val faceRight = (size.width - ledgePx + shift).coerceAtLeast(shift)
+                    val faceBottom = (size.height - ledgePx + shift).coerceAtLeast(shift)
+                    val bevelCorner = CornerRadius(cornerPx, cornerPx)
+                    val bevelTopLeft = Offset(ledgePx, ledgePx)
+                    val bevelSize = Size(
+                        width = (size.width - ledgePx).coerceAtLeast(0f),
+                        height = (size.height - ledgePx).coerceAtLeast(0f),
+                    )
+                    if (fill.alpha < 1f) {
+                        val facePath = Path().apply {
+                            addRoundRect(
+                                RoundRect(
+                                    left = shift,
+                                    top = shift,
+                                    right = faceRight,
+                                    bottom = faceBottom,
+                                    cornerRadius = bevelCorner,
+                                ),
+                            )
+                        }
+                        clipPath(facePath, clipOp = ClipOp.Difference) {
+                            drawRoundRect(
+                                color = bevelColor,
+                                topLeft = bevelTopLeft,
+                                size = bevelSize,
+                                cornerRadius = bevelCorner,
+                            )
+                        }
+                    } else {
+                        drawRoundRect(
+                            color = bevelColor,
+                            topLeft = bevelTopLeft,
+                            size = bevelSize,
+                            cornerRadius = bevelCorner,
+                        )
+                    }
+                },
+        ) {
+            val faceModifier = if (isPressedSample) {
+                Modifier
+                    .matchParentSize()
+                    .padding(start = 1.5.dp, top = 1.5.dp, end = 0.5.dp, bottom = 0.5.dp)
+            } else {
+                Modifier
+                    .matchParentSize()
+                    .padding(end = 2.dp, bottom = 2.dp)
+            }
+            faceContent(faceModifier)
+        }
+    } else {
+        faceContent(modifier.height(keyHeight))
     }
 }
 
@@ -757,109 +1019,4 @@ private fun CustomColorSlotRow(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
-}
-
-@Composable
-private fun ColorPickerDialog(
-    slotLabel: String,
-    initialColor: Int,
-    onDismiss: () -> Unit,
-    onApply: (Int) -> Unit,
-) {
-    var hexInput by rememberSaveable(initialColor) { mutableStateOf(HexColorCodec.format(initialColor)) }
-    val parsedColor = HexColorCodec.parse(hexInput)
-    val previewArgb = parsedColor ?: initialColor
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-        tonalElevation = 0.dp,
-        title = {
-            Text(text = stringResource(R.string.custom_theme_dialog_title, slotLabel))
-        },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(36.dp)
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(Color(previewArgb))
-                            .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(8.dp)),
-                    )
-                    Text(
-                        text = HexColorCodec.format(previewArgb),
-                        style = MaterialTheme.typography.titleMedium.copy(fontFamily = FontFamily.Monospace),
-                    )
-                }
-
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    CuratedSwatches.chunked(4).forEach { rowColors ->
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                        ) {
-                            rowColors.forEach { swatchArgb ->
-                                val selected = parsedColor == swatchArgb
-                                Box(
-                                    modifier = Modifier
-                                        .size(34.dp)
-                                        .clip(CircleShape)
-                                        .background(Color(swatchArgb))
-                                        .border(
-                                            width = if (selected) 2.5.dp else 1.dp,
-                                            color = if (selected) {
-                                                MaterialTheme.colorScheme.primary
-                                            } else {
-                                                MaterialTheme.colorScheme.outline
-                                            },
-                                            shape = CircleShape,
-                                        )
-                                        .clickable {
-                                            hexInput = HexColorCodec.format(swatchArgb)
-                                        },
-                                )
-                            }
-                        }
-                    }
-                }
-
-                OutlinedTextField(
-                    value = hexInput,
-                    onValueChange = { raw ->
-                        val normalized = raw.trim()
-                        if (normalized.length <= 10) {
-                            hexInput = normalized
-                        }
-                    },
-                    singleLine = true,
-                    label = { Text(text = stringResource(R.string.custom_theme_hex_label)) },
-                    isError = parsedColor == null,
-                    supportingText = if (parsedColor == null) {
-                        { Text(text = stringResource(R.string.custom_theme_hex_error)) }
-                    } else {
-                        null
-                    },
-                    textStyle = MaterialTheme.typography.bodyLarge.copy(fontFamily = FontFamily.Monospace),
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text(text = stringResource(R.string.action_cancel))
-            }
-        },
-        confirmButton = {
-            Button(
-                onClick = { parsedColor?.let(onApply) },
-                enabled = parsedColor != null,
-            ) {
-                Text(text = stringResource(R.string.action_apply))
-            }
-        },
-    )
 }

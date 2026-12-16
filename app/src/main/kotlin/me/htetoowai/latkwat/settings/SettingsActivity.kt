@@ -34,6 +34,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import me.htetoowai.latkwat.BuildConfig
 import me.htetoowai.latkwat.R
+import me.htetoowai.latkwat.clipboard.ClipboardHistoryRegistry
 import me.htetoowai.latkwat.handwriting.HandwritingLanguage
 import me.htetoowai.latkwat.handwriting.HandwritingModelManager
 import me.htetoowai.latkwat.handwriting.HandwritingModelRegistry
@@ -84,6 +85,9 @@ class SettingsActivity : ComponentActivity() {
             preferences = preferences,
             customThemeRepository = CustomThemeRegistry.get(this),
             blurEnabledProvider = ::currentCrossWindowBlurEnabled,
+            onClipboardHistoryChanged = { enabled ->
+                ClipboardHistoryRegistry.get(applicationContext).setHistoryEnabled(enabled)
+            },
         )
         registerCrossWindowBlurTracking()
         handwritingModelManager = HandwritingModelRegistry.get(this)
@@ -129,10 +133,12 @@ class SettingsActivity : ComponentActivity() {
                     onDoubleTapChanged = controller::setDoubleTapEnabled,
                     onJapaneseEnabledChanged = controller::setJapaneseEnabled,
                     onJapaneseLayoutSelected = controller::setJapaneseLayoutId,
+                    onKoreanEnabledChanged = controller::setKoreanEnabled,
                     onDoubleSpacePeriodChanged = controller::setDoubleSpacePeriodEnabled,
                     onAutoCapitalizeChanged = controller::setAutoCapitalizeEnabled,
                     onHapticChanged = controller::setHapticEnabled,
                     onSoundChanged = controller::setSoundEnabled,
+                    onClipboardHistoryChanged = controller::setClipboardHistoryEnabled,
                     onQuickSwitchPairChanged = controller::setQuickSwitchPair,
                     onHandwritingAutoShiftDelaySelected = controller::setHandwritingAutoShiftDelay,
                     onThemeModeSelected = controller::setThemeMode,
@@ -140,7 +146,9 @@ class SettingsActivity : ComponentActivity() {
                     onKeyboardHeightSelected = controller::setKeyboardHeightPreset,
                     onKeyboardBottomPaddingChanged = controller::setKeyboardBottomPaddingDp,
                     onKeyFontSizePercentChanged = controller::setKeyFontSizePercent,
-                    onKeyButtonSizeSelected = controller::setKeyButtonSizePreset,
+                    onKeySpacingSelected = controller::setKeySpacingPreset,
+                    onKeyCornerRadiusChanged = controller::setKeyCornerRadiusDp,
+                    onKeyDepthEnabledChanged = controller::setKeyDepthEnabled,
                     onResetLayoutAndSizing = controller::resetLayoutAndSizing,
                     onShowKeyBordersChanged = controller::setShowKeyBorders,
                     onUpdateCustomColor = controller::updateCustomColor,
@@ -165,6 +173,8 @@ class SettingsActivity : ComponentActivity() {
                     onCustomBlurChanged = controller::setCustomBlurEnabled,
                     onCustomImageDimChanged = controller::setCustomImageDimPercent,
                     onCustomBlurOpacityChanged = controller::setCustomBlurOpacityPercent,
+                    onExportSharedTheme = controller::exportSharedThemePayload,
+                    onImportSharedTheme = controller::importSharedTheme,
                     onResetCustomTheme = {
                         val appContext = applicationContext
                         controller.resetCustomTheme(

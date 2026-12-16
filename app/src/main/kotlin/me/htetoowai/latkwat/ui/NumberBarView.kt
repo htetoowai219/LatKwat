@@ -10,6 +10,7 @@ import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
 import me.htetoowai.latkwat.core.KeySpec
+import me.htetoowai.latkwat.prefs.KeySpacingPreset
 
 /**
  * Flat `42dp` 10-column digit strip (`1–0` or `၁–၀`) sharing the top strip slot
@@ -33,6 +34,7 @@ class NumberBarView(context: Context) : View(context) {
 
     private var digits: List<KeySpec> = emptyList()
     private var theme: KeyboardTheme = KeyboardTheme.Dark
+    private var keySpacingPreset: KeySpacingPreset = KeySpacingPreset.NORMAL
     private val digitBoxes = mutableListOf<DigitBox>()
     private var pressedPointerId: Int = MotionEvent.INVALID_POINTER_ID
     private var pressedIndex: Int = -1
@@ -46,15 +48,18 @@ class NumberBarView(context: Context) : View(context) {
     fun updateState(
         digits: List<KeySpec>,
         theme: KeyboardTheme,
+        keySpacingPreset: KeySpacingPreset = KeySpacingPreset.NORMAL,
     ) {
         val digitsChanged = this.digits != digits
         val themeChanged = this.theme != theme
+        val spacingChanged = this.keySpacingPreset != keySpacingPreset
         this.digits = digits
         this.theme = theme
-        if (digitsChanged || digitBoxes.isEmpty()) {
+        this.keySpacingPreset = keySpacingPreset
+        if (digitsChanged || spacingChanged || digitBoxes.isEmpty()) {
             recomputeBoxes(width, height)
         }
-        if (digitsChanged || themeChanged) {
+        if (digitsChanged || themeChanged || spacingChanged) {
             invalidate()
         }
     }
@@ -146,7 +151,7 @@ class NumberBarView(context: Context) : View(context) {
         if (digits.isEmpty() || viewWidth <= 0 || viewHeight <= 0) return
 
         val outerHPad = 2.5f * density
-        val gapH = 2.5f * density
+        val gapH = keySpacingPreset.horizontalGapDp * density
         val gapV = 2.5f * density
         val leftEdge = outerHPad
         val contentWidth = (viewWidth - outerHPad * 2f).coerceAtLeast(1f)

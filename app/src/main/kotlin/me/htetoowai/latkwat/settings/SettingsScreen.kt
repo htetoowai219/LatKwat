@@ -1,5 +1,8 @@
 package me.htetoowai.latkwat.settings
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -51,6 +54,7 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -62,24 +66,37 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import java.io.ByteArrayOutputStream
+import java.nio.charset.StandardCharsets
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import me.htetoowai.latkwat.BuildConfig
 import me.htetoowai.latkwat.R
+import me.htetoowai.latkwat.clipboard.ClipboardSensitivityFilter
 import me.htetoowai.latkwat.core.BurmeseTypingStyle
 import me.htetoowai.latkwat.handwriting.HandwritingLanguage
 import me.htetoowai.latkwat.handwriting.HandwritingModelStatus
 import me.htetoowai.latkwat.languages.LanguagePackItem
 import me.htetoowai.latkwat.prefs.CustomThemeColorSlot
 import me.htetoowai.latkwat.prefs.HandwritingAutoShiftDelay
-import me.htetoowai.latkwat.prefs.KeyButtonSizePreset
+import me.htetoowai.latkwat.prefs.KeySpacingPreset
 import me.htetoowai.latkwat.prefs.KeyboardHeightPreset
+import me.htetoowai.latkwat.prefs.SharedThemePayload
+import me.htetoowai.latkwat.prefs.ThemeImportError
+import me.htetoowai.latkwat.prefs.ThemeImportResult
 import me.htetoowai.latkwat.prefs.ThemeMode
+import me.htetoowai.latkwat.prefs.ThemeShareCodec
 import me.htetoowai.latkwat.updater.AppUpdateDialog
 import me.htetoowai.latkwat.updater.AppUpdateUiState
 import me.htetoowai.latkwat.updater.UpdateAvailableBanner
@@ -99,6 +116,7 @@ private enum class LanguageSubScreen {
     ENGLISH,
     BURMESE,
     JAPANESE,
+    KOREAN,
 }
 
 /** 3-tab LatKwat companion host with contextual language sub-screens and Test Keyboard sheet. */
@@ -115,10 +133,12 @@ fun SettingsScreen(
     onDoubleTapChanged: (Boolean) -> Unit,
     onJapaneseEnabledChanged: (Boolean) -> Unit = {},
     onJapaneseLayoutSelected: (String) -> Unit = {},
+    onKoreanEnabledChanged: (Boolean) -> Unit = {},
     onDoubleSpacePeriodChanged: (Boolean) -> Unit = {},
     onAutoCapitalizeChanged: (Boolean) -> Unit = {},
     onHapticChanged: (Boolean) -> Unit,
     onSoundChanged: (Boolean) -> Unit,
+    onClipboardHistoryChanged: (Boolean) -> Unit = {},
     onQuickSwitchPairChanged: (String, String) -> Unit = { _, _ -> },
     onHandwritingAutoShiftDelaySelected: (HandwritingAutoShiftDelay) -> Unit = {},
     onThemeModeSelected: (ThemeMode) -> Unit,
@@ -126,7 +146,9 @@ fun SettingsScreen(
     onKeyboardHeightSelected: (KeyboardHeightPreset) -> Unit,
     onKeyboardBottomPaddingChanged: (Int) -> Unit = {},
     onKeyFontSizePercentChanged: (Int) -> Unit = {},
-    onKeyButtonSizeSelected: (KeyButtonSizePreset) -> Unit = {},
+    onKeySpacingSelected: (KeySpacingPreset) -> Unit = {},
+    onKeyCornerRadiusChanged: (Int) -> Unit = {},
+    onKeyDepthEnabledChanged: (Boolean) -> Unit = {},
     onResetLayoutAndSizing: () -> Unit = {},
     onShowKeyBordersChanged: (Boolean) -> Unit = {},
     onUpdateCustomColor: (CustomThemeColorSlot, Int) -> Unit = { _, _ -> },
@@ -135,6 +157,8 @@ fun SettingsScreen(
     onCustomBlurChanged: (Boolean) -> Unit = {},
     onCustomImageDimChanged: (Int) -> Unit = {},
     onCustomBlurOpacityChanged: (Int) -> Unit = {},
+    onExportSharedTheme: () -> SharedThemePayload = { SharedThemePayload() },
+    onImportSharedTheme: (SharedThemePayload) -> Unit = {},
     onResetCustomTheme: () -> Unit = {},
     languagePacks: List<LanguagePackItem> = emptyList(),
     onDownloadLanguagePack: (String) -> Unit = {},
@@ -163,8 +187,55 @@ fun SettingsScreen(
     var activeLanguageSubScreen by rememberSaveable { mutableStateOf(LanguageSubScreen.NONE) }
     var showTestSheet by rememberSaveable { mutableStateOf(false) }
 
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     val uiScope = rememberCoroutineScope()
     val importFailedMsg = stringResource(R.string.custom_theme_bg_import_failed)
+    val themeCopiedMsg = stringResource(R.string.custom_theme_code_copied)
+    val themeImportedMsg = stringResource(R.string.custom_theme_imported)
+    val themeExportedJsonMsg = stringResource(R.string.custom_theme_exported_json)
+    val themeImportErrorMsg = stringResource(R.string.custom_theme_import_error_generic)
+    val themeExportErrorMsg = stringResource(R.string.custom_theme_export_error)
+
+    var lastCopiedCode by rememberSaveable { mutableStateOf<String?>(null) }
+    var dismissedClipboardCode by rememberSaveable { mutableStateOf<String?>(null) }
+    var detectedClipboardCode by remember { mutableStateOf<String?>(null) }
+
+    val refreshClipboardDetection: (Boolean) -> String? = { respectDismissal ->
+        val rawClipboard = ClipboardSensitivityFilter.readNonSensitivePrimaryClipText(context)
+        val validCode = ThemeShareCodec.detectShareCode(rawClipboard)
+        detectedClipboardCode = if (
+            validCode != null &&
+            (!respectDismissal || (validCode != lastCopiedCode && validCode != dismissedClipboardCode))
+        ) {
+            validCode
+        } else {
+            null
+        }
+        validCode
+    }
+
+    LaunchedEffect(selectedTab, activeLanguageSubScreen) {
+        if (selectedTab == SettingsTab.THEMES && activeLanguageSubScreen == LanguageSubScreen.NONE) {
+            refreshClipboardDetection(true)
+        }
+    }
+
+    DisposableEffect(lifecycleOwner, selectedTab, activeLanguageSubScreen) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME &&
+                selectedTab == SettingsTab.THEMES &&
+                activeLanguageSubScreen == LanguageSubScreen.NONE
+            ) {
+                refreshClipboardDetection(true)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+        }
+    }
+
     val customBgPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia(),
     ) { pickedUri ->
@@ -177,12 +248,67 @@ fun SettingsScreen(
         }
     }
 
+    val themeJsonExportLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/json"),
+    ) { outputUri ->
+        if (outputUri != null) {
+            val payload = onExportSharedTheme()
+            uiScope.launch {
+                val ok = withContext(Dispatchers.IO) {
+                    writeThemeJsonToUri(
+                        context = context,
+                        uri = outputUri,
+                        json = ThemeShareCodec.encodeJson(payload, pretty = true),
+                    )
+                }
+                snackbarHostState.showSnackbar(
+                    if (ok) themeExportedJsonMsg else themeExportErrorMsg,
+                )
+            }
+        }
+    }
+
+    val themeJsonImportLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+    ) { inputUri ->
+        if (inputUri != null) {
+            uiScope.launch {
+                val rawText = withContext(Dispatchers.IO) {
+                    readBoundedTextFromUri(
+                        context = context,
+                        uri = inputUri,
+                        maxBytes = ThemeShareCodec.MAX_JSON_CHARS * 4,
+                    )
+                }
+                val result = if (rawText == null) {
+                    ThemeImportResult.Error(
+                        ThemeImportError.PAYLOAD_TOO_LARGE,
+                        themeImportErrorMsg,
+                    )
+                } else {
+                    ThemeShareCodec.decodeJson(rawText)
+                }
+                when (result) {
+                    is ThemeImportResult.Success -> {
+                        onImportSharedTheme(result.payload)
+                        snackbarHostState.showSnackbar(themeImportedMsg)
+                    }
+
+                    is ThemeImportResult.Error -> {
+                        snackbarHostState.showSnackbar(themeImportErrorMsg)
+                    }
+                }
+            }
+        }
+    }
+
     val languagesScrollState = rememberScrollState()
     val themesScrollState = rememberScrollState()
     val settingsScrollState = rememberScrollState()
     val englishScrollState = rememberScrollState()
     val burmeseScrollState = rememberScrollState()
     val japaneseScrollState = rememberScrollState()
+    val koreanScrollState = rememberScrollState()
 
     BackHandler(enabled = activeLanguageSubScreen != LanguageSubScreen.NONE) {
         activeLanguageSubScreen = LanguageSubScreen.NONE
@@ -211,6 +337,13 @@ fun SettingsScreen(
                 LanguageSubScreen.JAPANESE -> LanguageSubScreenTopBar(
                     title = stringResource(R.string.japanese_settings_title),
                     subtitle = stringResource(R.string.japanese_settings_subtitle),
+                    onBack = { activeLanguageSubScreen = LanguageSubScreen.NONE },
+                    onOpenTestSheet = { showTestSheet = true },
+                )
+
+                LanguageSubScreen.KOREAN -> LanguageSubScreenTopBar(
+                    title = stringResource(R.string.korean_settings_title),
+                    subtitle = stringResource(R.string.korean_settings_subtitle),
                     onBack = { activeLanguageSubScreen = LanguageSubScreen.NONE },
                     onOpenTestSheet = { showTestSheet = true },
                 )
@@ -316,12 +449,19 @@ fun SettingsScreen(
                     scrollState = japaneseScrollState,
                 )
 
+                LanguageSubScreen.KOREAN -> KoreanSettingsScreen(
+                    koreanEnabled = uiState.koreanEnabled,
+                    onKoreanEnabledChanged = onKoreanEnabledChanged,
+                    scrollState = koreanScrollState,
+                )
+
                 LanguageSubScreen.NONE -> when (selectedTab) {
                     SettingsTab.LANGUAGES -> LanguagesTab(
                         imeStatus = imeStatus,
                         burmeseTypingStyle = uiState.burmeseTypingStyle,
                         japaneseEnabled = uiState.japaneseEnabled,
                         japaneseLayoutId = uiState.japaneseLayoutId,
+                        koreanEnabled = uiState.koreanEnabled,
                         languagePacks = languagePacks,
                         handwritingModels = handwritingModels,
                         onEnableIme = onEnableIme,
@@ -329,6 +469,7 @@ fun SettingsScreen(
                         onOpenEnglishSettings = { activeLanguageSubScreen = LanguageSubScreen.ENGLISH },
                         onOpenBurmeseSettings = { activeLanguageSubScreen = LanguageSubScreen.BURMESE },
                         onOpenJapaneseSettings = { activeLanguageSubScreen = LanguageSubScreen.JAPANESE },
+                        onOpenKoreanSettings = { activeLanguageSubScreen = LanguageSubScreen.KOREAN },
                         onDownloadLanguagePack = onDownloadLanguagePack,
                         onDeleteLanguagePack = onDeleteLanguagePack,
                         onDownloadHandwritingModel = onDownloadHandwritingModel,
@@ -341,7 +482,9 @@ fun SettingsScreen(
                         onKeyboardHeightSelected = onKeyboardHeightSelected,
                         onKeyboardBottomPaddingChanged = onKeyboardBottomPaddingChanged,
                         onKeyFontSizePercentChanged = onKeyFontSizePercentChanged,
-                        onKeyButtonSizeSelected = onKeyButtonSizeSelected,
+                        onKeySpacingSelected = onKeySpacingSelected,
+                        onKeyCornerRadiusChanged = onKeyCornerRadiusChanged,
+                        onKeyDepthEnabledChanged = onKeyDepthEnabledChanged,
                         onFrostedOpacityChanged = onFrostedOpacityChanged,
                         onResetLayoutAndSizing = onResetLayoutAndSizing,
                         onShowKeyBordersChanged = onShowKeyBordersChanged,
@@ -356,6 +499,51 @@ fun SettingsScreen(
                         onCustomBlurChanged = onCustomBlurChanged,
                         onCustomImageDimChanged = onCustomImageDimChanged,
                         onCustomBlurOpacityChanged = onCustomBlurOpacityChanged,
+                        detectedClipboardCode = detectedClipboardCode,
+                        onDismissDetectedClipboardCode = {
+                            dismissedClipboardCode = detectedClipboardCode
+                            detectedClipboardCode = null
+                        },
+                        onCopyThemeCode = {
+                            val code = ThemeShareCodec.encodeShareCode(onExportSharedTheme())
+                            val clipboard =
+                                context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                            clipboard?.setPrimaryClip(ClipData.newPlainText("LatKwat Theme", code))
+                            lastCopiedCode = code
+                            detectedClipboardCode = null
+                            uiScope.launch {
+                                snackbarHostState.showSnackbar(themeCopiedMsg)
+                            }
+                        },
+                        onImportThemeCode = { rawCode ->
+                            val result = ThemeShareCodec.decodeShareCode(rawCode)
+                            if (result is ThemeImportResult.Success) {
+                                onImportSharedTheme(result.payload)
+                                dismissedClipboardCode = rawCode.trim()
+                                detectedClipboardCode = null
+                                uiScope.launch {
+                                    snackbarHostState.showSnackbar(themeImportedMsg)
+                                }
+                            }
+                            result
+                        },
+                        onRefreshClipboardCode = {
+                            ThemeShareCodec.detectShareCode(
+                                ClipboardSensitivityFilter.readNonSensitivePrimaryClipText(context),
+                            )
+                        },
+                        onExportThemeJson = {
+                            themeJsonExportLauncher.launch(DEFAULT_THEME_EXPORT_FILENAME)
+                        },
+                        onImportThemeJson = {
+                            themeJsonImportLauncher.launch(
+                                arrayOf(
+                                    "application/json",
+                                    "text/plain",
+                                    "application/octet-stream",
+                                ),
+                            )
+                        },
                         onResetCustomTheme = onResetCustomTheme,
                         scrollState = themesScrollState,
                     )
@@ -364,6 +552,7 @@ fun SettingsScreen(
                         uiState = uiState,
                         onHapticChanged = onHapticChanged,
                         onSoundChanged = onSoundChanged,
+                        onClipboardHistoryChanged = onClipboardHistoryChanged,
                         onQuickSwitchPairChanged = onQuickSwitchPairChanged,
                         onHandwritingAutoShiftDelaySelected = onHandwritingAutoShiftDelaySelected,
                         onOpenUrl = onOpenUrl,
@@ -723,5 +912,49 @@ internal fun SwitchSettingRow(
                 uncheckedBorderColor = MaterialTheme.colorScheme.outline,
             ),
         )
+    }
+}
+
+private const val DEFAULT_THEME_EXPORT_FILENAME = "latkwat-theme.json"
+
+private fun writeThemeJsonToUri(
+    context: Context,
+    uri: Uri,
+    json: String,
+): Boolean {
+    return try {
+        val stream = context.contentResolver.openOutputStream(uri) ?: return false
+        stream.use { output ->
+            output.write(json.toByteArray(StandardCharsets.UTF_8))
+            output.flush()
+        }
+        true
+    } catch (_: Exception) {
+        false
+    }
+}
+
+private fun readBoundedTextFromUri(
+    context: Context,
+    uri: Uri,
+    maxBytes: Int,
+): String? {
+    return try {
+        val stream = context.contentResolver.openInputStream(uri) ?: return null
+        stream.use { input ->
+            val buffer = ByteArray(2048)
+            val out = ByteArrayOutputStream()
+            var total = 0
+            while (true) {
+                val read = input.read(buffer)
+                if (read == -1) break
+                total += read
+                if (total > maxBytes) return null
+                out.write(buffer, 0, read)
+            }
+            out.toString(StandardCharsets.UTF_8.name())
+        }
+    } catch (_: Exception) {
+        null
     }
 }

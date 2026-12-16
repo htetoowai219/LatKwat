@@ -210,6 +210,14 @@ class BurmeseEngine(
             )
         }
 
+        KeyCodes.CLIPBOARD -> {
+            multiTapTracker.reset()
+            EngineResult(
+                actions = finishComposingIfActive(buffer) + InputAction.ToggleClipboardDrawer,
+                nextState = state,
+            )
+        }
+
         KeyCodes.PASTE -> {
             multiTapTracker.reset()
             EngineResult(

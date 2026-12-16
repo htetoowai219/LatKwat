@@ -16,4 +16,9 @@
         android:imeSubtypeMode="keyboard"
         android:isAsciiCapable="true"
         android:label="@string/subtype_ja_jp" />
+    <subtype
+        android:imeSubtypeLocale="ko_KR"
+        android:imeSubtypeMode="keyboard"
+        android:isAsciiCapable="false"
+        android:label="@string/subtype_ko_kr" />
 </input-method>

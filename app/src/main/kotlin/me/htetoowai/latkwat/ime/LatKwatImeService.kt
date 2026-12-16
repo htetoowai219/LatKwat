@@ -9,6 +9,8 @@ import android.graphics.Bitmap
 import android.graphics.Color
 import android.inputmethodservice.InputMethodService
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.os.SystemClock
 import android.view.View
 import android.view.Window
@@ -29,6 +31,11 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import me.htetoowai.latkwat.R
+import me.htetoowai.latkwat.clipboard.ClipboardClip
+import me.htetoowai.latkwat.clipboard.ClipboardHistoryBounds
+import me.htetoowai.latkwat.clipboard.ClipboardHistoryRegistry
+import me.htetoowai.latkwat.clipboard.ClipboardHistoryStore
+import me.htetoowai.latkwat.clipboard.ClipboardSensitivityFilter
 import me.htetoowai.latkwat.core.EditorContext
 import me.htetoowai.latkwat.core.EngineKeyEvent
 import me.htetoowai.latkwat.core.EngineRegistry
@@ -54,6 +61,7 @@ import me.htetoowai.latkwat.engine.en.EnglishAutoCapsPolicy
 import me.htetoowai.latkwat.engine.en.EnglishEngine
 import me.htetoowai.latkwat.engine.ja.JapaneseEngine
 import me.htetoowai.latkwat.engine.ja.MozcKanaCandidateProvider
+import me.htetoowai.latkwat.engine.ko.KoreanEngine
 import me.htetoowai.latkwat.engine.my.BurmeseEngine
 import me.htetoowai.latkwat.handwriting.HandlerDebounceScheduler
 import me.htetoowai.latkwat.handwriting.HandwritingLanguage
@@ -73,13 +81,15 @@ import me.htetoowai.latkwat.prefs.CustomThemeBackdropConfig
 import me.htetoowai.latkwat.prefs.CustomThemeColors
 import me.htetoowai.latkwat.prefs.CustomThemeRegistry
 import me.htetoowai.latkwat.prefs.ImePreferences
-import me.htetoowai.latkwat.prefs.KeyButtonSizePreset
+import me.htetoowai.latkwat.prefs.KeyCornerRadius
 import me.htetoowai.latkwat.prefs.KeyFontSize
+import me.htetoowai.latkwat.prefs.KeySpacingPreset
 import me.htetoowai.latkwat.prefs.SharedPreferencesImePreferences
 import me.htetoowai.latkwat.prefs.ThemeMode
 import me.htetoowai.latkwat.settings.SettingsActivity
 import me.htetoowai.latkwat.ui.ChangeKeyboardDialog
 import me.htetoowai.latkwat.ui.ChangeKeyboardModeItem
+import me.htetoowai.latkwat.ui.ClipboardDrawerView
 import me.htetoowai.latkwat.ui.CrossWindowBlurCompat
 import me.htetoowai.latkwat.ui.CustomBackgroundImageStore
 import me.htetoowai.latkwat.ui.ExternalImeFilter
@@ -121,7 +131,9 @@ class LatKwatImeService : InputMethodService() {
     private var cachedCustomColors: CustomThemeColors = CustomThemeColors.Default
     private var cachedBackdropConfig: CustomThemeBackdropConfig = CustomThemeBackdropConfig.Default
     private var cachedKeyFontSizePercent: Int = KeyFontSize.DEFAULT_PERCENT
-    private var cachedKeyButtonSizePreset: KeyButtonSizePreset = KeyButtonSizePreset.NORMAL
+    private var cachedKeySpacingPreset: KeySpacingPreset = KeySpacingPreset.NORMAL
+    private var cachedKeyCornerRadiusDp: Int = KeyCornerRadius.DEFAULT_DP
+    private var cachedKeyDepthEnabled: Boolean = false
     private var cachedShowKeyBorders: Boolean = true
     private var cachedQuickSwitchPair: QuickSwitchPair = QuickSwitchPair()
     private var cachedBackgroundBitmap: Bitmap? = null
@@ -131,6 +143,21 @@ class LatKwatImeService : InputMethodService() {
     private var isCrossWindowBlurEnabled: Boolean = true
     private var crossWindowBlurListener: Consumer<Boolean>? = null
     private var lastDecorFitsSystemWindows: Boolean? = null
+
+    private data class QuickPasteOffer(
+        val text: String,
+        val expiresAtUptimeMs: Long,
+    )
+
+    private var clipboardManager: ClipboardManager? = null
+    private lateinit var clipboardHistoryStore: ClipboardHistoryStore
+    private var lastObservedSystemClipText: String? = null
+    private var quickPasteOffer: QuickPasteOffer? = null
+    private val clipboardHandler = Handler(Looper.getMainLooper())
+    private val expireQuickPasteRunnable = Runnable { clearQuickPasteOffer() }
+    private val primaryClipChangedListener = ClipboardManager.OnPrimaryClipChangedListener {
+        observeSystemClipboard(fromStartupSync = false)
+    }
 
     private val handwritingModelListener: (HandwritingLanguage, HandwritingModelStatus) -> Unit =
         { language, status ->
@@ -154,20 +181,25 @@ class LatKwatImeService : InputMethodService() {
                         }
                     }
 
-                    ImeSurfaceMode.KEYBOARD -> Unit
+                    ImeSurfaceMode.CLIPBOARD_DRAWER,
+                    ImeSurfaceMode.KEYBOARD,
+                    -> Unit
                 }
             }
         }
 
     private val preferenceListener: (String) -> Unit = { key ->
         if (!suppressPrefRender) {
-            if (key == SharedPreferencesImePreferences.KEY_JAPANESE_ENABLED &&
-                !preferences.japaneseEnabled &&
-                ::registry.isInitialized &&
-                keyboardState.activeEngineId == "ja"
-            ) {
+            val disabledActiveEngine = ::registry.isInitialized && when (key) {
+                SharedPreferencesImePreferences.KEY_JAPANESE_ENABLED ->
+                    !preferences.japaneseEnabled && keyboardState.activeEngineId == "ja"
+                SharedPreferencesImePreferences.KEY_KOREAN_ENABLED ->
+                    !preferences.koreanEnabled && keyboardState.activeEngineId == "ko"
+                else -> false
+            }
+            if (disabledActiveEngine) {
                 val wasHandwriting = surfaceMode != ImeSurfaceMode.KEYBOARD
-                clearComposingMirrorAndCandidates(outgoingEngineId = "ja")
+                clearComposingMirrorAndCandidates(outgoingEngineId = keyboardState.activeEngineId)
                 handwritingTrailingSpacePending = false
                 selectionSyncTracker.reset()
                 dismissChangeKeyboardDialog()
@@ -192,6 +224,17 @@ class LatKwatImeService : InputMethodService() {
                 }
                 if (wasHandwriting) {
                     exitHandwritingToKeyboard()
+                }
+            } else if (key == SharedPreferencesImePreferences.KEY_CLIPBOARD_HISTORY_ENABLED) {
+                val enabled = preferences.clipboardHistoryEnabled
+                if (::clipboardHistoryStore.isInitialized) {
+                    clipboardHistoryStore.setHistoryEnabled(enabled)
+                    updateDrawerSnapshot(forceRefresh = true)
+                }
+                if (!enabled) {
+                    clearQuickPasteOffer()
+                } else {
+                    syncQuickPasteBar()
                 }
             } else if (PreferenceSyncPolicy.shouldResetComposing(key)) {
                 clearComposingMirrorAndCandidates(
@@ -315,11 +358,16 @@ class LatKwatImeService : InputMethodService() {
             }
             val otherKeyboards = ExternalImeFilter.loadOtherKeyboards(this@LatKwatImeService)
             refreshCrossWindowBlurState()
+            val internalModes = if (keyboardState.activeEngineId == "ko") {
+                engineModes
+            } else {
+                engineModes + ChangeKeyboardModeItem.HandwritingMode
+            }
             changeKeyboardDialog = ChangeKeyboardDialog.show(
                 context = this@LatKwatImeService,
                 imeWindowToken = token,
                 themeMode = preferences.themeMode,
-                internalModes = engineModes + ChangeKeyboardModeItem.HandwritingMode,
+                internalModes = internalModes,
                 activeEngineId = keyboardState.activeEngineId,
                 isHandwritingActive = surfaceMode != ImeSurfaceMode.KEYBOARD,
                 otherKeyboards = otherKeyboards,
@@ -369,10 +417,20 @@ class LatKwatImeService : InputMethodService() {
         }
 
         override fun onToggleHandwriting() {
-            if (surfaceMode != ImeSurfaceMode.KEYBOARD) {
+            if (surfaceMode == ImeSurfaceMode.HANDWRITING_PROMPT ||
+                surfaceMode == ImeSurfaceMode.HANDWRITING_PAD
+            ) {
                 exitHandwritingToKeyboard()
-            } else {
+            } else if (keyboardState.activeEngineId != "ko") {
                 openHandwritingSurface()
+            }
+        }
+
+        override fun onToggleClipboardDrawer() {
+            if (surfaceMode == ImeSurfaceMode.CLIPBOARD_DRAWER) {
+                setSurfaceMode(ImeSurfaceMode.KEYBOARD)
+            } else {
+                openClipboardDrawer()
             }
         }
 
@@ -403,11 +461,54 @@ class LatKwatImeService : InputMethodService() {
             }
             handwritingTrailingSpacePending = false
             actionExecutor.resetComposingMirror()
+            if (keyboardState.isComposing) {
+                keyboardState = keyboardState.copy(isComposing = false)
+            }
             selectionSyncTracker.reset()
             if (::registry.isInitialized) {
                 registry.activeEngine(keyboardState.activeEngineId).onCursorMoved()
             }
             updateCandidates(emptyList())
+            clearQuickPasteOffer()
+        }
+    }
+
+    private val clipboardDrawerCallbacks = object : ClipboardDrawerView.Callbacks {
+        override fun onPasteClip(clip: ClipboardClip) {
+            commitPastedText(clip.text)
+            if (quickPasteOffer?.text == clip.text) {
+                clearQuickPasteOffer()
+            }
+        }
+
+        override fun onTogglePin(clip: ClipboardClip) {
+            if (!::clipboardHistoryStore.isInitialized) return
+            if (clip.pinned) {
+                clipboardHistoryStore.unpinClip(clip.id)
+            } else {
+                clipboardHistoryStore.pinClip(clip.id)
+            }
+        }
+
+        override fun onDeleteClip(clip: ClipboardClip) {
+            if (!::clipboardHistoryStore.isInitialized) return
+            val deleted = clipboardHistoryStore.deleteClip(clip.id)
+            if (deleted != null && quickPasteOffer?.text == deleted.text) {
+                clearQuickPasteOffer()
+            }
+        }
+
+        override fun onClearUnpinned() {
+            if (!::clipboardHistoryStore.isInitialized) return
+            clipboardHistoryStore.clearUnpinned()
+            val offered = quickPasteOffer?.text
+            if (offered != null && !clipboardHistoryStore.containsText(offered)) {
+                clearQuickPasteOffer()
+            }
+        }
+
+        override fun onCloseClick() {
+            setSurfaceMode(ImeSurfaceMode.KEYBOARD)
         }
     }
 
@@ -541,9 +642,14 @@ class LatKwatImeService : InputMethodService() {
             handwritingTrailingSpacePending = false
             clearHandwritingInkAndCandidates()
             serviceCallbacks.onSwitchEngine(null)
-            handwritingSession.setLanguage(activeHandwritingLanguage())
-            renderKeyboard()
-            openHandwritingSurface()
+            if (keyboardState.activeEngineId == "ko") {
+                exitHandwritingToKeyboard()
+                renderKeyboard()
+            } else {
+                handwritingSession.setLanguage(activeHandwritingLanguage())
+                renderKeyboard()
+                openHandwritingSurface()
+            }
         }
 
         override fun onBackspaceTap() {
@@ -599,8 +705,20 @@ class LatKwatImeService : InputMethodService() {
             }
         }
         serviceScope.launch {
-            customThemeRepository.keyButtonSizePresetFlow.collect { preset ->
-                cachedKeyButtonSizePreset = preset
+            customThemeRepository.keySpacingPresetFlow.collect { preset ->
+                cachedKeySpacingPreset = preset
+                renderKeyboard()
+            }
+        }
+        serviceScope.launch {
+            customThemeRepository.keyCornerRadiusDpFlow.collect { radiusDp ->
+                cachedKeyCornerRadiusDp = radiusDp
+                renderKeyboard()
+            }
+        }
+        serviceScope.launch {
+            customThemeRepository.keyDepthEnabledFlow.collect { depthEnabled ->
+                cachedKeyDepthEnabled = depthEnabled
                 renderKeyboard()
             }
         }
@@ -646,6 +764,7 @@ class LatKwatImeService : InputMethodService() {
                 EnglishEngine(),
                 BurmeseEngine(),
                 JapaneseEngine(MozcKanaCandidateProvider(jaStore)),
+                KoreanEngine(),
             ),
         )
         keyboardState = KeyboardState(
@@ -679,6 +798,20 @@ class LatKwatImeService : InputMethodService() {
             },
         )
         handwritingModelManager.addListener(handwritingModelListener)
+        clipboardHistoryStore = ClipboardHistoryRegistry.get(this)
+        clipboardHistoryStore.setHistoryEnabled(preferences.clipboardHistoryEnabled)
+        serviceScope.launch {
+            clipboardHistoryStore.snapshot.collect { snap ->
+                imeContainerView?.updateClipboardState(
+                    snapshot = snap,
+                    historyEnabled = preferences.clipboardHistoryEnabled,
+                    forceRefresh = surfaceMode == ImeSurfaceMode.CLIPBOARD_DRAWER,
+                )
+            }
+        }
+        clipboardManager = (getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager)?.also { cm ->
+            cm.addPrimaryClipChangedListener(primaryClipChangedListener)
+        }
     }
 
     override fun onCreateInputView(): View {
@@ -686,7 +819,9 @@ class LatKwatImeService : InputMethodService() {
             keyboardView.callbacks = viewCallbacks
             handwritingPromptView.callbacks = handwritingPromptCallbacks
             handwritingPadView.callbacks = handwritingPadCallbacks
+            clipboardDrawerView.callbacks = clipboardDrawerCallbacks
             onCandidateSelected = ::handleCandidateSelected
+            onQuickPasteSelected = ::handleQuickPasteSelected
             onNumberBarDigitTap = { digit ->
                 keyboardView.resetNumberBarTapState()
                 viewCallbacks.onKeyTap(digit, null, SystemClock.uptimeMillis())
@@ -697,7 +832,9 @@ class LatKwatImeService : InputMethodService() {
         container.setSurfaceMode(surfaceMode)
         applyPreferenceFlags()
         renderKeyboard()
+        updateDrawerSnapshot(forceRefresh = true)
         container.setCandidates(currentCandidates)
+        syncQuickPasteBar()
         return container
     }
 
@@ -736,7 +873,9 @@ class LatKwatImeService : InputMethodService() {
             editor = editorContext,
         )
         applyPreferenceFlags()
+        observeSystemClipboard(fromStartupSync = true)
         renderKeyboard()
+        syncQuickPasteBar()
     }
 
     override fun onUpdateSelection(
@@ -850,6 +989,7 @@ class LatKwatImeService : InputMethodService() {
         } ?: return
         val target = registry.engineForLocale(locale) ?: return
         if (target.id == "ja" && !preferences.japaneseEnabled) return
+        if (target.id == "ko" && !preferences.koreanEnabled) return
         if (!subtypeSyncGuard.shouldApplyCallback(target.id, keyboardState.activeEngineId, SystemClock.uptimeMillis())) {
             return
         }
@@ -883,11 +1023,16 @@ class LatKwatImeService : InputMethodService() {
         )
         applyPreferenceFlags()
         handwritingTrailingSpacePending = false
-        if (surfaceMode != ImeSurfaceMode.KEYBOARD) {
+        if (surfaceMode == ImeSurfaceMode.HANDWRITING_PAD || surfaceMode == ImeSurfaceMode.HANDWRITING_PROMPT) {
             clearHandwritingInkAndCandidates()
-            handwritingSession.setLanguage(activeHandwritingLanguage())
-            renderKeyboard()
-            openHandwritingSurface()
+            if (keyboardState.activeEngineId == "ko") {
+                exitHandwritingToKeyboard()
+                renderKeyboard()
+            } else {
+                handwritingSession.setLanguage(activeHandwritingLanguage())
+                renderKeyboard()
+                openHandwritingSurface()
+            }
         } else {
             renderKeyboard()
         }
@@ -932,6 +1077,9 @@ class LatKwatImeService : InputMethodService() {
 
     override fun onDestroy() {
         dismissChangeKeyboardDialog()
+        clipboardHandler.removeCallbacks(expireQuickPasteRunnable)
+        clipboardManager?.removePrimaryClipChangedListener(primaryClipChangedListener)
+        clipboardManager = null
         serviceScope.cancel()
         backgroundLoadJob = null
         cachedBackgroundBitmap = null
@@ -1046,7 +1194,163 @@ class LatKwatImeService : InputMethodService() {
     private fun setSurfaceMode(mode: ImeSurfaceMode) {
         surfaceMode = mode
         imeContainerView?.setSurfaceMode(mode)
+        syncQuickPasteBar()
         renderKeyboard()
+    }
+
+    private fun openClipboardDrawer() {
+        handwritingCheckToken++
+        clearHandwritingInkAndCandidates()
+        finishComposingBeforePaste()
+        imeContainerView?.clearStatusHint()
+        updateDrawerSnapshot(forceRefresh = true)
+        setSurfaceMode(ImeSurfaceMode.CLIPBOARD_DRAWER)
+    }
+
+    private fun updateDrawerSnapshot(forceRefresh: Boolean) {
+        if (!::clipboardHistoryStore.isInitialized || !::preferences.isInitialized) return
+        imeContainerView?.updateClipboardState(
+            snapshot = clipboardHistoryStore.currentSnapshot(),
+            historyEnabled = preferences.clipboardHistoryEnabled,
+            forceRefresh = forceRefresh,
+        )
+    }
+
+    private fun handleQuickPasteSelected(text: String) {
+        commitPastedText(text)
+        clearQuickPasteOffer()
+    }
+
+    private fun observeSystemClipboard(fromStartupSync: Boolean) {
+        if (!::clipboardHistoryStore.isInitialized || !::preferences.isInitialized) return
+        if (!preferences.clipboardHistoryEnabled) {
+            clearQuickPasteOffer()
+            return
+        }
+        val cm = clipboardManager ?: (getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager)
+        val clip = try {
+            cm?.primaryClip
+        } catch (_: RuntimeException) {
+            return
+        }
+        if (ClipboardSensitivityFilter.isClipSensitive(clip)) {
+            clearQuickPasteOffer()
+            return
+        }
+        val clipText = ClipboardSensitivityFilter.extractNonSensitiveClipText(this, clip) ?: return
+        if (fromStartupSync) {
+            if (clipText == lastObservedSystemClipText) return
+            val baselineKnownInStore = lastObservedSystemClipText == null &&
+                clipboardHistoryStore.containsText(clipText)
+            lastObservedSystemClipText = clipText
+            if (baselineKnownInStore) return
+        } else {
+            lastObservedSystemClipText = clipText
+        }
+
+        val captured = clipboardHistoryStore.captureClip(
+            rawText = clipText,
+            isSensitive = false,
+            historyEnabled = true,
+        ) ?: return
+        showQuickPasteOffer(captured.text)
+    }
+
+    private fun showQuickPasteOffer(text: String) {
+        clipboardHandler.removeCallbacks(expireQuickPasteRunnable)
+        quickPasteOffer = QuickPasteOffer(
+            text = text,
+            expiresAtUptimeMs = SystemClock.uptimeMillis() + ClipboardHistoryBounds.QUICK_PASTE_WINDOW_MS,
+        )
+        clipboardHandler.postDelayed(expireQuickPasteRunnable, ClipboardHistoryBounds.QUICK_PASTE_WINDOW_MS)
+        syncQuickPasteBar()
+    }
+
+    private fun clearQuickPasteOffer() {
+        clipboardHandler.removeCallbacks(expireQuickPasteRunnable)
+        if (quickPasteOffer != null) {
+            quickPasteOffer = null
+            syncQuickPasteBar()
+        } else {
+            imeContainerView?.setQuickPasteClip(null)
+        }
+    }
+
+    private fun syncQuickPasteBar() {
+        val offer = quickPasteOffer
+        val nowUptime = SystemClock.uptimeMillis()
+        if (offer != null && nowUptime >= offer.expiresAtUptimeMs) {
+            clipboardHandler.removeCallbacks(expireQuickPasteRunnable)
+            quickPasteOffer = null
+        }
+        val activeOffer = quickPasteOffer
+        val visibleText = if (
+            activeOffer != null &&
+            nowUptime < activeOffer.expiresAtUptimeMs &&
+            ::preferences.isInitialized &&
+            preferences.clipboardHistoryEnabled &&
+            surfaceMode == ImeSurfaceMode.KEYBOARD &&
+            !keyboardState.numberBarVisible
+        ) {
+            activeOffer.text
+        } else {
+            null
+        }
+        imeContainerView?.setQuickPasteClip(visibleText)
+    }
+
+    private fun finishComposingBeforePaste() {
+        if (actionExecutor.composingText.isNotEmpty()) {
+            currentInputConnection?.finishComposingText()
+        }
+        actionExecutor.resetComposingMirror()
+        selectionSyncTracker.reset()
+        if (::registry.isInitialized) {
+            registry.activeEngine(keyboardState.activeEngineId).onCursorMoved()
+        }
+        if (keyboardState.isComposing) {
+            keyboardState = keyboardState.copy(isComposing = false)
+        }
+        updateCandidates(emptyList())
+    }
+
+    private fun commitPastedText(text: String) {
+        if (text.isEmpty()) return
+        handwritingTrailingSpacePending = false
+        val hadComposing = actionExecutor.composingText.isNotEmpty()
+        val actions = buildList {
+            if (hadComposing) add(InputAction.FinishComposingText)
+            add(InputAction.CommitText(text))
+        }
+        selectionSyncTracker.recordLocalActions(
+            actions = actions,
+            composingBefore = actionExecutor.composingText,
+            hasSelectionBefore = hasSelection,
+        )
+        val ic = currentInputConnection
+        if (ic != null) {
+            ic.beginBatchEdit()
+            try {
+                if (hadComposing) {
+                    ic.finishComposingText()
+                }
+                ic.commitText(text, 1)
+            } finally {
+                ic.endBatchEdit()
+            }
+        }
+        actionExecutor.resetComposingMirror()
+        val wasComposing = keyboardState.isComposing
+        if (wasComposing) {
+            keyboardState = keyboardState.copy(isComposing = false)
+        }
+        if (::registry.isInitialized) {
+            registry.activeEngine(keyboardState.activeEngineId).onCursorMoved()
+        }
+        updateCandidates(emptyList())
+        if (wasComposing) {
+            renderKeyboard()
+        }
     }
 
     private fun clearHandwritingInkAndCandidates() {
@@ -1121,6 +1425,7 @@ class LatKwatImeService : InputMethodService() {
             callbacks = serviceCallbacks,
         )
         if (keyboardState != previousState) {
+            syncQuickPasteBar()
             renderKeyboard()
         }
     }
@@ -1146,6 +1451,7 @@ class LatKwatImeService : InputMethodService() {
             isCrossWindowBlurEnabled = isCrossWindowBlurEnabled,
             frostedOpacityPercent = preferences.frostedOpacityPercent,
             customBackdropConfig = cachedBackdropConfig,
+            keyCornerRadiusDp = cachedKeyCornerRadiusDp,
         )
         return effectiveThemeMode to theme
     }
@@ -1237,8 +1543,9 @@ class LatKwatImeService : InputMethodService() {
             theme = theme,
             heightPreset = preferences.keyboardHeightPreset,
             keyFontSizePercent = cachedKeyFontSizePercent,
-            keyButtonSizePreset = cachedKeyButtonSizePreset,
+            keySpacingPreset = cachedKeySpacingPreset,
             showKeyBorders = cachedShowKeyBorders,
+            keyDepthEnabled = cachedKeyDepthEnabled,
             bottomPaddingDp = preferences.keyboardBottomPaddingDp,
             backdropConfig = cachedBackdropConfig,
             backgroundBitmap = activeBitmap,
@@ -1311,7 +1618,13 @@ class LatKwatImeService : InputMethodService() {
     }
 
     private fun enabledEngines(): List<InputEngine> =
-        registry.all().filter { it.id != "ja" || preferences.japaneseEnabled }
+        registry.all().filter { engine ->
+            when (engine.id) {
+                "ja" -> preferences.japaneseEnabled
+                "ko" -> preferences.koreanEnabled
+                else -> true
+            }
+        }
 
     private fun resolveActiveEnabledEngine(requestedId: String): InputEngine {
         val enabled = enabledEngines()

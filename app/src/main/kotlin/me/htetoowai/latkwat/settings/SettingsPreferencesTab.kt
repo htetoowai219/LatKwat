@@ -70,6 +70,7 @@ fun SettingsPreferencesTab(
     uiState: SettingsUiState,
     onHapticChanged: (Boolean) -> Unit,
     onSoundChanged: (Boolean) -> Unit,
+    onClipboardHistoryChanged: (Boolean) -> Unit = {},
     onQuickSwitchPairChanged: (String, String) -> Unit,
     onHandwritingAutoShiftDelaySelected: (HandwritingAutoShiftDelay) -> Unit,
     onOpenUrl: (String) -> Unit,
@@ -110,6 +111,21 @@ fun SettingsPreferencesTab(
                     description = stringResource(R.string.sound_desc),
                     checked = uiState.soundEnabled,
                     onCheckedChange = onSoundChanged,
+                )
+                HorizontalDivider(
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+                )
+                SwitchSettingRow(
+                    title = stringResource(R.string.settings_clipboard_history_title),
+                    description = stringResource(
+                        if (uiState.clipboardHistoryEnabled) {
+                            R.string.settings_clipboard_history_desc
+                        } else {
+                            R.string.settings_clipboard_history_disabled_desc
+                        },
+                    ),
+                    checked = uiState.clipboardHistoryEnabled,
+                    onCheckedChange = onClipboardHistoryChanged,
                 )
                 HorizontalDivider(
                     color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),

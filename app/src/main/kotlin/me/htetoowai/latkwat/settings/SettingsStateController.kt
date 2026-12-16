@@ -25,10 +25,12 @@ import me.htetoowai.latkwat.prefs.CustomThemeColors
 import me.htetoowai.latkwat.prefs.CustomThemeRepository
 import me.htetoowai.latkwat.prefs.HandwritingAutoShiftDelay
 import me.htetoowai.latkwat.prefs.ImePreferences
-import me.htetoowai.latkwat.prefs.KeyButtonSizePreset
+import me.htetoowai.latkwat.prefs.KeyCornerRadius
 import me.htetoowai.latkwat.prefs.KeyFontSize
+import me.htetoowai.latkwat.prefs.KeySpacingPreset
 import me.htetoowai.latkwat.prefs.KeyboardHeightPreset
 import me.htetoowai.latkwat.prefs.SharedPreferencesImePreferences
+import me.htetoowai.latkwat.prefs.SharedThemePayload
 import me.htetoowai.latkwat.prefs.ThemeMode
 
 /** Immutable Compose UI state representing the user-facing LatKwat settings. */
@@ -48,17 +50,27 @@ data class SettingsUiState(
     val frostedSupported: Boolean = Build.VERSION.SDK_INT >= ThemeMode.FROSTED_MIN_API,
     val isCrossWindowBlurEnabled: Boolean = true,
     val keyFontSizePercent: Int = KeyFontSize.DEFAULT_PERCENT,
-    val keyButtonSizePreset: KeyButtonSizePreset = KeyButtonSizePreset.NORMAL,
+    val keySpacingPreset: KeySpacingPreset = KeySpacingPreset.NORMAL,
+    val keyCornerRadiusDp: Int = KeyCornerRadius.DEFAULT_DP,
+    val keyDepthEnabled: Boolean = false,
     val showKeyBorders: Boolean = true,
     val customThemeColors: CustomThemeColors = CustomThemeColors.Default,
     val customBackdropConfig: CustomThemeBackdropConfig = CustomThemeBackdropConfig.Default,
     val quickSwitchPair: QuickSwitchPair = QuickSwitchPair(),
     val japaneseEnabled: Boolean = false,
     val japaneseLayoutId: String = ImePreferences.DEFAULT_JAPANESE_LAYOUT_ID,
-    val enabledLanguages: List<SwitchableLanguageOption> = buildSwitchableLanguages(japaneseEnabled = false),
+    val koreanEnabled: Boolean = false,
+    val clipboardHistoryEnabled: Boolean = true,
+    val enabledLanguages: List<SwitchableLanguageOption> = buildSwitchableLanguages(
+        japaneseEnabled = false,
+        koreanEnabled = false,
+    ),
 )
 
-private fun buildSwitchableLanguages(japaneseEnabled: Boolean): List<SwitchableLanguageOption> =
+private fun buildSwitchableLanguages(
+    japaneseEnabled: Boolean,
+    koreanEnabled: Boolean,
+): List<SwitchableLanguageOption> =
     buildList {
         add(
             SwitchableLanguageOption(
@@ -83,6 +95,15 @@ private fun buildSwitchableLanguages(japaneseEnabled: Boolean): List<SwitchableL
                 ),
             )
         }
+        if (koreanEnabled) {
+            add(
+                SwitchableLanguageOption(
+                    engineId = "ko",
+                    displayName = "Korean",
+                    shortLabel = QuickSwitchPolicy.shortLabelForEngine("ko"),
+                ),
+            )
+        }
     }
 
 /** Plain state bridge keeping [SettingsUiState], [ImePreferences], and [CustomThemeRepository] synchronized. */
@@ -92,6 +113,7 @@ class SettingsStateController(
     coroutineScope: CoroutineScope? = null,
     private val sdkInt: Int = Build.VERSION.SDK_INT,
     private val blurEnabledProvider: () -> Boolean = { true },
+    private val onClipboardHistoryChanged: ((Boolean) -> Unit)? = null,
 ) {
     private val ownsScope = customThemeRepository != null && coroutineScope == null
     private val scope: CoroutineScope? = when {
@@ -112,7 +134,9 @@ class SettingsStateController(
                 customColors = uiState.customThemeColors,
                 customBackdropConfig = uiState.customBackdropConfig,
                 keyFontSizePercent = uiState.keyFontSizePercent,
-                keyButtonSizePreset = uiState.keyButtonSizePreset,
+                keySpacingPreset = uiState.keySpacingPreset,
+                keyCornerRadiusDp = uiState.keyCornerRadiusDp,
+                keyDepthEnabled = uiState.keyDepthEnabled,
                 showKeyBorders = uiState.showKeyBorders,
                 quickSwitchPair = rawQuickSwitchPair,
             )
@@ -138,8 +162,18 @@ class SettingsStateController(
                 }
             }
             scope.launch {
-                customThemeRepository.keyButtonSizePresetFlow.collect { preset ->
-                    uiState = uiState.copy(keyButtonSizePreset = preset)
+                customThemeRepository.keySpacingPresetFlow.collect { preset ->
+                    uiState = uiState.copy(keySpacingPreset = preset)
+                }
+            }
+            scope.launch {
+                customThemeRepository.keyCornerRadiusDpFlow.collect { radiusDp ->
+                    uiState = uiState.copy(keyCornerRadiusDp = radiusDp)
+                }
+            }
+            scope.launch {
+                customThemeRepository.keyDepthEnabledFlow.collect { depthEnabled ->
+                    uiState = uiState.copy(keyDepthEnabled = depthEnabled)
                 }
             }
             scope.launch {
@@ -167,7 +201,9 @@ class SettingsStateController(
             customColors = uiState.customThemeColors,
             customBackdropConfig = uiState.customBackdropConfig,
             keyFontSizePercent = uiState.keyFontSizePercent,
-            keyButtonSizePreset = uiState.keyButtonSizePreset,
+            keySpacingPreset = uiState.keySpacingPreset,
+            keyCornerRadiusDp = uiState.keyCornerRadiusDp,
+            keyDepthEnabled = uiState.keyDepthEnabled,
             showKeyBorders = uiState.showKeyBorders,
             quickSwitchPair = rawQuickSwitchPair,
         )
@@ -208,6 +244,11 @@ class SettingsStateController(
         refreshPrefsSnapshot()
     }
 
+    fun setKoreanEnabled(enabled: Boolean) {
+        preferences.koreanEnabled = enabled
+        refreshPrefsSnapshot()
+    }
+
     fun setHapticEnabled(enabled: Boolean) {
         preferences.hapticEnabled = enabled
         refreshPrefsSnapshot()
@@ -215,6 +256,12 @@ class SettingsStateController(
 
     fun setSoundEnabled(enabled: Boolean) {
         preferences.soundEnabled = enabled
+        refreshPrefsSnapshot()
+    }
+
+    fun setClipboardHistoryEnabled(enabled: Boolean) {
+        preferences.clipboardHistoryEnabled = enabled
+        onClipboardHistoryChanged?.invoke(enabled)
         refreshPrefsSnapshot()
     }
 
@@ -276,9 +323,21 @@ class SettingsStateController(
         }
     }
 
-    fun setKeyButtonSizePreset(preset: KeyButtonSizePreset) {
-        uiState = uiState.copy(keyButtonSizePreset = preset)
-        persistRepo { updateKeyButtonSizePreset(preset) }
+    fun setKeySpacingPreset(preset: KeySpacingPreset) {
+        uiState = uiState.copy(keySpacingPreset = preset)
+        persistRepo { updateKeySpacingPreset(preset) }
+    }
+
+    fun setKeyCornerRadiusDp(dp: Int) {
+        val clamped = KeyCornerRadius.clampDp(dp)
+        if (uiState.keyCornerRadiusDp == clamped) return
+        uiState = uiState.copy(keyCornerRadiusDp = clamped)
+        persistRepo { updateKeyCornerRadiusDp(clamped) }
+    }
+
+    fun setKeyDepthEnabled(enabled: Boolean) {
+        uiState = uiState.copy(keyDepthEnabled = enabled)
+        persistRepo { updateKeyDepthEnabled(enabled) }
     }
 
     /**
@@ -404,7 +463,7 @@ class SettingsStateController(
         persistRepo { updateCustomBlurOpacityPercent(clamped) }
     }
 
-    /** Restores sizing defaults (`Normal` height, `Normal` button size, `100%` font, `0dp` bottom padding) and `70%` Frosted opacity when active. */
+    /** Restores sizing defaults (`Normal` height, `Normal` spacing, `6dp` corner radius, `100%` font, `0dp` bottom padding) and `70%` Frosted opacity when active. */
     fun resetLayoutAndSizing() {
         preferences.keyboardHeightPreset = KeyboardHeightPreset.NORMAL
         preferences.keyboardBottomPaddingDp = ImePreferences.DEFAULT_BOTTOM_PADDING_DP
@@ -412,13 +471,51 @@ class SettingsStateController(
             preferences.frostedOpacityPercent = ImePreferences.DEFAULT_FROSTED_OPACITY_PERCENT
         }
         setKeyFontSizePercent(KeyFontSize.DEFAULT_PERCENT)
-        setKeyButtonSizePreset(KeyButtonSizePreset.NORMAL)
+        setKeySpacingPreset(KeySpacingPreset.NORMAL)
+        setKeyCornerRadiusDp(KeyCornerRadius.DEFAULT_DP)
         refreshPrefsSnapshot()
     }
 
     fun setShowKeyBorders(enabled: Boolean) {
         uiState = uiState.copy(showKeyBorders = enabled)
         persistRepo { updateShowKeyBorders(enabled) }
+    }
+
+    fun exportSharedThemePayload(): SharedThemePayload {
+        val state = uiState
+        return SharedThemePayload(
+            colors = state.customThemeColors,
+            keyCornerRadiusDp = KeyCornerRadius.clampDp(state.keyCornerRadiusDp),
+            keySpacing = state.keySpacingPreset,
+            keyDepthEnabled = state.keyDepthEnabled,
+            showKeyBorders = state.showKeyBorders,
+            blurEnabled = state.customBackdropConfig.blurEnabled,
+            imageDimPercent = state.customBackdropConfig.imageDimPercent,
+            blurOpacityPercent = state.customBackdropConfig.blurOpacityPercent,
+        )
+    }
+
+    fun importSharedTheme(payload: SharedThemePayload) {
+        val cornerRadius = KeyCornerRadius.clampDp(payload.keyCornerRadiusDp)
+        val normalizedDim = CustomThemeBackdropConfig.clampImageDimPercent(payload.imageDimPercent)
+        val normalizedBlurOpacity =
+            CustomThemeBackdropConfig.clampBlurOpacityPercent(payload.blurOpacityPercent)
+        preferences.themeMode = ThemeMode.CUSTOM
+        uiState = uiState.copy(
+            themeMode = ThemeMode.CUSTOM,
+            customThemeColors = payload.colors,
+            keyCornerRadiusDp = cornerRadius,
+            keySpacingPreset = payload.keySpacing,
+            keyDepthEnabled = payload.keyDepthEnabled,
+            showKeyBorders = payload.showKeyBorders,
+            customBackdropConfig = uiState.customBackdropConfig.copy(
+                blurEnabled = payload.blurEnabled,
+                imageDimPercent = normalizedDim,
+                blurOpacityPercent = normalizedBlurOpacity,
+            ),
+        )
+        persistRepo { applyImportedTheme(payload) }
+        refreshPrefsSnapshot()
     }
 
     fun updateCustomColor(slot: CustomThemeColorSlot, argb: Int) {
@@ -501,12 +598,18 @@ class SettingsStateController(
         customColors: CustomThemeColors = CustomThemeColors.Default,
         customBackdropConfig: CustomThemeBackdropConfig = CustomThemeBackdropConfig.Default,
         keyFontSizePercent: Int = KeyFontSize.DEFAULT_PERCENT,
-        keyButtonSizePreset: KeyButtonSizePreset = KeyButtonSizePreset.NORMAL,
+        keySpacingPreset: KeySpacingPreset = KeySpacingPreset.NORMAL,
+        keyCornerRadiusDp: Int = KeyCornerRadius.DEFAULT_DP,
+        keyDepthEnabled: Boolean = false,
         showKeyBorders: Boolean = true,
         quickSwitchPair: QuickSwitchPair = QuickSwitchPair(),
     ): SettingsUiState {
         val japaneseEnabled = preferences.japaneseEnabled
-        val enabled = buildSwitchableLanguages(japaneseEnabled = japaneseEnabled)
+        val koreanEnabled = preferences.koreanEnabled
+        val enabled = buildSwitchableLanguages(
+            japaneseEnabled = japaneseEnabled,
+            koreanEnabled = koreanEnabled,
+        )
         val normalizedPair = QuickSwitchPolicy.normalize(
             pair = quickSwitchPair,
             enabledEngineIds = enabled.map { it.engineId },
@@ -531,13 +634,17 @@ class SettingsStateController(
             frostedSupported = sdkInt >= ThemeMode.FROSTED_MIN_API,
             isCrossWindowBlurEnabled = blurEnabledProvider(),
             keyFontSizePercent = KeyFontSize.migrateAndClampPercent(keyFontSizePercent),
-            keyButtonSizePreset = keyButtonSizePreset,
+            keySpacingPreset = keySpacingPreset,
+            keyCornerRadiusDp = KeyCornerRadius.clampDp(keyCornerRadiusDp),
+            keyDepthEnabled = keyDepthEnabled,
             showKeyBorders = showKeyBorders,
             customThemeColors = customColors,
             customBackdropConfig = customBackdropConfig,
             quickSwitchPair = normalizedPair,
             japaneseEnabled = japaneseEnabled,
             japaneseLayoutId = ImePreferences.normalizeJapaneseLayoutId(preferences.japaneseLayoutId),
+            koreanEnabled = koreanEnabled,
+            clipboardHistoryEnabled = preferences.clipboardHistoryEnabled,
             enabledLanguages = enabled,
         )
     }

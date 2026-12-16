@@ -16,6 +16,23 @@ data class ReleaseNote(
 object ReleaseNotes {
 
     private val entries: Map<String, ReleaseNote> = mapOf(
+        "0.6.0" to ReleaseNote(
+            version = "0.6.0",
+            highlights = listOf(
+                ReleaseHighlight(
+                    title = "Korean 2-Bulsik Support",
+                    detail = "Enable standard Korean (두벌식) Hangul typing in Languages with smart syllable splitting and quick-switch support.",
+                ),
+                ReleaseHighlight(
+                    title = "Offline Clipboard Manager & Quick-Paste",
+                    detail = "Access recent and pinned clips from the toolbar, paste sensitive-filtered history locally for 1 hour, or tap the Quick-Paste chip.",
+                ),
+                ReleaseHighlight(
+                    title = "3D Keycap Style & Visual Theme Sharing",
+                    detail = "Add flat 3D keycap bevels, dial in custom colors with the visual HSV picker, adjust spacing and corners, and share themes via codes or JSON.",
+                ),
+            ),
+        ),
         "0.5.1" to ReleaseNote(
             version = "0.5.1",
             highlights = listOf(

@@ -249,10 +249,11 @@ object SymbolKeymaps {
         keyType = KeyType.MODIFIER,
     )
 
-    /** Row 0 left-slot action keys (Cols 0-3): Settings (10%), Layout (10%), Draw (10%), Paste (10%). */
+    /** Row 0 left-slot action keys (Cols 0-3): Settings (10%), Layout (10%), Draw (10%), Clipboard/Paste (10%). */
     fun row0LeftActionKeys(
         layoutBadge: String = "",
         hasMultipleLayouts: Boolean = false,
+        handwritingEnabled: Boolean = true,
     ): List<KeySpec> = listOf(
         KeySpec(
             code = KeyCodes.OPEN_SETTINGS,
@@ -272,10 +273,12 @@ object SymbolKeymaps {
             label = "Draw",
             widthWeight = 10f,
             keyType = KeyType.ACTION,
+            enabled = handwritingEnabled,
         ),
         KeySpec(
-            code = KeyCodes.PASTE,
-            label = "Paste",
+            code = KeyCodes.CLIPBOARD,
+            label = "Clipboard",
+            longPressCode = KeyCodes.PASTE,
             widthWeight = 10f,
             keyType = KeyType.ACTION,
         ),

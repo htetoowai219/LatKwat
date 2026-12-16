@@ -187,6 +187,11 @@ class JapaneseEngine(
             nextState = state.withComposingState(),
         )
 
+        KeyCodes.CLIPBOARD -> EngineResult(
+            actions = commitComposingIfActive(buffer) + InputAction.ToggleClipboardDrawer,
+            nextState = state.withComposingState(),
+        )
+
         KeyCodes.PASTE -> EngineResult(
             actions = commitComposingIfActive(buffer) + InputAction.PasteClipboard,
             nextState = state.withComposingState(),

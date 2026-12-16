@@ -47,6 +47,8 @@ sealed interface InputAction {
 
     data object ToggleHandwriting : InputAction
 
+    data object ToggleClipboardDrawer : InputAction
+
     data object PasteClipboard : InputAction
 
     data class ToggleNumberBar(val visible: Boolean) : InputAction

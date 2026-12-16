@@ -161,6 +161,14 @@ class EnglishEngine(
                 )
             }
 
+            KeyCodes.CLIPBOARD -> {
+                candidateTrailingSpacePending = false
+                EngineResult(
+                    actions = finishComposingIfActive(buffer) + InputAction.ToggleClipboardDrawer,
+                    nextState = state,
+                )
+            }
+
             KeyCodes.PASTE -> {
                 candidateTrailingSpacePending = false
                 EngineResult(

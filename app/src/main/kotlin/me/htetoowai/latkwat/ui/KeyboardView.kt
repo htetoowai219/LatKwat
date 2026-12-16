@@ -5,6 +5,7 @@ import android.content.res.Configuration
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Typeface
@@ -28,8 +29,8 @@ import me.htetoowai.latkwat.core.NumberBarMode
 import me.htetoowai.latkwat.core.NumberBarPolicy
 import me.htetoowai.latkwat.core.PopupItem
 import me.htetoowai.latkwat.core.ShiftState
-import me.htetoowai.latkwat.prefs.KeyButtonSizePreset
 import me.htetoowai.latkwat.prefs.KeyFontSize
+import me.htetoowai.latkwat.prefs.KeySpacingPreset
 import me.htetoowai.latkwat.prefs.KeyboardHeightPreset
 import kotlin.math.abs
 import kotlin.math.hypot
@@ -108,8 +109,9 @@ class KeyboardView(context: Context) : View(context) {
     private var theme: KeyboardTheme = KeyboardTheme.Dark
     private var heightPreset: KeyboardHeightPreset = KeyboardHeightPreset.NORMAL
     private var keyFontSizePercent: Int = KeyFontSize.DEFAULT_PERCENT
-    private var keyButtonSizePreset: KeyButtonSizePreset = KeyButtonSizePreset.NORMAL
+    private var keySpacingPreset: KeySpacingPreset = KeySpacingPreset.NORMAL
     private var showKeyBorders: Boolean = true
+    private var keyDepthEnabled: Boolean = false
     private var lastEffectiveRowHeightDp: Float = -1f
 
     private val keyBoxes = mutableListOf<KeyBox>()
@@ -120,6 +122,9 @@ class KeyboardView(context: Context) : View(context) {
 
     private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+    private val bevelRect = RectF()
+    private val bevelClipPath = Path()
+    private val faceRect = RectF()
     private val borderRect = RectF()
     private val textBounds = Rect()
     private val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -138,12 +143,13 @@ class KeyboardView(context: Context) : View(context) {
         theme: KeyboardTheme,
         heightPreset: KeyboardHeightPreset = KeyboardHeightPreset.NORMAL,
         keyFontSizePercent: Int = KeyFontSize.DEFAULT_PERCENT,
-        keyButtonSizePreset: KeyButtonSizePreset = KeyButtonSizePreset.NORMAL,
+        keySpacingPreset: KeySpacingPreset = KeySpacingPreset.NORMAL,
         showKeyBorders: Boolean = true,
+        keyDepthEnabled: Boolean = false,
     ) {
         val layoutChanged = this.layout != layout
         val rowCountChanged = this.layout?.rows?.size != layout.rows.size
-        val buttonSizeChanged = this.keyButtonSizePreset != keyButtonSizePreset
+        val spacingChanged = this.keySpacingPreset != keySpacingPreset
         val effectiveRowHeightDp = currentEffectiveRowHeightDp(heightPreset)
         val rowHeightChanged = effectiveRowHeightDp != lastEffectiveRowHeightDp
 
@@ -153,14 +159,15 @@ class KeyboardView(context: Context) : View(context) {
         this.theme = theme
         this.heightPreset = heightPreset
         this.keyFontSizePercent = KeyFontSize.migrateAndClampPercent(keyFontSizePercent)
-        this.keyButtonSizePreset = keyButtonSizePreset
+        this.keySpacingPreset = keySpacingPreset
         this.showKeyBorders = showKeyBorders
+        this.keyDepthEnabled = keyDepthEnabled
         this.lastEffectiveRowHeightDp = effectiveRowHeightDp
 
         if (rowCountChanged || rowHeightChanged) {
             requestLayout()
         }
-        if (layoutChanged || rowCountChanged || rowHeightChanged || buttonSizeChanged || keyBoxes.isEmpty()) {
+        if (layoutChanged || rowCountChanged || rowHeightChanged || spacingChanged || keyBoxes.isEmpty()) {
             recomputeKeyBoxes(width, height)
         }
         invalidate()
@@ -218,29 +225,63 @@ class KeyboardView(context: Context) : View(context) {
         super.onDraw(canvas)
 
         val corner = theme.keyCornerRadiusDp * density
+        val ledgePx = if (keyDepthEnabled) KEY_DEPTH_LEDGE_DP * density else 0f
+        val pressShiftMaxPx = if (keyDepthEnabled) KEY_DEPTH_PRESS_SHIFT_DP * density else 0f
 
         for (box in keyBoxes) {
             val isEnabled = box.spec.enabled
             val isPressed = isEnabled && isKeyPressed(box)
             val alphaFactor = effectiveVisualAlpha(box.spec)
+
+            if (keyDepthEnabled) {
+                val baseFillColor = resolveKeyFillColor(box.spec, isPressed = false)
+                val bevelColor = KeyboardTheme.deriveKeyBevelColor(baseFillColor)
+                val shiftPx = if (isPressed) pressShiftMaxPx else 0f
+                faceRect.set(
+                    box.drawRect.left + shiftPx,
+                    box.drawRect.top + shiftPx,
+                    box.drawRect.right - ledgePx + shiftPx,
+                    box.drawRect.bottom - ledgePx + shiftPx,
+                )
+                bevelRect.set(
+                    box.drawRect.left + ledgePx,
+                    box.drawRect.top + ledgePx,
+                    box.drawRect.right,
+                    box.drawRect.bottom,
+                )
+                fillPaint.color = scaleColorAlpha(bevelColor, alphaFactor)
+                if (Color.alpha(baseFillColor) < 255 || alphaFactor < 0.999f) {
+                    bevelClipPath.reset()
+                    bevelClipPath.addRoundRect(faceRect, corner, corner, Path.Direction.CW)
+                    canvas.save()
+                    canvas.clipOutPath(bevelClipPath)
+                    canvas.drawRoundRect(bevelRect, corner, corner, fillPaint)
+                    canvas.restore()
+                } else {
+                    canvas.drawRoundRect(bevelRect, corner, corner, fillPaint)
+                }
+            } else {
+                faceRect.set(box.drawRect)
+            }
+
             fillPaint.color = scaleColorAlpha(resolveKeyFillColor(box.spec, isPressed), alphaFactor)
-            canvas.drawRoundRect(box.drawRect, corner, corner, fillPaint)
+            canvas.drawRoundRect(faceRect, corner, corner, fillPaint)
             if (showKeyBorders) {
                 val strokePx = 1f * density
                 val halfStroke = strokePx * 0.5f
                 borderPaint.color = scaleColorAlpha(theme.keyBorder, alphaFactor)
                 borderPaint.strokeWidth = strokePx
                 borderRect.set(
-                    box.drawRect.left + halfStroke,
-                    box.drawRect.top + halfStroke,
-                    box.drawRect.right - halfStroke,
-                    box.drawRect.bottom - halfStroke,
+                    faceRect.left + halfStroke,
+                    faceRect.top + halfStroke,
+                    faceRect.right - halfStroke,
+                    faceRect.bottom - halfStroke,
                 )
                 val borderCorner = (corner - halfStroke).coerceAtLeast(0f)
                 canvas.drawRoundRect(borderRect, borderCorner, borderCorner, borderPaint)
             }
 
-            drawKeyContent(canvas, box)
+            drawKeyContent(canvas, box.spec, faceRect)
         }
     }
 
@@ -613,8 +654,8 @@ class KeyboardView(context: Context) : View(context) {
 
         val outerHPad = OUTER_HORIZONTAL_PADDING_DP * density
         val outerVPad = TOP_BOTTOM_PADDING_DP * density
-        val keyGapH = keyButtonSizePreset.horizontalGapDp * density
-        val keyGapV = keyButtonSizePreset.verticalGapDp * density
+        val keyGapH = keySpacingPreset.horizontalGapDp * density
+        val keyGapV = keySpacingPreset.verticalGapDp * density
 
         val effectiveRowHeightDp = currentEffectiveRowHeightDp(heightPreset)
         val preferredRowsH = (currentLayout.rows.size * effectiveRowHeightDp * density).coerceAtLeast(1f)
@@ -662,9 +703,7 @@ class KeyboardView(context: Context) : View(context) {
         }
     }
 
-    private fun drawKeyContent(canvas: Canvas, box: KeyBox) {
-        val spec = box.spec
-        val rect = box.drawRect
+    private fun drawKeyContent(canvas: Canvas, spec: KeySpec, rect: RectF) {
         val cx = rect.centerX()
         val cy = rect.centerY()
         val iconSize = min(rect.width(), rect.height()) * 0.44f
@@ -682,7 +721,9 @@ class KeyboardView(context: Context) : View(context) {
                 return
             }
 
-            KeyCodes.PASTE -> {
+            KeyCodes.CLIPBOARD,
+            KeyCodes.PASTE,
+            -> {
                 KeyIconPainter.drawPaste(canvas, cx, cy, iconSize, iconColor)
                 return
             }
@@ -705,6 +746,7 @@ class KeyboardView(context: Context) : View(context) {
             KeyCodes.NUM_BAR_EN,
             KeyCodes.NUM_BAR_MY,
             KeyCodes.NUM_BAR_JA,
+            KeyCodes.NUM_BAR_KO,
             -> {
                 KeyIconPainter.drawNumberBarGrid(
                     canvas = canvas,
@@ -819,6 +861,8 @@ class KeyboardView(context: Context) : View(context) {
         const val SHIFT_DOUBLE_TAP_TIMEOUT_MS = 400L
         const val SPACE_SWIPE_THRESHOLD_DP = 28f
         const val DISABLED_KEY_ALPHA = 0.38f
+        const val KEY_DEPTH_LEDGE_DP = 2.0f
+        const val KEY_DEPTH_PRESS_SHIFT_DP = 1.5f
 
         internal fun effectiveVisualAlpha(spec: KeySpec): Float =
             if (spec.enabled || spec.code == KeyCodes.SWITCH_LAYOUT) 1f else DISABLED_KEY_ALPHA

@@ -95,6 +95,8 @@ class QuickSwitchPreferencesTest {
         override var handwritingAutoShiftDelay: HandwritingAutoShiftDelay = HandwritingAutoShiftDelay.NORMAL
         override var japaneseEnabled: Boolean = true
         override var japaneseLayoutId: String = ImePreferences.DEFAULT_JAPANESE_LAYOUT_ID
+        override var koreanEnabled: Boolean = false
+        override var clipboardHistoryEnabled: Boolean = true
         override var activeEngineId: String = "en"
         override var burmeseTypingStyle: BurmeseTypingStyle = BurmeseTypingStyle.BAGAN
         override var doubleTapEnabled: Boolean = true

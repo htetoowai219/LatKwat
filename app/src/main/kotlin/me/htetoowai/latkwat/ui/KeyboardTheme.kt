@@ -6,6 +6,7 @@ import kotlin.math.roundToInt
 import me.htetoowai.latkwat.prefs.CustomThemeBackdropConfig
 import me.htetoowai.latkwat.prefs.CustomThemeColors
 import me.htetoowai.latkwat.prefs.ImePreferences
+import me.htetoowai.latkwat.prefs.KeyCornerRadius
 import me.htetoowai.latkwat.prefs.ThemeMode
 
 /** Flat dark and light color/dimension tokens for Canvas [KeyboardView], top strip, and popups. */
@@ -25,8 +26,9 @@ data class KeyboardTheme(
     val popupBackground: Int,
     val popupHighlight: Int,
     val popupBorder: Int,
+    val candidateStripBackground: Int = background,
     val keyBorder: Int = 0x804E5664.toInt(),
-    val keyCornerRadiusDp: Float = 6f,
+    val keyCornerRadiusDp: Float = KeyCornerRadius.DEFAULT_DP.toFloat(),
     val topStripHeightDp: Float = 42f,
 ) {
     /** ITU-R BT.601 luminance check on [background] so IME navigation bar icons stay legible. */
@@ -39,8 +41,14 @@ data class KeyboardTheme(
     }
 
     companion object {
+        private const val TRANSPARENT_COLOR = 0x00000000
+        private const val FROSTED_BEVEL_TINT = 0x470F172A
+        private const val NEAR_BLACK_BEVEL_FLOOR = 0xFF1E2228.toInt()
+        private const val OPAQUE_BEVEL_SHADE_FACTOR = 0.62f
+
         val Dark = KeyboardTheme(
             background = 0xFF1C1F24.toInt(),
+            candidateStripBackground = 0xFF1C1F24.toInt(),
             keyFill = 0xFF2E333B.toInt(),
             keyPressedFill = 0xFF454C57.toInt(),
             modifierKeyFill = 0xFF24282F.toInt(),
@@ -60,6 +68,7 @@ data class KeyboardTheme(
 
         val Light = KeyboardTheme(
             background = 0xFFE9EDF2.toInt(),
+            candidateStripBackground = 0xFFE9EDF2.toInt(),
             keyFill = 0xFFFFFFFF.toInt(),
             keyPressedFill = 0xFFD8DFE7.toInt(),
             modifierKeyFill = 0xFFDDE3EB.toInt(),
@@ -84,10 +93,12 @@ data class KeyboardTheme(
 
         fun frostedDark(
             opacityPercent: Int = ImePreferences.DEFAULT_FROSTED_OPACITY_PERCENT,
+            keyCornerRadiusDp: Int = KeyCornerRadius.DEFAULT_DP,
         ): KeyboardTheme {
             val alpha = frostedAlphaByte(opacityPercent)
             return KeyboardTheme(
                 background = (alpha shl 24) or FROSTED_DARK_BASE_RGB,
+                candidateStripBackground = TRANSPARENT_COLOR,
                 keyFill = 0x24FFFFFF.toInt(),
                 keyPressedFill = 0x52FFFFFF.toInt(),
                 modifierKeyFill = 0x38FFFFFF.toInt(),
@@ -103,6 +114,7 @@ data class KeyboardTheme(
                 popupHighlight = 0xFF334155.toInt(),
                 popupBorder = 0x38FFFFFF.toInt(),
                 keyBorder = 0x1FFFFFFF.toInt(),
+                keyCornerRadiusDp = KeyCornerRadius.clampDp(keyCornerRadiusDp).toFloat(),
             )
         }
 
@@ -110,6 +122,7 @@ data class KeyboardTheme(
 
         val FrostedDarkOpaque = KeyboardTheme(
             background = 0xFF0F172A.toInt(),
+            candidateStripBackground = 0xFF0F172A.toInt(),
             keyFill = 0xFF1E293B.toInt(),
             keyPressedFill = 0xFF334155.toInt(),
             modifierKeyFill = 0xFF283548.toInt(),
@@ -129,10 +142,12 @@ data class KeyboardTheme(
 
         fun frostedLight(
             opacityPercent: Int = ImePreferences.DEFAULT_FROSTED_OPACITY_PERCENT,
+            keyCornerRadiusDp: Int = KeyCornerRadius.DEFAULT_DP,
         ): KeyboardTheme {
             val alpha = frostedAlphaByte(opacityPercent)
             return KeyboardTheme(
                 background = (alpha shl 24) or FROSTED_LIGHT_BASE_RGB,
+                candidateStripBackground = TRANSPARENT_COLOR,
                 keyFill = 0x9EFFFFFF.toInt(),
                 keyPressedFill = 0xE6E2E8F0.toInt(),
                 modifierKeyFill = 0xCCFFFFFF.toInt(),
@@ -148,6 +163,7 @@ data class KeyboardTheme(
                 popupHighlight = 0xFFE2E8F0.toInt(),
                 popupBorder = 0x330F172A.toInt(),
                 keyBorder = 0x1A0F172A.toInt(),
+                keyCornerRadiusDp = KeyCornerRadius.clampDp(keyCornerRadiusDp).toFloat(),
             )
         }
 
@@ -155,6 +171,7 @@ data class KeyboardTheme(
 
         val FrostedLightOpaque = KeyboardTheme(
             background = 0xFFF1F5F9.toInt(),
+            candidateStripBackground = 0xFFF1F5F9.toInt(),
             keyFill = 0xFFFFFFFF.toInt(),
             keyPressedFill = 0xFFCBD5E1.toInt(),
             modifierKeyFill = 0xFFE2E8F0.toInt(),
@@ -176,6 +193,25 @@ data class KeyboardTheme(
         private const val FROSTED_LIGHT_BASE_RGB = 0xF1F5F9
         const val FROSTED_BLUR_RADIUS_DP = 28f
 
+        /**
+         * Derives a crisp flat bevel ledge color from [fillArgb]:
+         * - Translucent fills (`alpha < 255`) return low-alpha dark slate tint (`0x470F172A`).
+         * - Opaque near-black fills (`r, g, b < 24`) use a legible dark slate floor (`0xFF1E2228`).
+         * - Other opaque fills darken RGB channels by `0.62f`.
+         */
+        fun deriveKeyBevelColor(fillArgb: Int): Int {
+            val alpha = (fillArgb ushr 24) and 0xFF
+            if (alpha < 255) return FROSTED_BEVEL_TINT
+            val r = (fillArgb ushr 16) and 0xFF
+            val g = (fillArgb ushr 8) and 0xFF
+            val b = fillArgb and 0xFF
+            if (r < 24 && g < 24 && b < 24) return NEAR_BLACK_BEVEL_FLOOR
+            val nr = (r * OPAQUE_BEVEL_SHADE_FACTOR).roundToInt().coerceIn(0, 255)
+            val ng = (g * OPAQUE_BEVEL_SHADE_FACTOR).roundToInt().coerceIn(0, 255)
+            val nb = (b * OPAQUE_BEVEL_SHADE_FACTOR).roundToInt().coerceIn(0, 255)
+            return (0xFF shl 24) or (nr shl 16) or (ng shl 8) or nb
+        }
+
         fun dimOverlayColor(backgroundArgb: Int, dimPercent: Int): Int {
             val clamped = CustomThemeBackdropConfig.clampImageDimPercent(dimPercent)
             val alpha = ((clamped / 100f) * 255f).roundToInt().coerceIn(0, 255)
@@ -187,6 +223,7 @@ data class KeyboardTheme(
             backdropConfig: CustomThemeBackdropConfig = CustomThemeBackdropConfig.Default,
             sdkInt: Int = Build.VERSION.SDK_INT,
             isCrossWindowBlurEnabled: Boolean = false,
+            keyCornerRadiusDp: Int = KeyCornerRadius.DEFAULT_DP,
         ): KeyboardTheme {
             val crossWindowBlurActive = !backdropConfig.hasImage &&
                 backdropConfig.blurEnabled &&
@@ -198,12 +235,20 @@ data class KeyboardTheme(
             } else {
                 custom.background
             }
+            val backdropSeamless = (backdropConfig.hasImage || crossWindowBlurActive) &&
+                custom.candidateStripBackground == custom.background
+            val resolvedStripBackground = if (backdropSeamless) {
+                TRANSPARENT_COLOR
+            } else {
+                custom.candidateStripBackground
+            }
             return KeyboardTheme(
                 background = resolvedBackground,
+                candidateStripBackground = resolvedStripBackground,
                 keyFill = custom.keyColor,
-                keyPressedFill = custom.accentColor,
+                keyPressedFill = custom.keyPressHighlight,
                 modifierKeyFill = custom.modifierKeyColor,
-                enterKeyFill = custom.accentColor,
+                enterKeyFill = custom.actionKeyAccent,
                 keyText = custom.keyText,
                 hintText = custom.hintText,
                 numberBarText = custom.keyText,
@@ -212,9 +257,10 @@ data class KeyboardTheme(
                 candidatePrimaryText = custom.keyText,
                 wordmarkText = custom.hintText,
                 popupBackground = custom.modifierKeyColor,
-                popupHighlight = custom.accentColor,
-                popupBorder = custom.accentColor,
+                popupHighlight = custom.actionKeyAccent,
+                popupBorder = custom.actionKeyAccent,
                 keyBorder = custom.keyBorder,
+                keyCornerRadiusDp = KeyCornerRadius.clampDp(keyCornerRadiusDp).toFloat(),
             )
         }
 
@@ -226,30 +272,35 @@ data class KeyboardTheme(
             isCrossWindowBlurEnabled: Boolean = true,
             frostedOpacityPercent: Int = ImePreferences.DEFAULT_FROSTED_OPACITY_PERCENT,
             customBackdropConfig: CustomThemeBackdropConfig = CustomThemeBackdropConfig.Default,
-        ): KeyboardTheme =
-            when (themeMode.resolveForApi(sdkInt)) {
-                ThemeMode.DARK -> Dark
-                ThemeMode.LIGHT -> Light
+            keyCornerRadiusDp: Int = KeyCornerRadius.DEFAULT_DP,
+        ): KeyboardTheme {
+            val radiusFloat = KeyCornerRadius.clampDp(keyCornerRadiusDp).toFloat()
+            return when (themeMode.resolveForApi(sdkInt)) {
+                ThemeMode.DARK -> Dark.copy(keyCornerRadiusDp = radiusFloat)
+                ThemeMode.LIGHT -> Light.copy(keyCornerRadiusDp = radiusFloat)
                 ThemeMode.FROSTED_DARK -> if (isCrossWindowBlurEnabled) {
-                    frostedDark(frostedOpacityPercent)
+                    frostedDark(frostedOpacityPercent, keyCornerRadiusDp)
                 } else {
-                    FrostedDarkOpaque
+                    FrostedDarkOpaque.copy(keyCornerRadiusDp = radiusFloat)
                 }
                 ThemeMode.FROSTED_LIGHT -> if (isCrossWindowBlurEnabled) {
-                    frostedLight(frostedOpacityPercent)
+                    frostedLight(frostedOpacityPercent, keyCornerRadiusDp)
                 } else {
-                    FrostedLightOpaque
+                    FrostedLightOpaque.copy(keyCornerRadiusDp = radiusFloat)
                 }
                 ThemeMode.CUSTOM -> fromCustom(
                     custom = customColors,
                     backdropConfig = customBackdropConfig,
                     sdkInt = sdkInt,
                     isCrossWindowBlurEnabled = isCrossWindowBlurEnabled,
+                    keyCornerRadiusDp = keyCornerRadiusDp,
                 )
                 ThemeMode.SYSTEM -> {
                     val nightMode = configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK
-                    if (nightMode == Configuration.UI_MODE_NIGHT_YES) Dark else Light
+                    val base = if (nightMode == Configuration.UI_MODE_NIGHT_YES) Dark else Light
+                    base.copy(keyCornerRadiusDp = radiusFloat)
                 }
             }
+        }
     }
 }

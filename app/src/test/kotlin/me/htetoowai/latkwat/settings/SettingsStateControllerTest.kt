@@ -19,10 +19,12 @@ import me.htetoowai.latkwat.prefs.CustomThemeColors
 import me.htetoowai.latkwat.prefs.CustomThemeRepository
 import me.htetoowai.latkwat.prefs.HandwritingAutoShiftDelay
 import me.htetoowai.latkwat.prefs.ImePreferences
-import me.htetoowai.latkwat.prefs.KeyButtonSizePreset
+import me.htetoowai.latkwat.prefs.KeyCornerRadius
 import me.htetoowai.latkwat.prefs.KeyFontSize
+import me.htetoowai.latkwat.prefs.KeySpacingPreset
 import me.htetoowai.latkwat.prefs.KeyboardHeightPreset
 import me.htetoowai.latkwat.prefs.SharedPreferencesImePreferences
+import me.htetoowai.latkwat.prefs.SharedThemePayload
 import me.htetoowai.latkwat.prefs.ThemeMode
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -186,9 +188,9 @@ class SettingsStateControllerTest {
 
         assertEquals(CustomThemeColors.Default, controller.uiState.customThemeColors)
 
-        controller.updateCustomColor(CustomThemeColorSlot.ACCENT_COLOR, 0xFF10B981.toInt())
-        assertEquals(0xFF10B981.toInt(), controller.uiState.customThemeColors.accentColor)
-        assertEquals(0xFF10B981.toInt(), repo.current().accentColor)
+        controller.updateCustomColor(CustomThemeColorSlot.ACTION_KEY_ACCENT, 0xFF10B981.toInt())
+        assertEquals(0xFF10B981.toInt(), controller.uiState.customThemeColors.actionKeyAccent)
+        assertEquals(0xFF10B981.toInt(), repo.current().actionKeyAccent)
 
         controller.resetCustomTheme()
         assertEquals(CustomThemeColors.Default, controller.uiState.customThemeColors)
@@ -367,7 +369,29 @@ class SettingsStateControllerTest {
     }
 
     @Test
-    fun `SettingsStateController updates backdrop key border and resets KeyButtonSizePreset cleanly`() {
+    fun `clipboardHistoryEnabled defaults to true and invokes callback when toggled`() {
+        val prefs = FakeImePreferences()
+        val callbacks = mutableListOf<Boolean>()
+        val controller = SettingsStateController(
+            preferences = prefs,
+            onClipboardHistoryChanged = { callbacks += it },
+        )
+
+        assertTrue(controller.currentState().clipboardHistoryEnabled)
+        controller.setClipboardHistoryEnabled(false)
+        assertFalse(prefs.clipboardHistoryEnabled)
+        assertFalse(controller.currentState().clipboardHistoryEnabled)
+        assertEquals(listOf(false), callbacks)
+
+        controller.setClipboardHistoryEnabled(true)
+        assertTrue(prefs.clipboardHistoryEnabled)
+        assertTrue(controller.currentState().clipboardHistoryEnabled)
+        assertEquals(listOf(false, true), callbacks)
+        controller.dispose()
+    }
+
+    @Test
+    fun `SettingsStateController updates backdrop, key border, corner radius, key depth, spacing, and imports theme cleanly`() {
         val prefs = FakeImePreferences()
         val repo = FakeCustomThemeRepository()
         val controllerScope = CoroutineScope(SupervisorJob() + UnconfinedTestDispatcher())
@@ -381,9 +405,17 @@ class SettingsStateControllerTest {
         assertEquals(0xFF22AA88.toInt(), controller.uiState.customThemeColors.keyBorder)
         assertEquals(0xFF22AA88.toInt(), repo.current().keyBorder)
 
-        controller.setKeyButtonSizePreset(KeyButtonSizePreset.SMALL)
-        assertEquals(KeyButtonSizePreset.SMALL, controller.uiState.keyButtonSizePreset)
-        assertEquals(KeyButtonSizePreset.SMALL, repo.currentButtonSizePreset())
+        controller.setKeySpacingPreset(KeySpacingPreset.SPACIOUS)
+        assertEquals(KeySpacingPreset.SPACIOUS, controller.uiState.keySpacingPreset)
+        assertEquals(KeySpacingPreset.SPACIOUS, repo.currentKeySpacingPreset())
+
+        controller.setKeyCornerRadiusDp(11)
+        assertEquals(11, controller.uiState.keyCornerRadiusDp)
+        assertEquals(11, repo.currentCornerRadiusDp())
+
+        controller.setKeyDepthEnabled(true)
+        assertTrue(controller.uiState.keyDepthEnabled)
+        assertTrue(repo.currentKeyDepthEnabled())
 
         controller.setCustomBackdropImagePath("/data/user/0/app/files/themes/custom_bg_1.jpg")
         controller.setCustomBlurEnabled(true)
@@ -393,8 +425,34 @@ class SettingsStateControllerTest {
         assertEquals(55, controller.uiState.customBackdropConfig.imageDimPercent)
 
         controller.resetLayoutAndSizing()
-        assertEquals(KeyButtonSizePreset.NORMAL, controller.uiState.keyButtonSizePreset)
-        assertEquals(KeyButtonSizePreset.NORMAL, repo.currentButtonSizePreset())
+        assertEquals(KeySpacingPreset.NORMAL, controller.uiState.keySpacingPreset)
+        assertEquals(KeySpacingPreset.NORMAL, repo.currentKeySpacingPreset())
+        assertEquals(KeyCornerRadius.DEFAULT_DP, controller.uiState.keyCornerRadiusDp)
+        assertEquals(KeyCornerRadius.DEFAULT_DP, repo.currentCornerRadiusDp())
+
+        val importedPayload = SharedThemePayload(
+            colors = CustomThemeColors(
+                background = 0xFF0B1120.toInt(),
+                candidateStripBackground = 0xFF172554.toInt(),
+                actionKeyAccent = 0xFF38BDF8.toInt(),
+                keyPressHighlight = 0xFF0EA5E9.toInt(),
+            ),
+            keyCornerRadiusDp = 9,
+            keySpacing = KeySpacingPreset.TIGHT,
+            keyDepthEnabled = true,
+            showKeyBorders = false,
+            blurEnabled = false,
+            imageDimPercent = 20,
+            blurOpacityPercent = 70,
+        )
+        controller.importSharedTheme(importedPayload)
+        assertEquals(ThemeMode.CUSTOM, controller.uiState.themeMode)
+        assertEquals(ThemeMode.CUSTOM, prefs.themeMode)
+        assertEquals(importedPayload.colors, controller.uiState.customThemeColors)
+        assertEquals(9, controller.uiState.keyCornerRadiusDp)
+        assertEquals(KeySpacingPreset.TIGHT, controller.uiState.keySpacingPreset)
+        assertFalse(controller.uiState.showKeyBorders)
+        assertEquals(importedPayload, controller.exportSharedThemePayload())
 
         controller.resetCustomTheme()
         assertEquals(CustomThemeColors.Default, controller.uiState.customThemeColors)
@@ -535,11 +593,36 @@ class SettingsStateControllerTest {
         controller.dispose()
     }
 
+    @Test
+    fun `koreanEnabled defaults to false and toggling updates enabledLanguages and quickSwitchPair`() {
+        val prefs = FakeImePreferences()
+        val controller = SettingsStateController(prefs)
+
+        assertFalse(controller.uiState.koreanEnabled)
+        assertEquals(listOf("en", "my"), controller.uiState.enabledLanguages.map { it.engineId })
+
+        controller.setKoreanEnabled(true)
+        assertTrue(prefs.koreanEnabled)
+        assertTrue(controller.uiState.koreanEnabled)
+        assertEquals(listOf("en", "my", "ko"), controller.uiState.enabledLanguages.map { it.engineId })
+
+        controller.setQuickSwitchPair("en", "ko")
+        assertEquals(QuickSwitchPair("en", "ko"), controller.uiState.quickSwitchPair)
+
+        controller.setKoreanEnabled(false)
+        assertFalse(controller.uiState.koreanEnabled)
+        assertEquals(listOf("en", "my"), controller.uiState.enabledLanguages.map { it.engineId })
+        assertEquals(QuickSwitchPair("en", "my"), controller.uiState.quickSwitchPair)
+        controller.dispose()
+    }
+
     private class FakeCustomThemeRepository : CustomThemeRepository {
         private val flow = MutableStateFlow(CustomThemeColors.Default)
         private val backdropFlow = MutableStateFlow(CustomThemeBackdropConfig.Default)
         private val fontSizeFlow = MutableStateFlow(KeyFontSize.DEFAULT_PERCENT)
-        private val buttonSizeFlow = MutableStateFlow(KeyButtonSizePreset.NORMAL)
+        private val spacingFlow = MutableStateFlow(KeySpacingPreset.NORMAL)
+        private val cornerRadiusFlow = MutableStateFlow(KeyCornerRadius.DEFAULT_DP)
+        private val depthFlow = MutableStateFlow(false)
         private val keyBordersFlow = MutableStateFlow(true)
         private val switchPairFlow = MutableStateFlow(QuickSwitchPair())
         private var writeComplete = CompletableDeferred<CustomThemeColors>()
@@ -548,7 +631,9 @@ class SettingsStateControllerTest {
         override val customColorsFlow: Flow<CustomThemeColors> = flow
         override val customBackdropConfigFlow: Flow<CustomThemeBackdropConfig> = backdropFlow
         override val keyFontSizePercentFlow: Flow<Int> = fontSizeFlow
-        override val keyButtonSizePresetFlow: Flow<KeyButtonSizePreset> = buttonSizeFlow
+        override val keySpacingPresetFlow: Flow<KeySpacingPreset> = spacingFlow
+        override val keyCornerRadiusDpFlow: Flow<Int> = cornerRadiusFlow
+        override val keyDepthEnabledFlow: Flow<Boolean> = depthFlow
         override val showKeyBordersFlow: Flow<Boolean> = keyBordersFlow
         override val quickSwitchPairFlow: Flow<QuickSwitchPair> = switchPairFlow
 
@@ -556,7 +641,11 @@ class SettingsStateControllerTest {
 
         fun currentBackdropConfig(): CustomThemeBackdropConfig = backdropFlow.value
 
-        fun currentButtonSizePreset(): KeyButtonSizePreset = buttonSizeFlow.value
+        fun currentKeySpacingPreset(): KeySpacingPreset = spacingFlow.value
+
+        fun currentCornerRadiusDp(): Int = cornerRadiusFlow.value
+
+        fun currentKeyDepthEnabled(): Boolean = depthFlow.value
 
         fun currentFontSizePercent(): Int = fontSizeFlow.value
 
@@ -615,10 +704,22 @@ class SettingsStateControllerTest {
             fontSizeFlow.value = KeyFontSize.migrateAndClampPercent(percent)
         }
 
-        override suspend fun updateKeyButtonSizePreset(preset: KeyButtonSizePreset) {
+        override suspend fun updateKeySpacingPreset(preset: KeySpacingPreset) {
             onWriteSuspend?.invoke()
             if (throwOnWrite) throw IOException("Disk full")
-            buttonSizeFlow.value = preset
+            spacingFlow.value = preset
+        }
+
+        override suspend fun updateKeyCornerRadiusDp(dp: Int) {
+            onWriteSuspend?.invoke()
+            if (throwOnWrite) throw IOException("Disk full")
+            cornerRadiusFlow.value = KeyCornerRadius.clampDp(dp)
+        }
+
+        override suspend fun updateKeyDepthEnabled(enabled: Boolean) {
+            onWriteSuspend?.invoke()
+            if (throwOnWrite) throw IOException("Disk full")
+            depthFlow.value = enabled
         }
 
         override suspend fun updateShowKeyBorders(enabled: Boolean) {
@@ -631,6 +732,21 @@ class SettingsStateControllerTest {
             onWriteSuspend?.invoke()
             if (throwOnWrite) throw IOException("Disk full")
             switchPairFlow.value = QuickSwitchPair(firstEngineId, secondEngineId)
+        }
+
+        override suspend fun applyImportedTheme(payload: SharedThemePayload) {
+            onWriteSuspend?.invoke()
+            if (throwOnWrite) throw IOException("Disk full")
+            flow.value = payload.colors
+            cornerRadiusFlow.value = KeyCornerRadius.clampDp(payload.keyCornerRadiusDp)
+            spacingFlow.value = payload.keySpacing
+            depthFlow.value = payload.keyDepthEnabled
+            keyBordersFlow.value = payload.showKeyBorders
+            backdropFlow.value = backdropFlow.value.copy(
+                blurEnabled = payload.blurEnabled,
+                imageDimPercent = CustomThemeBackdropConfig.clampImageDimPercent(payload.imageDimPercent),
+                blurOpacityPercent = CustomThemeBackdropConfig.clampBlurOpacityPercent(payload.blurOpacityPercent),
+            )
         }
     }
 
@@ -650,6 +766,8 @@ class SettingsStateControllerTest {
         doubleTapEnabled: Boolean = true,
         japaneseEnabled: Boolean = false,
         japaneseLayoutId: String = ImePreferences.DEFAULT_JAPANESE_LAYOUT_ID,
+        koreanEnabled: Boolean = false,
+        clipboardHistoryEnabled: Boolean = true,
         lastSeenVersion: String? = null,
     ) : ImePreferences {
         private val listeners = linkedSetOf<(String) -> Unit>()
@@ -767,6 +885,18 @@ class SettingsStateControllerTest {
             set(value) {
                 field = ImePreferences.normalizeJapaneseLayoutId(value)
                 notify(SharedPreferencesImePreferences.KEY_JAPANESE_LAYOUT_ID)
+            }
+
+        override var koreanEnabled: Boolean = koreanEnabled
+            set(value) {
+                field = value
+                notify(SharedPreferencesImePreferences.KEY_KOREAN_ENABLED)
+            }
+
+        override var clipboardHistoryEnabled: Boolean = clipboardHistoryEnabled
+            set(value) {
+                field = value
+                notify(SharedPreferencesImePreferences.KEY_CLIPBOARD_HISTORY_ENABLED)
             }
 
         override fun registerListener(listener: (key: String) -> Unit) {

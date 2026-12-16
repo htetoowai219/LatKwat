@@ -484,6 +484,14 @@ class BurmeseEngineTest {
         )
         assertTrue(pw.candidates.isEmpty())
 
+        val clipboard = engine.onKey(
+            EngineKeyEvent(code = KeyCodes.CLIPBOARD),
+            state,
+            standard,
+            InputBufferContext(composingText = "နေ"),
+        )
+        assertEquals(listOf(InputAction.FinishComposingText, InputAction.ToggleClipboardDrawer), clipboard.actions)
+
         val paste = engine.onKey(
             EngineKeyEvent(code = KeyCodes.PASTE),
             state,

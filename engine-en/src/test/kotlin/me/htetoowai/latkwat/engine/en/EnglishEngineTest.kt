@@ -400,6 +400,14 @@ class EnglishEngineTest {
         )
         assertEquals(listOf(InputAction.FinishComposingText, InputAction.ToggleHandwriting), handwriting.actions)
 
+        val clipboard = engine.onKey(
+            EngineKeyEvent(KeyCodes.CLIPBOARD),
+            KeyboardState(),
+            standard,
+            InputBufferContext(composingText = "th"),
+        )
+        assertEquals(listOf(InputAction.FinishComposingText, InputAction.ToggleClipboardDrawer), clipboard.actions)
+
         val paste = engine.onKey(
             EngineKeyEvent(KeyCodes.PASTE),
             KeyboardState(),

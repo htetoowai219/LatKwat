@@ -131,6 +131,7 @@ object ExternalImeFilter {
         "en" -> "English"
         "my" -> "မြန်မာ (Burmese)"
         "ja" -> "abc → 日本語"
+        "ko" -> "한국어 (2-Bulsik)"
         else -> fallbackName
     }
 }

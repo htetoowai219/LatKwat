@@ -76,4 +76,12 @@ class ExternalImeFilterTest {
             ExternalImeFilter.filterAndSort(blankLabel, "me.htetoowai.latkwat"),
         )
     }
+
+    @Test
+    fun `dialogTitleForEngine formats internal languages including Korean`() {
+        assertEquals("English", ExternalImeFilter.dialogTitleForEngine("en", "English"))
+        assertEquals("မြန်မာ (Burmese)", ExternalImeFilter.dialogTitleForEngine("my", "Unicode"))
+        assertEquals("abc → 日本語", ExternalImeFilter.dialogTitleForEngine("ja", "Japanese"))
+        assertEquals("한국어 (2-Bulsik)", ExternalImeFilter.dialogTitleForEngine("ko", "Korean"))
+    }
 }

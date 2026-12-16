@@ -19,30 +19,62 @@ import kotlinx.coroutines.withContext
 import me.htetoowai.latkwat.core.QuickSwitchPair
 import me.htetoowai.latkwat.core.QuickSwitchPolicy
 
-/** Editable custom theme color slots matching the 7 user-configurable keyboard channels. */
+/** Editable custom theme color slots matching the 9 user-configurable keyboard channels. */
 enum class CustomThemeColorSlot {
     BACKGROUND,
+    CANDIDATE_STRIP_BACKGROUND,
     KEY_COLOR,
     MODIFIER_KEY_COLOR,
     KEY_BORDER,
     KEY_TEXT,
     HINT_TEXT,
-    ACCENT_COLOR,
+    ACTION_KEY_ACCENT,
+    KEY_PRESS_HIGHLIGHT,
 }
 
-/** Two discrete key button size presets adjusting inter-key horizontal & vertical gaps. */
-enum class KeyButtonSizePreset(
+/** Three discrete key spacing presets adjusting inter-key horizontal & vertical gaps. */
+enum class KeySpacingPreset(
     val horizontalGapDp: Float,
     val verticalGapDp: Float,
 ) {
+    TIGHT(horizontalGapDp = 1.5f, verticalGapDp = 1.25f),
     NORMAL(horizontalGapDp = 2.5f, verticalGapDp = 2.25f),
-    SMALL(horizontalGapDp = 4.0f, verticalGapDp = 3.75f),
+    SPACIOUS(horizontalGapDp = 4.0f, verticalGapDp = 3.75f),
     ;
 
     companion object {
-        fun fromStored(value: String?): KeyButtonSizePreset =
-            entries.firstOrNull { it.name.equals(value?.trim(), ignoreCase = true) } ?: NORMAL
+        /**
+         * Resolves stored spacing preset with transparent legacy `KeyButtonSizePreset` migration
+         * (`"SMALL"` -> [SPACIOUS], `"NORMAL"` -> [NORMAL]).
+         */
+        fun fromStored(value: String?, legacySizePreset: String? = null): KeySpacingPreset {
+            parseWithLegacy(value)?.let { return it }
+            parseWithLegacy(legacySizePreset)?.let { return it }
+            return NORMAL
+        }
+
+        /** Strict parser used by [ThemeShareCodec] (rejects unknown or legacy enum strings). */
+        fun parseStrict(value: String?): KeySpacingPreset? {
+            val normalized = value?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+            return entries.firstOrNull { it.name.equals(normalized, ignoreCase = true) }
+        }
+
+        private fun parseWithLegacy(raw: String?): KeySpacingPreset? {
+            val normalized = raw?.trim()?.uppercase(Locale.ROOT)?.takeIf { it.isNotEmpty() }
+                ?: return null
+            if (normalized == "SMALL") return SPACIOUS
+            return entries.firstOrNull { it.name == normalized }
+        }
     }
+}
+
+/** Keycap corner radius bounds (`4dp`..`12dp`, default `6dp`). */
+object KeyCornerRadius {
+    const val MIN_DP = 4
+    const val MAX_DP = 12
+    const val DEFAULT_DP = 6
+
+    fun clampDp(dp: Int): Int = dp.coerceIn(MIN_DP, MAX_DP)
 }
 
 /** Backdrop image and blur configuration for [ThemeMode.CUSTOM]. */
@@ -109,49 +141,57 @@ object KeyFontSize {
     fun toScale(percent: Int): Float = migrateAndClampPercent(percent) / 100f
 }
 
-/** 7-channel ARGB palette for [ThemeMode.CUSTOM]. Defaults match LatKwat's dark base palette. */
+/** 9-channel ARGB palette for [ThemeMode.CUSTOM]. Defaults match LatKwat's dark base palette. */
 data class CustomThemeColors(
     val background: Int = DEFAULT_BACKGROUND,
+    val candidateStripBackground: Int = DEFAULT_CANDIDATE_STRIP_BACKGROUND,
     val keyColor: Int = DEFAULT_KEY_COLOR,
     val modifierKeyColor: Int = DEFAULT_MODIFIER_KEY_COLOR,
     val keyText: Int = DEFAULT_KEY_TEXT,
     val hintText: Int = DEFAULT_HINT_TEXT,
-    val accentColor: Int = DEFAULT_ACCENT_COLOR,
+    val actionKeyAccent: Int = DEFAULT_ACTION_KEY_ACCENT,
+    val keyPressHighlight: Int = DEFAULT_KEY_PRESS_HIGHLIGHT,
     val keyBorder: Int = DEFAULT_KEY_BORDER,
 ) {
     fun colorFor(slot: CustomThemeColorSlot): Int =
         when (slot) {
             CustomThemeColorSlot.BACKGROUND -> background
+            CustomThemeColorSlot.CANDIDATE_STRIP_BACKGROUND -> candidateStripBackground
             CustomThemeColorSlot.KEY_COLOR -> keyColor
             CustomThemeColorSlot.MODIFIER_KEY_COLOR -> modifierKeyColor
             CustomThemeColorSlot.KEY_BORDER -> keyBorder
             CustomThemeColorSlot.KEY_TEXT -> keyText
             CustomThemeColorSlot.HINT_TEXT -> hintText
-            CustomThemeColorSlot.ACCENT_COLOR -> accentColor
+            CustomThemeColorSlot.ACTION_KEY_ACCENT -> actionKeyAccent
+            CustomThemeColorSlot.KEY_PRESS_HIGHLIGHT -> keyPressHighlight
         }
 
     fun withColor(slot: CustomThemeColorSlot, argb: Int): CustomThemeColors {
         val opaque = argb or OPAQUE_ALPHA_MASK
         return when (slot) {
             CustomThemeColorSlot.BACKGROUND -> copy(background = opaque)
+            CustomThemeColorSlot.CANDIDATE_STRIP_BACKGROUND -> copy(candidateStripBackground = opaque)
             CustomThemeColorSlot.KEY_COLOR -> copy(keyColor = opaque)
             CustomThemeColorSlot.MODIFIER_KEY_COLOR -> copy(modifierKeyColor = opaque)
             CustomThemeColorSlot.KEY_BORDER -> copy(keyBorder = opaque)
             CustomThemeColorSlot.KEY_TEXT -> copy(keyText = opaque)
             CustomThemeColorSlot.HINT_TEXT -> copy(hintText = opaque)
-            CustomThemeColorSlot.ACCENT_COLOR -> copy(accentColor = opaque)
+            CustomThemeColorSlot.ACTION_KEY_ACCENT -> copy(actionKeyAccent = opaque)
+            CustomThemeColorSlot.KEY_PRESS_HIGHLIGHT -> copy(keyPressHighlight = opaque)
         }
     }
 
     companion object {
         private const val OPAQUE_ALPHA_MASK = 0xFF000000.toInt()
         const val DEFAULT_BACKGROUND = 0xFF1C1F24.toInt()
+        const val DEFAULT_CANDIDATE_STRIP_BACKGROUND = 0xFF1C1F24.toInt()
         const val DEFAULT_KEY_COLOR = 0xFF2E333B.toInt()
         const val DEFAULT_MODIFIER_KEY_COLOR = 0xFF24282F.toInt()
         const val DEFAULT_KEY_BORDER = 0xFF4E5664.toInt()
         const val DEFAULT_KEY_TEXT = 0xFFF5F7FA.toInt()
         const val DEFAULT_HINT_TEXT = 0xFF9AA2AE.toInt()
-        const val DEFAULT_ACCENT_COLOR = 0xFF5E81AC.toInt()
+        const val DEFAULT_ACTION_KEY_ACCENT = 0xFF5E81AC.toInt()
+        const val DEFAULT_KEY_PRESS_HIGHLIGHT = 0xFF5E81AC.toInt()
 
         val Default = CustomThemeColors()
     }
@@ -173,12 +213,14 @@ object HexColorCodec {
         String.format(Locale.ROOT, "#%06X", argb and 0x00FFFFFF)
 }
 
-/** Persistence contract for [CustomThemeColors], [CustomThemeBackdropConfig], sizing, key borders, and [QuickSwitchPair]. */
+/** Persistence contract for [CustomThemeColors], [CustomThemeBackdropConfig], sizing, key borders, depth, and [QuickSwitchPair]. */
 interface CustomThemeRepository {
     val customColorsFlow: Flow<CustomThemeColors>
     val customBackdropConfigFlow: Flow<CustomThemeBackdropConfig>
     val keyFontSizePercentFlow: Flow<Int>
-    val keyButtonSizePresetFlow: Flow<KeyButtonSizePreset>
+    val keySpacingPresetFlow: Flow<KeySpacingPreset>
+    val keyCornerRadiusDpFlow: Flow<Int>
+    val keyDepthEnabledFlow: Flow<Boolean>
     val showKeyBordersFlow: Flow<Boolean>
     val quickSwitchPairFlow: Flow<QuickSwitchPair>
     suspend fun updateColor(slot: CustomThemeColorSlot, argb: Int)
@@ -188,9 +230,12 @@ interface CustomThemeRepository {
     suspend fun updateCustomImageDimPercent(percent: Int)
     suspend fun updateCustomBlurOpacityPercent(percent: Int)
     suspend fun updateKeyFontSizePercent(percent: Int)
-    suspend fun updateKeyButtonSizePreset(preset: KeyButtonSizePreset)
+    suspend fun updateKeySpacingPreset(preset: KeySpacingPreset)
+    suspend fun updateKeyCornerRadiusDp(dp: Int)
+    suspend fun updateKeyDepthEnabled(enabled: Boolean)
     suspend fun updateShowKeyBorders(enabled: Boolean)
     suspend fun updateQuickSwitchPair(firstEngineId: String, secondEngineId: String)
+    suspend fun applyImportedTheme(payload: SharedThemePayload)
 }
 
 /** Jetpack DataStore Preferences implementation storing custom theme colors, backdrop, and layout sizing. */
@@ -207,14 +252,22 @@ class DataStoreCustomThemeRepository(
             }
         }
         .map { prefs ->
+            val legacyAccent = prefs[KEY_ACCENT_COLOR]
             CustomThemeColors(
                 background = prefs[KEY_BACKGROUND] ?: CustomThemeColors.DEFAULT_BACKGROUND,
+                candidateStripBackground = prefs[KEY_CANDIDATE_STRIP_BACKGROUND]
+                    ?: CustomThemeColors.DEFAULT_CANDIDATE_STRIP_BACKGROUND,
                 keyColor = prefs[KEY_KEY_COLOR] ?: CustomThemeColors.DEFAULT_KEY_COLOR,
                 modifierKeyColor = prefs[KEY_MODIFIER_KEY_COLOR]
                     ?: CustomThemeColors.DEFAULT_MODIFIER_KEY_COLOR,
                 keyText = prefs[KEY_KEY_TEXT] ?: CustomThemeColors.DEFAULT_KEY_TEXT,
                 hintText = prefs[KEY_HINT_TEXT] ?: CustomThemeColors.DEFAULT_HINT_TEXT,
-                accentColor = prefs[KEY_ACCENT_COLOR] ?: CustomThemeColors.DEFAULT_ACCENT_COLOR,
+                actionKeyAccent = prefs[KEY_ACTION_KEY_ACCENT]
+                    ?: legacyAccent
+                    ?: CustomThemeColors.DEFAULT_ACTION_KEY_ACCENT,
+                keyPressHighlight = prefs[KEY_KEY_PRESS_HIGHLIGHT]
+                    ?: legacyAccent
+                    ?: CustomThemeColors.DEFAULT_KEY_PRESS_HIGHLIGHT,
                 keyBorder = prefs[KEY_KEY_BORDER] ?: CustomThemeColors.DEFAULT_KEY_BORDER,
             )
         }
@@ -255,7 +308,7 @@ class DataStoreCustomThemeRepository(
             )
         }
 
-    override val keyButtonSizePresetFlow: Flow<KeyButtonSizePreset> = dataStore.data
+    override val keySpacingPresetFlow: Flow<KeySpacingPreset> = dataStore.data
         .catch { error ->
             if (error is IOException) {
                 emit(emptyPreferences())
@@ -264,7 +317,34 @@ class DataStoreCustomThemeRepository(
             }
         }
         .map { prefs ->
-            KeyButtonSizePreset.fromStored(prefs[KEY_BUTTON_SIZE_PRESET])
+            KeySpacingPreset.fromStored(
+                value = prefs[KEY_SPACING_PRESET],
+                legacySizePreset = prefs[KEY_BUTTON_SIZE_PRESET],
+            )
+        }
+
+    override val keyCornerRadiusDpFlow: Flow<Int> = dataStore.data
+        .catch { error ->
+            if (error is IOException) {
+                emit(emptyPreferences())
+            } else {
+                throw error
+            }
+        }
+        .map { prefs ->
+            KeyCornerRadius.clampDp(prefs[KEY_CORNER_RADIUS_DP] ?: KeyCornerRadius.DEFAULT_DP)
+        }
+
+    override val keyDepthEnabledFlow: Flow<Boolean> = dataStore.data
+        .catch { error ->
+            if (error is IOException) {
+                emit(emptyPreferences())
+            } else {
+                throw error
+            }
+        }
+        .map { prefs ->
+            prefs[KEY_DEPTH_ENABLED] ?: false
         }
 
     override val showKeyBordersFlow: Flow<Boolean> = dataStore.data
@@ -314,11 +394,14 @@ class DataStoreCustomThemeRepository(
             try {
                 dataStore.edit { prefs ->
                     prefs.remove(KEY_BACKGROUND)
+                    prefs.remove(KEY_CANDIDATE_STRIP_BACKGROUND)
                     prefs.remove(KEY_KEY_COLOR)
                     prefs.remove(KEY_MODIFIER_KEY_COLOR)
                     prefs.remove(KEY_KEY_BORDER)
                     prefs.remove(KEY_KEY_TEXT)
                     prefs.remove(KEY_HINT_TEXT)
+                    prefs.remove(KEY_ACTION_KEY_ACCENT)
+                    prefs.remove(KEY_KEY_PRESS_HIGHLIGHT)
                     prefs.remove(KEY_ACCENT_COLOR)
                     prefs.remove(KEY_BG_IMAGE_PATH)
                     prefs.remove(KEY_CUSTOM_BLUR_ENABLED)
@@ -399,11 +482,37 @@ class DataStoreCustomThemeRepository(
         }
     }
 
-    override suspend fun updateKeyButtonSizePreset(preset: KeyButtonSizePreset) {
+    override suspend fun updateKeySpacingPreset(preset: KeySpacingPreset) {
         withContext(NonCancellable) {
             try {
                 dataStore.edit { prefs ->
-                    prefs[KEY_BUTTON_SIZE_PRESET] = preset.name
+                    prefs[KEY_SPACING_PRESET] = preset.name
+                    prefs.remove(KEY_BUTTON_SIZE_PRESET)
+                }
+            } catch (_: IOException) {
+                // Preserve in-memory state if disk persistence fails.
+            }
+        }
+    }
+
+    override suspend fun updateKeyCornerRadiusDp(dp: Int) {
+        val clamped = KeyCornerRadius.clampDp(dp)
+        withContext(NonCancellable) {
+            try {
+                dataStore.edit { prefs ->
+                    prefs[KEY_CORNER_RADIUS_DP] = clamped
+                }
+            } catch (_: IOException) {
+                // Preserve in-memory state if disk persistence fails.
+            }
+        }
+    }
+
+    override suspend fun updateKeyDepthEnabled(enabled: Boolean) {
+        withContext(NonCancellable) {
+            try {
+                dataStore.edit { prefs ->
+                    prefs[KEY_DEPTH_ENABLED] = enabled
                 }
             } catch (_: IOException) {
                 // Preserve in-memory state if disk persistence fails.
@@ -436,25 +545,66 @@ class DataStoreCustomThemeRepository(
         }
     }
 
+    override suspend fun applyImportedTheme(payload: SharedThemePayload) {
+        val colors = payload.colors
+        val cornerRadius = KeyCornerRadius.clampDp(payload.keyCornerRadiusDp)
+        val dimPercent = CustomThemeBackdropConfig.clampImageDimPercent(payload.imageDimPercent)
+        val blurOpacityPercent =
+            CustomThemeBackdropConfig.clampBlurOpacityPercent(payload.blurOpacityPercent)
+        withContext(NonCancellable) {
+            try {
+                dataStore.edit { prefs ->
+                    prefs[KEY_BACKGROUND] = colors.background or OPAQUE_ALPHA_MASK
+                    prefs[KEY_CANDIDATE_STRIP_BACKGROUND] =
+                        colors.candidateStripBackground or OPAQUE_ALPHA_MASK
+                    prefs[KEY_KEY_COLOR] = colors.keyColor or OPAQUE_ALPHA_MASK
+                    prefs[KEY_MODIFIER_KEY_COLOR] = colors.modifierKeyColor or OPAQUE_ALPHA_MASK
+                    prefs[KEY_KEY_BORDER] = colors.keyBorder or OPAQUE_ALPHA_MASK
+                    prefs[KEY_KEY_TEXT] = colors.keyText or OPAQUE_ALPHA_MASK
+                    prefs[KEY_HINT_TEXT] = colors.hintText or OPAQUE_ALPHA_MASK
+                    prefs[KEY_ACTION_KEY_ACCENT] = colors.actionKeyAccent or OPAQUE_ALPHA_MASK
+                    prefs[KEY_KEY_PRESS_HIGHLIGHT] = colors.keyPressHighlight or OPAQUE_ALPHA_MASK
+                    prefs.remove(KEY_ACCENT_COLOR)
+                    prefs[KEY_CORNER_RADIUS_DP] = cornerRadius
+                    prefs[KEY_SPACING_PRESET] = payload.keySpacing.name
+                    prefs.remove(KEY_BUTTON_SIZE_PRESET)
+                    prefs[KEY_DEPTH_ENABLED] = payload.keyDepthEnabled
+                    prefs[KEY_SHOW_KEY_BORDERS] = payload.showKeyBorders
+                    prefs[KEY_CUSTOM_BLUR_ENABLED] = payload.blurEnabled
+                    prefs[KEY_BG_DIM_PERCENT] = dimPercent
+                    prefs[KEY_BLUR_OPACITY_PERCENT] = blurOpacityPercent
+                }
+            } catch (_: IOException) {
+                // Preserve in-memory state if disk persistence fails.
+            }
+        }
+    }
+
     private fun keyForSlot(slot: CustomThemeColorSlot): Preferences.Key<Int> =
         when (slot) {
             CustomThemeColorSlot.BACKGROUND -> KEY_BACKGROUND
+            CustomThemeColorSlot.CANDIDATE_STRIP_BACKGROUND -> KEY_CANDIDATE_STRIP_BACKGROUND
             CustomThemeColorSlot.KEY_COLOR -> KEY_KEY_COLOR
             CustomThemeColorSlot.MODIFIER_KEY_COLOR -> KEY_MODIFIER_KEY_COLOR
             CustomThemeColorSlot.KEY_BORDER -> KEY_KEY_BORDER
             CustomThemeColorSlot.KEY_TEXT -> KEY_KEY_TEXT
             CustomThemeColorSlot.HINT_TEXT -> KEY_HINT_TEXT
-            CustomThemeColorSlot.ACCENT_COLOR -> KEY_ACCENT_COLOR
+            CustomThemeColorSlot.ACTION_KEY_ACCENT -> KEY_ACTION_KEY_ACCENT
+            CustomThemeColorSlot.KEY_PRESS_HIGHLIGHT -> KEY_KEY_PRESS_HIGHLIGHT
         }
 
     companion object {
         private const val OPAQUE_ALPHA_MASK = 0xFF000000.toInt()
         val KEY_BACKGROUND = intPreferencesKey("custom_theme_background")
+        val KEY_CANDIDATE_STRIP_BACKGROUND =
+            intPreferencesKey("custom_theme_candidate_strip_background")
         val KEY_KEY_COLOR = intPreferencesKey("custom_theme_key_color")
         val KEY_MODIFIER_KEY_COLOR = intPreferencesKey("custom_theme_modifier_key_color")
         val KEY_KEY_BORDER = intPreferencesKey("custom_theme_key_border")
         val KEY_KEY_TEXT = intPreferencesKey("custom_theme_key_text")
         val KEY_HINT_TEXT = intPreferencesKey("custom_theme_hint_text")
+        val KEY_ACTION_KEY_ACCENT = intPreferencesKey("custom_theme_action_key_accent")
+        val KEY_KEY_PRESS_HIGHLIGHT = intPreferencesKey("custom_theme_key_press_highlight")
         val KEY_ACCENT_COLOR = intPreferencesKey("custom_theme_accent_color")
         val KEY_BG_IMAGE_PATH = stringPreferencesKey("custom_theme_bg_image_path")
         val KEY_CUSTOM_BLUR_ENABLED = booleanPreferencesKey("custom_theme_blur_enabled")
@@ -462,7 +612,10 @@ class DataStoreCustomThemeRepository(
         val KEY_BLUR_OPACITY_PERCENT = intPreferencesKey("custom_theme_blur_opacity_percent")
         val KEY_FONT_SIZE_PERCENT = intPreferencesKey("key_font_size_percent")
         val KEY_FONT_SIZE_PRESET = stringPreferencesKey("key_font_size_preset")
+        val KEY_SPACING_PRESET = stringPreferencesKey("key_spacing_preset")
         val KEY_BUTTON_SIZE_PRESET = stringPreferencesKey("key_button_size_preset")
+        val KEY_CORNER_RADIUS_DP = intPreferencesKey("key_corner_radius_dp")
+        val KEY_DEPTH_ENABLED = booleanPreferencesKey("key_depth_enabled")
         val KEY_SHOW_KEY_BORDERS = booleanPreferencesKey("show_key_borders")
         val KEY_QUICK_SWITCH_FIRST = stringPreferencesKey("quick_switch_first_engine")
         val KEY_QUICK_SWITCH_SECOND = stringPreferencesKey("quick_switch_second_engine")

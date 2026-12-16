@@ -137,6 +137,20 @@ class LaunchModalPolicyTest {
                 imeReady = true,
             ),
         )
+
+        val v060 = ReleaseNotes.forVersion("0.6.0")
+        assertNotNull(v060)
+        val v060Text = v060!!.highlights.joinToString("\n") { "${it.title}\n${it.detail}" }
+        assertTrue(v060.highlights.size >= 3)
+        assertFalse(v060Text.any { Character.isSurrogate(it) })
+        assertEquals(
+            LaunchModal.WHATS_NEW,
+            LaunchModalPolicy.evaluateAndPersistOnLaunch(
+                preferences = TrackingFakePrefs(hasPriorPrefs = true, lastSeenVersion = "0.5.1"),
+                currentVersion = "0.6.0",
+                imeReady = true,
+            ),
+        )
     }
 
     private class TrackingFakePrefs(
@@ -158,6 +172,8 @@ class LaunchModalPolicyTest {
         override var frostedOpacityPercent: Int = ImePreferences.DEFAULT_FROSTED_OPACITY_PERCENT
         override var japaneseEnabled: Boolean = false
         override var japaneseLayoutId: String = ImePreferences.DEFAULT_JAPANESE_LAYOUT_ID
+        override var koreanEnabled: Boolean = false
+        override var clipboardHistoryEnabled: Boolean = true
 
         override fun hasPriorUserPrefs(): Boolean = hasPriorPrefs
 

@@ -70,6 +70,7 @@ object QuickSwitchPolicy {
             "en" -> "EN"
             "my" -> "မြန်မာ"
             "ja" -> "日本語"
+            "ko" -> "한국어"
             else -> fallbackName
         }
 

@@ -9,7 +9,10 @@ package me.htetoowai.latkwat.core
 object NumberBarPolicy {
 
     fun isToggleKey(code: Int): Boolean =
-        code == KeyCodes.NUM_BAR_EN || code == KeyCodes.NUM_BAR_MY || code == KeyCodes.NUM_BAR_JA
+        code == KeyCodes.NUM_BAR_EN ||
+            code == KeyCodes.NUM_BAR_MY ||
+            code == KeyCodes.NUM_BAR_JA ||
+            code == KeyCodes.NUM_BAR_KO
 
     fun onSingleToggle(current: NumberBarMode): NumberBarMode = when (current) {
         NumberBarMode.OFF -> NumberBarMode.SINGLE
@@ -36,6 +39,7 @@ object NumberBarPolicy {
         KeyCodes.NUM_BAR_EN,
         KeyCodes.NUM_BAR_MY,
         KeyCodes.NUM_BAR_JA,
+        KeyCodes.NUM_BAR_KO,
         KeyCodes.NUM_BAR_LOCK,
         -> true
 

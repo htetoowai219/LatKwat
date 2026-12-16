@@ -20,6 +20,7 @@ class ImeActionExecutor {
         fun onToggleNumberBar(visible: Boolean)
         fun onOpenSettings()
         fun onToggleHandwriting()
+        fun onToggleClipboardDrawer()
         fun onPasteClipboard()
     }
 
@@ -118,6 +119,7 @@ class ImeActionExecutor {
             InputAction.ShowChangeKeyboardDialog -> callbacks.onShowChangeKeyboardDialog()
             InputAction.OpenSettings -> callbacks.onOpenSettings()
             InputAction.ToggleHandwriting -> callbacks.onToggleHandwriting()
+            InputAction.ToggleClipboardDrawer -> callbacks.onToggleClipboardDrawer()
             InputAction.PasteClipboard -> callbacks.onPasteClipboard()
             is InputAction.ToggleNumberBar -> callbacks.onToggleNumberBar(action.visible)
             InputAction.NoOp -> Unit
@@ -136,6 +138,7 @@ class ImeActionExecutor {
             InputAction.ShowChangeKeyboardDialog -> callbacks.onShowChangeKeyboardDialog()
             InputAction.OpenSettings -> callbacks.onOpenSettings()
             InputAction.ToggleHandwriting -> callbacks.onToggleHandwriting()
+            InputAction.ToggleClipboardDrawer -> callbacks.onToggleClipboardDrawer()
             InputAction.PasteClipboard -> callbacks.onPasteClipboard()
             is InputAction.ToggleNumberBar -> callbacks.onToggleNumberBar(action.visible)
             else -> Unit

@@ -42,8 +42,8 @@ android {
         applicationId = "me.htetoowai.latkwat"
         minSdk = 26
         targetSdk = 35
-        versionCode = 9
-        versionName = "0.5.1"
+        versionCode = 10
+        versionName = "0.6.0"
         buildConfigField("String", "PROXY_BASE_URL", "\"$escapedProxyBaseUrl\"")
     }
 
@@ -91,6 +91,7 @@ dependencies {
     implementation(project(":engine-en"))
     implementation(project(":engine-my"))
     implementation(project(":engine-ja"))
+    implementation(project(":engine-ko"))
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)
     implementation(platform(libs.androidx.compose.bom))

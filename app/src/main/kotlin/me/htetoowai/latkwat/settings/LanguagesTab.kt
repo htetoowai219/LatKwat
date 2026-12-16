@@ -55,6 +55,7 @@ fun LanguagesTab(
     burmeseTypingStyle: BurmeseTypingStyle,
     japaneseEnabled: Boolean,
     japaneseLayoutId: String = ImePreferences.DEFAULT_JAPANESE_LAYOUT_ID,
+    koreanEnabled: Boolean = false,
     languagePacks: List<LanguagePackItem>,
     handwritingModels: Map<HandwritingLanguage, HandwritingModelStatus>,
     onEnableIme: () -> Unit,
@@ -62,6 +63,7 @@ fun LanguagesTab(
     onOpenEnglishSettings: () -> Unit,
     onOpenBurmeseSettings: () -> Unit,
     onOpenJapaneseSettings: () -> Unit,
+    onOpenKoreanSettings: () -> Unit = {},
     onDownloadLanguagePack: (String) -> Unit,
     onDeleteLanguagePack: (String) -> Unit,
     onDownloadHandwritingModel: (HandwritingLanguage) -> Unit,
@@ -71,7 +73,7 @@ fun LanguagesTab(
     var showJapanesePrerequisiteDialog by rememberSaveable { mutableStateOf(false) }
     val comingSoonPacks = languagePacks.filter { it.manifest.isComingSoon }
     val extraPacks = languagePacks.filter {
-        it.manifest.id !in setOf("en", "my", "ja") && !it.manifest.isComingSoon
+        it.manifest.id !in setOf("en", "my", "ja", "ko") && !it.manifest.isComingSoon
     }
 
     Column(
@@ -102,6 +104,11 @@ fun LanguagesTab(
                     japaneseEnabled = japaneseEnabled,
                     japaneseLayoutId = japaneseLayoutId,
                     onClick = onOpenJapaneseSettings,
+                )
+
+                KoreanLanguageCard(
+                    koreanEnabled = koreanEnabled,
+                    onClick = onOpenKoreanSettings,
                 )
 
                 extraPacks.forEach { item ->
@@ -421,6 +428,57 @@ private fun JapaneseLanguageCard(
 }
 
 @Composable
+private fun KoreanLanguageCard(
+    koreanEnabled: Boolean,
+    onClick: () -> Unit,
+) {
+    SettingsCard(
+        borderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable(onClick = onClick)
+                .padding(16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Text(
+                    text = stringResource(R.string.lang_korean_title),
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                Text(
+                    text = stringResource(R.string.lang_korean_meta_2bulsik),
+                    style = LatKwatMonoSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                if (koreanEnabled) {
+                    ActivePillBadge()
+                } else {
+                    OffPillBadge()
+                }
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+    }
+}
+
+@Composable
 private fun OffPillBadge() {
     Surface(
         shape = CircleShape,
@@ -460,7 +518,6 @@ private fun ComingSoonPillBadge() {
 private fun ComingSoonLanguageCard(item: LanguagePackItem) {
     val manifest = item.manifest
     val subtitle = when (manifest.id) {
-        "ko" -> stringResource(R.string.lang_korean_meta)
         "zh" -> stringResource(R.string.lang_chinese_meta)
         else -> "${manifest.nativeName} · ${manifest.localeTag}"
     }

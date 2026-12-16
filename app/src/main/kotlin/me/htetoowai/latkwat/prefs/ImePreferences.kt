@@ -83,6 +83,8 @@ interface ImePreferences {
     var frostedOpacityPercent: Int
     var japaneseEnabled: Boolean
     var japaneseLayoutId: String
+    var koreanEnabled: Boolean
+    var clipboardHistoryEnabled: Boolean
     var lastSeenVersion: String?
 
     fun hasPriorUserPrefs(): Boolean
@@ -266,6 +268,19 @@ class SharedPreferencesImePreferences internal constructor(
             ).apply()
         }
 
+    // Opt-in Korean 2-Bulsik mode (off by default; enabled via KoreanSettingsScreen).
+    override var koreanEnabled: Boolean
+        get() = prefs.getBoolean(KEY_KOREAN_ENABLED, false)
+        set(value) {
+            prefs.edit().putBoolean(KEY_KOREAN_ENABLED, value).apply()
+        }
+
+    override var clipboardHistoryEnabled: Boolean
+        get() = prefs.getBoolean(KEY_CLIPBOARD_HISTORY_ENABLED, true)
+        set(value) {
+            prefs.edit().putBoolean(KEY_CLIPBOARD_HISTORY_ENABLED, value).apply()
+        }
+
     override var lastSeenVersion: String?
         get() = prefs.getString(KEY_LAST_SEEN_VERSION, null)?.takeIf { it.isNotBlank() }
         set(value) {
@@ -306,6 +321,8 @@ class SharedPreferencesImePreferences internal constructor(
         const val KEY_HANDWRITING_AUTO_SHIFT_DELAY = "pref_handwriting_auto_shift_delay"
         const val KEY_JAPANESE_ENABLED = "pref_japanese_enabled"
         const val KEY_JAPANESE_LAYOUT_ID = "pref_japanese_layout_id"
+        const val KEY_KOREAN_ENABLED = "pref_korean_enabled"
+        const val KEY_CLIPBOARD_HISTORY_ENABLED = "pref_clipboard_history_enabled"
         const val KEY_LAST_SEEN_VERSION = "pref_last_seen_version"
         private const val DEFAULT_ENGINE_ID = "en"
     }

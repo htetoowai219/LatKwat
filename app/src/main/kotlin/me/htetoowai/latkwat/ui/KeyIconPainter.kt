@@ -433,6 +433,61 @@ object KeyIconPainter {
         canvas.drawRoundRect(tempRect, size * 0.04f, size * 0.04f, strokePaint)
     }
 
+    /** Draws a flat pin icon for clipboard drawer pin/unpin actions. */
+    fun drawPin(
+        canvas: Canvas,
+        cx: Float,
+        cy: Float,
+        size: Float,
+        filled: Boolean,
+        color: Int,
+    ) {
+        val sw = maxStroke(size) * 0.85f
+        val headY = cy - size * 0.22f
+        val collarY = cy + size * 0.06f
+        val tipY = cy + size * 0.39f
+        val headHalfW = size * 0.16f
+        val collarHalfW = size * 0.28f
+
+        path.reset()
+        path.moveTo(cx - headHalfW, headY)
+        path.lineTo(cx + headHalfW, headY)
+        path.lineTo(cx + headHalfW * 0.85f, collarY - size * 0.07f)
+        path.lineTo(cx + collarHalfW, collarY)
+        path.lineTo(cx - collarHalfW, collarY)
+        path.lineTo(cx - headHalfW * 0.85f, collarY - size * 0.07f)
+        path.close()
+
+        if (filled) {
+            fillPaint.color = color
+            canvas.drawPath(path, fillPaint)
+        } else {
+            strokePaint.color = color
+            strokePaint.strokeWidth = sw
+            canvas.drawPath(path, strokePaint)
+        }
+
+        strokePaint.color = color
+        strokePaint.strokeWidth = sw
+        canvas.drawLine(cx, collarY, cx, tipY, strokePaint)
+    }
+
+    /** Draws a crisp flat close ('X') icon. */
+    fun drawCloseX(
+        canvas: Canvas,
+        cx: Float,
+        cy: Float,
+        size: Float,
+        color: Int,
+    ) {
+        val sw = maxStroke(size) * 0.90f
+        strokePaint.color = color
+        strokePaint.strokeWidth = sw
+        val half = size * 0.28f
+        canvas.drawLine(cx - half, cy - half, cx + half, cy + half, strokePaint)
+        canvas.drawLine(cx - half, cy + half, cx + half, cy - half, strokePaint)
+    }
+
     /** Draws a crisp 8-tooth gear icon for Row 0 Settings. */
     fun drawSettings(
         canvas: Canvas,

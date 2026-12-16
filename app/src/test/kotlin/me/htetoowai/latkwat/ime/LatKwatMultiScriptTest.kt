@@ -9,7 +9,9 @@ import me.htetoowai.latkwat.core.KeyboardState
 import me.htetoowai.latkwat.core.NumberBarMode
 import me.htetoowai.latkwat.core.PopupItem
 import me.htetoowai.latkwat.core.ShiftState
+import me.htetoowai.latkwat.core.QuickSwitchPolicy
 import me.htetoowai.latkwat.engine.en.EnglishEngine
+import me.htetoowai.latkwat.engine.ko.KoreanEngine
 import me.htetoowai.latkwat.engine.my.BurmeseEngine
 import me.htetoowai.latkwat.core.EngineKeyEvent
 import me.htetoowai.latkwat.core.InputBufferContext
@@ -239,6 +241,8 @@ class LatKwatMultiScriptTest {
             override var frostedOpacityPercent: Int = 55
             override var japaneseEnabled: Boolean = true
             override var japaneseLayoutId: String = ImePreferences.FLICK_JAPANESE_LAYOUT_ID
+            override var koreanEnabled: Boolean = false
+            override var clipboardHistoryEnabled: Boolean = true
             override var lastSeenVersion: String? = null
             override fun hasPriorUserPrefs(): Boolean = true
             override fun recordVersionSeenIfUnset(version: String) {
@@ -311,5 +315,15 @@ class LatKwatMultiScriptTest {
             ),
             punctActions,
         )
+    }
+
+    @Test
+    fun `registry supports KoreanEngine ko_KR locale and short badge without auto-caps`() {
+        val registry = EngineRegistry(listOf(EnglishEngine(), BurmeseEngine(), KoreanEngine()))
+        val ko = registry.engineForLocale("ko_KR")
+        assertEquals("ko", ko?.id)
+        assertEquals("ko", registry.engineForLocale("ko")?.id)
+        assertFalse(registry.activeEngine("ko").supportsAutoCaps)
+        assertEquals("한국어", QuickSwitchPolicy.shortLabelForEngine("ko"))
     }
 }

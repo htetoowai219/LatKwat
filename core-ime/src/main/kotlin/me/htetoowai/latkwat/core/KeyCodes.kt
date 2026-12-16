@@ -21,6 +21,7 @@ object KeyCodes {
     const val NUM_BAR_MY: Int = -83
     const val NUM_BAR_JA: Int = -84
     const val NUM_BAR_LOCK: Int = -85
+    const val NUM_BAR_KO: Int = -86
     const val GLOBE: Int = -99
     const val SETTINGS: Int = -100
     const val OPEN_SETTINGS: Int = -101
@@ -29,6 +30,7 @@ object KeyCodes {
     const val SWITCH_LAYOUT: Int = -104
     const val UNDO: Int = -105
     const val KANA_MODIFIER: Int = -106
+    const val CLIPBOARD: Int = -107
     const val SWITCH_ENGINE: Int = -451
     const val TAB: Int = 9
     const val ESC: Int = 27

@@ -10,6 +10,7 @@ import android.widget.FrameLayout
 import android.widget.LinearLayout
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
+import me.htetoowai.latkwat.clipboard.ClipboardSnapshot
 import me.htetoowai.latkwat.core.EditorContext
 import me.htetoowai.latkwat.core.KeySpec
 import me.htetoowai.latkwat.core.KeyboardLayout
@@ -18,8 +19,8 @@ import me.htetoowai.latkwat.handwriting.HandwritingLanguage
 import me.htetoowai.latkwat.handwriting.HandwritingModelStatus
 import me.htetoowai.latkwat.prefs.CustomThemeBackdropConfig
 import me.htetoowai.latkwat.prefs.ImePreferences
-import me.htetoowai.latkwat.prefs.KeyButtonSizePreset
 import me.htetoowai.latkwat.prefs.KeyFontSize
+import me.htetoowai.latkwat.prefs.KeySpacingPreset
 import me.htetoowai.latkwat.prefs.KeyboardHeightPreset
 import kotlin.math.max
 import kotlin.math.roundToInt
@@ -29,6 +30,7 @@ enum class ImeSurfaceMode {
     KEYBOARD,
     HANDWRITING_PROMPT,
     HANDWRITING_PAD,
+    CLIPBOARD_DRAWER,
 }
 
 /**
@@ -45,6 +47,7 @@ class ImeContainerView(context: Context) : LinearLayout(context) {
     val keyboardView = KeyboardView(context)
     val handwritingPromptView = HandwritingDownloadPromptView(context)
     val handwritingPadView = HandwritingPadView(context)
+    val clipboardDrawerView = ClipboardDrawerView(context)
 
     private val topStripSlot = FrameLayout(context)
     private val contentSlot = FrameLayout(context)
@@ -92,6 +95,10 @@ class ImeContainerView(context: Context) : LinearLayout(context) {
             handwritingPadView.apply { visibility = GONE },
             FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT),
         )
+        contentSlot.addView(
+            clipboardDrawerView.apply { visibility = GONE },
+            FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT),
+        )
         addView(contentSlot, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
 
         ViewCompat.setOnApplyWindowInsetsListener(this) { _, windowInsets ->
@@ -110,6 +117,12 @@ class ImeContainerView(context: Context) : LinearLayout(context) {
         get() = candidateBarView.onCandidateClicked
         set(value) {
             candidateBarView.onCandidateClicked = value
+        }
+
+    var onQuickPasteSelected: ((String) -> Unit)?
+        get() = candidateBarView.onQuickPasteClicked
+        set(value) {
+            candidateBarView.onQuickPasteClicked = value
         }
 
     var onNumberBarDigitTap: ((KeySpec) -> Unit)?
@@ -174,6 +187,10 @@ class ImeContainerView(context: Context) : LinearLayout(context) {
         keyboardView.visibility = if (mode == ImeSurfaceMode.KEYBOARD) VISIBLE else GONE
         handwritingPromptView.visibility = if (mode == ImeSurfaceMode.HANDWRITING_PROMPT) VISIBLE else GONE
         handwritingPadView.visibility = if (mode == ImeSurfaceMode.HANDWRITING_PAD) VISIBLE else GONE
+        clipboardDrawerView.visibility = if (mode == ImeSurfaceMode.CLIPBOARD_DRAWER) VISIBLE else GONE
+        if (mode == ImeSurfaceMode.CLIPBOARD_DRAWER) {
+            clipboardDrawerView.scrollToTop()
+        }
         syncTopStripVisibility()
     }
 
@@ -204,8 +221,9 @@ class ImeContainerView(context: Context) : LinearLayout(context) {
         theme: KeyboardTheme,
         heightPreset: KeyboardHeightPreset,
         keyFontSizePercent: Int = KeyFontSize.DEFAULT_PERCENT,
-        keyButtonSizePreset: KeyButtonSizePreset = KeyButtonSizePreset.NORMAL,
+        keySpacingPreset: KeySpacingPreset = KeySpacingPreset.NORMAL,
         showKeyBorders: Boolean = true,
+        keyDepthEnabled: Boolean = false,
         bottomPaddingDp: Int = 0,
         backdropConfig: CustomThemeBackdropConfig = CustomThemeBackdropConfig.Default,
         backgroundBitmap: Bitmap? = null,
@@ -229,9 +247,10 @@ class ImeContainerView(context: Context) : LinearLayout(context) {
         if (topStripSlot.layoutParams?.height != targetStripHeight) {
             topStripSlot.layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, targetStripHeight)
         }
+        topStripSlot.setBackgroundColor(theme.candidateStripBackground)
 
         candidateBarView.updateTheme(theme)
-        numberBarView.updateState(layout.numberBarDigits, theme)
+        numberBarView.updateState(layout.numberBarDigits, theme, keySpacingPreset = keySpacingPreset)
         syncTopStripVisibility()
 
         val preferredHeightPx = keyboardView.computePreferredHeightPx(layout, heightPreset)
@@ -242,8 +261,9 @@ class ImeContainerView(context: Context) : LinearLayout(context) {
             theme = theme,
             heightPreset = heightPreset,
             keyFontSizePercent = keyFontSizePercent,
-            keyButtonSizePreset = keyButtonSizePreset,
+            keySpacingPreset = keySpacingPreset,
             showKeyBorders = showKeyBorders,
+            keyDepthEnabled = keyDepthEnabled,
         )
         handwritingPromptView.setPreferredHeightPx(preferredHeightPx)
         handwritingPromptView.updateState(
@@ -257,6 +277,26 @@ class ImeContainerView(context: Context) : LinearLayout(context) {
             theme = theme,
             preferredHeightPx = preferredHeightPx,
         )
+        clipboardDrawerView.setPreferredHeightPx(preferredHeightPx)
+        clipboardDrawerView.updateTheme(theme)
+    }
+
+    fun updateClipboardState(
+        snapshot: ClipboardSnapshot,
+        historyEnabled: Boolean,
+        theme: KeyboardTheme = currentTheme,
+        forceRefresh: Boolean = false,
+    ) {
+        clipboardDrawerView.updateState(
+            snapshot = snapshot,
+            historyEnabled = historyEnabled,
+            theme = theme,
+            forceRefresh = forceRefresh,
+        )
+    }
+
+    fun setQuickPasteClip(text: String?) {
+        candidateBarView.setQuickPasteClip(text)
     }
 
     fun setCandidates(candidates: List<String>) {

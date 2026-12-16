@@ -53,9 +53,12 @@ import me.htetoowai.latkwat.prefs.CustomThemeBackdropConfig
 import me.htetoowai.latkwat.prefs.CustomThemeColorSlot
 import me.htetoowai.latkwat.prefs.CustomThemeColors
 import me.htetoowai.latkwat.prefs.ImePreferences
-import me.htetoowai.latkwat.prefs.KeyButtonSizePreset
+import me.htetoowai.latkwat.prefs.KeyCornerRadius
 import me.htetoowai.latkwat.prefs.KeyFontSize
+import me.htetoowai.latkwat.prefs.KeySpacingPreset
 import me.htetoowai.latkwat.prefs.KeyboardHeightPreset
+import me.htetoowai.latkwat.prefs.ThemeImportError
+import me.htetoowai.latkwat.prefs.ThemeImportResult
 import me.htetoowai.latkwat.prefs.ThemeMode
 import me.htetoowai.latkwat.ui.CustomBackgroundImageStore
 import me.htetoowai.latkwat.ui.KeyboardTheme
@@ -73,7 +76,9 @@ fun ThemeTab(
     onKeyboardHeightSelected: (KeyboardHeightPreset) -> Unit,
     onKeyboardBottomPaddingChanged: (Int) -> Unit = {},
     onKeyFontSizePercentChanged: (Int) -> Unit,
-    onKeyButtonSizeSelected: (KeyButtonSizePreset) -> Unit = {},
+    onKeySpacingSelected: (KeySpacingPreset) -> Unit = {},
+    onKeyCornerRadiusChanged: (Int) -> Unit = {},
+    onKeyDepthEnabledChanged: (Boolean) -> Unit = {},
     onFrostedOpacityChanged: (Int) -> Unit = {},
     onResetLayoutAndSizing: () -> Unit = {},
     onShowKeyBordersChanged: (Boolean) -> Unit,
@@ -84,6 +89,15 @@ fun ThemeTab(
     onCustomBlurChanged: (Boolean) -> Unit = {},
     onCustomImageDimChanged: (Int) -> Unit = {},
     onCustomBlurOpacityChanged: (Int) -> Unit = {},
+    detectedClipboardCode: String? = null,
+    onDismissDetectedClipboardCode: () -> Unit = {},
+    onCopyThemeCode: () -> Unit = {},
+    onImportThemeCode: (String) -> ThemeImportResult = {
+        ThemeImportResult.Error(ThemeImportError.EMPTY_INPUT, "Import unavailable")
+    },
+    onRefreshClipboardCode: () -> String? = { null },
+    onExportThemeJson: () -> Unit = {},
+    onImportThemeJson: () -> Unit = {},
     onResetCustomTheme: () -> Unit,
     scrollState: ScrollState,
 ) {
@@ -125,24 +139,27 @@ fun ThemeTab(
         }
     }
 
+    val radiusFloat = KeyCornerRadius.clampDp(uiState.keyCornerRadiusDp).toFloat()
     val previewTheme = when (uiState.themeMode) {
-        ThemeMode.SYSTEM -> if (systemDark) KeyboardTheme.Dark else KeyboardTheme.Light
-        ThemeMode.DARK -> KeyboardTheme.Dark
-        ThemeMode.LIGHT -> KeyboardTheme.Light
+        ThemeMode.SYSTEM -> (if (systemDark) KeyboardTheme.Dark else KeyboardTheme.Light)
+            .copy(keyCornerRadiusDp = radiusFloat)
+        ThemeMode.DARK -> KeyboardTheme.Dark.copy(keyCornerRadiusDp = radiusFloat)
+        ThemeMode.LIGHT -> KeyboardTheme.Light.copy(keyCornerRadiusDp = radiusFloat)
         ThemeMode.FROSTED_DARK -> if (uiState.isCrossWindowBlurEnabled) {
-            KeyboardTheme.frostedDark(uiState.frostedOpacityPercent)
+            KeyboardTheme.frostedDark(uiState.frostedOpacityPercent, uiState.keyCornerRadiusDp)
         } else {
-            KeyboardTheme.FrostedDarkOpaque
+            KeyboardTheme.FrostedDarkOpaque.copy(keyCornerRadiusDp = radiusFloat)
         }
         ThemeMode.FROSTED_LIGHT -> if (uiState.isCrossWindowBlurEnabled) {
-            KeyboardTheme.frostedLight(uiState.frostedOpacityPercent)
+            KeyboardTheme.frostedLight(uiState.frostedOpacityPercent, uiState.keyCornerRadiusDp)
         } else {
-            KeyboardTheme.FrostedLightOpaque
+            KeyboardTheme.FrostedLightOpaque.copy(keyCornerRadiusDp = radiusFloat)
         }
         ThemeMode.CUSTOM -> KeyboardTheme.fromCustom(
             custom = uiState.customThemeColors,
             backdropConfig = uiState.customBackdropConfig,
             isCrossWindowBlurEnabled = uiState.isCrossWindowBlurEnabled,
+            keyCornerRadiusDp = uiState.keyCornerRadiusDp,
         )
     }
 
@@ -159,17 +176,18 @@ fun ThemeTab(
         KeyboardHeightPreset.NORMAL -> stringResource(R.string.keyboard_height_normal)
         KeyboardHeightPreset.TALL -> stringResource(R.string.keyboard_height_tall)
     }
-    val keySizeName = when (uiState.keyButtonSizePreset) {
-        KeyButtonSizePreset.NORMAL -> stringResource(R.string.key_button_size_normal)
-        KeyButtonSizePreset.SMALL -> stringResource(R.string.key_button_size_small)
+    val keySpacingName = when (uiState.keySpacingPreset) {
+        KeySpacingPreset.TIGHT -> stringResource(R.string.key_spacing_tight)
+        KeySpacingPreset.NORMAL -> stringResource(R.string.key_spacing_normal)
+        KeySpacingPreset.SPACIOUS -> stringResource(R.string.key_spacing_spacious)
     }
     val fontPct = stringResource(R.string.key_font_size_pct_value, uiState.keyFontSizePercent)
     val previewSummary = when {
         frostedActive -> {
             val opacityPct = stringResource(R.string.frosted_opacity_value, uiState.frostedOpacityPercent)
-            "$themeName · $opacityPct · $heightName · $keySizeName · $fontPct"
+            "$themeName · $opacityPct · $heightName · $keySpacingName · $fontPct"
         }
-        else -> "$themeName · $heightName · $keySizeName · $fontPct"
+        else -> "$themeName · $heightName · $keySpacingName · $fontPct"
     }
 
     Column(modifier = Modifier.fillMaxSize()) {
@@ -223,8 +241,9 @@ fun ThemeTab(
                 theme = previewTheme,
                 keyboardHeightPreset = uiState.keyboardHeightPreset,
                 keyFontSizePercent = uiState.keyFontSizePercent,
-                keyButtonSizePreset = uiState.keyButtonSizePreset,
+                keySpacingPreset = uiState.keySpacingPreset,
                 showKeyBorders = uiState.showKeyBorders,
+                keyDepthEnabled = uiState.keyDepthEnabled,
                 bottomPaddingDp = uiState.keyboardBottomPaddingDp,
                 isFrosted = showTranslucentBackdrop,
                 previewBackdropTone = previewBackdropTone,
@@ -254,6 +273,51 @@ fun ThemeTab(
         ) {
             SettingsSection(title = stringResource(R.string.theme_label)) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    AnimatedVisibility(visible = detectedClipboardCode != null) {
+                        val codeToImport = detectedClipboardCode.orEmpty()
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f),
+                            border = BorderStroke(
+                                1.dp,
+                                MaterialTheme.colorScheme.primary.copy(alpha = 0.65f),
+                            ),
+                            shadowElevation = 0.dp,
+                            tonalElevation = 0.dp,
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.custom_theme_clipboard_banner_title),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .padding(end = 8.dp),
+                                )
+                                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    TextButton(
+                                        onClick = onDismissDetectedClipboardCode,
+                                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                                    ) {
+                                        Text(text = stringResource(R.string.action_close))
+                                    }
+                                    TextButton(
+                                        onClick = { onImportThemeCode(codeToImport) },
+                                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                                    ) {
+                                        Text(text = stringResource(R.string.custom_theme_clipboard_banner_action))
+                                    }
+                                }
+                            }
+                        }
+                    }
+
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -424,6 +488,11 @@ fun ThemeTab(
                                 onBlurEnabledChanged = onCustomBlurChanged,
                                 onImageDimPercentChanged = onCustomImageDimChanged,
                                 onBlurOpacityPercentChanged = onCustomBlurOpacityChanged,
+                                onCopyThemeCode = onCopyThemeCode,
+                                onImportThemeCode = onImportThemeCode,
+                                onRefreshClipboardCode = onRefreshClipboardCode,
+                                onExportThemeJson = onExportThemeJson,
+                                onImportThemeJson = onImportThemeJson,
                                 onResetCustomTheme = onResetCustomTheme,
                             )
                         }
@@ -479,9 +548,18 @@ fun ThemeTab(
                         color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
                     )
 
-                    KeyButtonSizeSelectorContent(
-                        selectedPreset = uiState.keyButtonSizePreset,
-                        onPresetSelected = onKeyButtonSizeSelected,
+                    KeySpacingSelectorContent(
+                        selectedPreset = uiState.keySpacingPreset,
+                        onPresetSelected = onKeySpacingSelected,
+                    )
+
+                    HorizontalDivider(
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+                    )
+
+                    KeyCornerRadiusSliderContent(
+                        cornerRadiusDp = uiState.keyCornerRadiusDp,
+                        onCornerRadiusChanged = onKeyCornerRadiusChanged,
                     )
 
                     HorizontalDivider(
@@ -502,6 +580,17 @@ fun ThemeTab(
                         description = null,
                         checked = uiState.showKeyBorders,
                         onCheckedChange = onShowKeyBordersChanged,
+                    )
+
+                    HorizontalDivider(
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+                    )
+
+                    SwitchSettingRow(
+                        title = stringResource(R.string.key_depth_title),
+                        description = stringResource(R.string.key_depth_desc),
+                        checked = uiState.keyDepthEnabled,
+                        onCheckedChange = onKeyDepthEnabledChanged,
                     )
                 }
             }
@@ -919,9 +1008,9 @@ private fun KeyFontSizeSliderContent(
 }
 
 @Composable
-private fun KeyButtonSizeSelectorContent(
-    selectedPreset: KeyButtonSizePreset,
-    onPresetSelected: (KeyButtonSizePreset) -> Unit,
+private fun KeySpacingSelectorContent(
+    selectedPreset: KeySpacingPreset,
+    onPresetSelected: (KeySpacingPreset) -> Unit,
 ) {
     Column(
         modifier = Modifier
@@ -930,7 +1019,7 @@ private fun KeyButtonSizeSelectorContent(
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Text(
-            text = stringResource(R.string.key_button_size_label),
+            text = stringResource(R.string.key_spacing_label),
             style = MaterialTheme.typography.titleMedium,
             color = MaterialTheme.colorScheme.onSurface,
         )
@@ -939,8 +1028,9 @@ private fun KeyButtonSizeSelectorContent(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             listOf(
-                KeyButtonSizePreset.NORMAL to R.string.key_button_size_normal,
-                KeyButtonSizePreset.SMALL to R.string.key_button_size_small,
+                KeySpacingPreset.TIGHT to R.string.key_spacing_tight,
+                KeySpacingPreset.NORMAL to R.string.key_spacing_normal,
+                KeySpacingPreset.SPACIOUS to R.string.key_spacing_spacious,
             ).forEach { (preset, labelRes) ->
                 val isSelected = selectedPreset == preset
                 Surface(
@@ -972,11 +1062,74 @@ private fun KeyButtonSizeSelectorContent(
                         } else {
                             MaterialTheme.colorScheme.onSurfaceVariant
                         },
-                        modifier = Modifier.padding(vertical = 10.dp, horizontal = 12.dp),
+                        modifier = Modifier.padding(vertical = 10.dp, horizontal = 8.dp),
                         textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                        maxLines = 1,
                     )
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun KeyCornerRadiusSliderContent(
+    cornerRadiusDp: Int,
+    onCornerRadiusChanged: (Int) -> Unit,
+) {
+    val clamped = KeyCornerRadius.clampDp(cornerRadiusDp)
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text(
+                text = stringResource(R.string.key_corner_radius_label),
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            Text(
+                text = stringResource(R.string.bottom_padding_dp_value, clamped),
+                style = LatKwatMonoSmall,
+                color = MaterialTheme.colorScheme.primary,
+            )
+        }
+        Slider(
+            value = clamped.toFloat(),
+            onValueChange = { rawValue ->
+                val snapped = KeyCornerRadius.clampDp(rawValue.roundToInt())
+                if (snapped != clamped) {
+                    onCornerRadiusChanged(snapped)
+                }
+            },
+            valueRange = KeyCornerRadius.MIN_DP.toFloat()..KeyCornerRadius.MAX_DP.toFloat(),
+            steps = (KeyCornerRadius.MAX_DP - KeyCornerRadius.MIN_DP) - 1,
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text(
+                text = stringResource(R.string.bottom_padding_dp_value, KeyCornerRadius.MIN_DP),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Text(
+                text = stringResource(R.string.bottom_padding_dp_value, KeyCornerRadius.DEFAULT_DP),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Text(
+                text = stringResource(R.string.bottom_padding_dp_value, KeyCornerRadius.MAX_DP),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
     }
 }
@@ -1055,7 +1208,7 @@ private fun CustomThumbnailPreview(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
     ) {
-        listOf(colors.background, colors.keyColor, colors.accentColor).forEach { argb ->
+        listOf(colors.background, colors.keyColor, colors.actionKeyAccent).forEach { argb ->
             Box(
                 modifier = Modifier
                     .size(20.dp)

@@ -589,8 +589,8 @@ class DefaultLanguagePackManager(
                 localeTag = "ko_KR",
                 version = 1,
                 estimatedSizeMb = 0,
-                source = LanguagePackSource.DOWNLOADABLE,
-                isComingSoon = true,
+                source = LanguagePackSource.BUNDLED,
+                isComingSoon = false,
             ),
             LanguagePackManifestEntry(
                 id = "zh",
