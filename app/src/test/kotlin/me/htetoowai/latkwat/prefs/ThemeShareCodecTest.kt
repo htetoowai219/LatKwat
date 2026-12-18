@@ -58,6 +58,71 @@ class ThemeShareCodecTest {
     }
 
     @Test
+    fun `encode and decode round-trip optional name and spacebarText in schemaVersion 1`() {
+        val namedPayload = samplePayload.copy(
+            name = "Slate \"Dark\" 1",
+            spacebarText = "လက်ကွက် Space",
+        )
+        val json = ThemeShareCodec.encodeJson(namedPayload, pretty = true)
+        assertTrue(json.contains("\"schemaVersion\": 1"))
+        assertTrue(json.contains("\"name\":"))
+        assertTrue(json.contains("\"spacebarText\":"))
+
+        val jsonDecoded = ThemeShareCodec.decodeJson(json)
+        assertTrue(jsonDecoded is ThemeImportResult.Success)
+        assertEquals(namedPayload, (jsonDecoded as ThemeImportResult.Success).payload)
+
+        val code = ThemeShareCodec.encodeShareCode(namedPayload)
+        val codeDecoded = ThemeShareCodec.decodeShareCode(code)
+        assertTrue(codeDecoded is ThemeImportResult.Success)
+        assertEquals(namedPayload, (codeDecoded as ThemeImportResult.Success).payload)
+    }
+
+    @Test
+    fun `decodeJson stays backward-compatible with v060 payloads lacking name or spacebarText and rejects non-strings`() {
+        val v060Json = """
+            {
+              "schemaVersion": 1,
+              "colors": {
+                "background": "#12161C",
+                "candidateStripBackground": "#1A2029",
+                "keyColor": "#28303D",
+                "modifierKeyColor": "#1F2630",
+                "keyBorder": "#475569",
+                "keyText": "#F2F6FC",
+                "hintText": "#8C97A8",
+                "actionKeyAccent": "#3B82F6",
+                "keyPressHighlight": "#60A5FA"
+              },
+              "keyCornerRadiusDp": 10,
+              "keySpacing": "SPACIOUS",
+              "keyDepthEnabled": true,
+              "showKeyBorders": false,
+              "blurEnabled": true,
+              "imageDimPercent": 55,
+              "blurOpacityPercent": 80
+            }
+        """.trimIndent()
+        val ok = ThemeShareCodec.decodeJson(v060Json)
+        assertTrue(ok is ThemeImportResult.Success)
+        val decoded = (ok as ThemeImportResult.Success).payload
+        assertNull(decoded.name)
+        assertEquals("", decoded.spacebarText)
+
+        val badName = v060Json.replace("\"schemaVersion\": 1,", "\"schemaVersion\": 1, \"name\": 123,")
+        assertEquals(
+            ThemeImportError.MALFORMED_JSON,
+            (ThemeShareCodec.decodeJson(badName) as ThemeImportResult.Error).reason,
+        )
+
+        val badSpacebar = v060Json.replace("\"schemaVersion\": 1,", "\"schemaVersion\": 1, \"spacebarText\": true,")
+        assertEquals(
+            ThemeImportError.MALFORMED_JSON,
+            (ThemeShareCodec.decodeJson(badSpacebar) as ThemeImportResult.Error).reason,
+        )
+    }
+
+    @Test
     fun `detectShareCode accepts valid LKTHEME1 codes and ignores invalid or unrelated clipboard text`() {
         val validCode = ThemeShareCodec.encodeShareCode(samplePayload)
         assertEquals(validCode, ThemeShareCodec.detectShareCode("  $validCode  "))

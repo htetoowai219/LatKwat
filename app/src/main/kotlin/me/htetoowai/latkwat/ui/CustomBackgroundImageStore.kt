@@ -223,10 +223,18 @@ object CustomBackgroundImageStore {
 
     /** Deletes previously stored custom background files in `filesDir/themes/`, preserving [keepPath]. */
     fun cleanupOtherImages(context: Context, keepPath: String?) {
+        cleanupOtherImages(context, setOfNotNull(keepPath))
+    }
+
+    /** Deletes previously stored custom background files in `filesDir/themes/`, preserving all [keepPaths]. */
+    fun cleanupOtherImages(context: Context, keepPaths: Set<String>) {
         runCatching {
             val themesDir = File(context.filesDir, THEMES_DIR_NAME)
             if (!themesDir.exists()) return
-            deleteOtherBackgroundFiles(themesDir, keepFile = keepPath?.let(::File))
+            val keepAbsolutePaths = keepPaths
+                .mapNotNull { it.trim().takeIf(String::isNotEmpty)?.let { path -> File(path).absolutePath } }
+                .toSet()
+            deleteOtherBackgroundFiles(themesDir, keepAbsolutePaths = keepAbsolutePaths)
         }
     }
 
@@ -244,7 +252,7 @@ object CustomBackgroundImageStore {
         runCatching {
             val themesDir = File(context.filesDir, THEMES_DIR_NAME)
             if (!themesDir.exists()) return
-            deleteOtherBackgroundFiles(themesDir, keepFile = null)
+            deleteOtherBackgroundFiles(themesDir, keepAbsolutePaths = emptySet())
         }
     }
 
@@ -287,11 +295,11 @@ object CustomBackgroundImageStore {
         }
     }
 
-    private fun deleteOtherBackgroundFiles(dir: File, keepFile: File?) {
+    internal fun deleteOtherBackgroundFiles(dir: File, keepAbsolutePaths: Set<String>) {
         dir.listFiles()?.forEach { child ->
             if (child.isFile &&
                 child.name.startsWith(FILE_PREFIX) &&
-                child.absolutePath != keepFile?.absolutePath
+                child.absolutePath !in keepAbsolutePaths
             ) {
                 child.delete()
             }

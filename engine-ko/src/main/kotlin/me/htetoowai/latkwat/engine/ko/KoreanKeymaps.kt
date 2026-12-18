@@ -11,7 +11,7 @@ import me.htetoowai.latkwat.core.SymbolKeymaps
 
 /**
  * Declarative Gboard-standard Korean `2-Bulsik` (`두벌식`) QWERTY + Shift layout,
- * Row 0 quick symbols with disabled `"2벌"` layout badge and disabled `Draw` key,
+ * Row 0 quick symbols with disabled `"2벌"` layout badge and enabled `Draw` key,
  * plus shared [SymbolKeymaps] `#12` / `{}_` / `123` layers.
  */
 object KoreanKeymaps {
@@ -73,7 +73,7 @@ object KoreanKeymaps {
         keys = SymbolKeymaps.row0LeftActionKeys(
             layoutBadge = "2벌",
             hasMultipleLayouts = false,
-            handwritingEnabled = false,
+            handwritingEnabled = true,
         ) + listOf(
             KeySpec(
                 code = KeyCodes.NUM_BAR_KO,

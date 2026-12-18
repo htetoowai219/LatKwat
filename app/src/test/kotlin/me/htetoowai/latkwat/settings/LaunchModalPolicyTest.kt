@@ -88,6 +88,11 @@ class LaunchModalPolicyTest {
 
     @Test
     fun `already seen same version or missing release notes never opens a modal`() {
+        val note061 = ReleaseNotes.forVersion("0.6.1")
+        assertNotNull(note061)
+        assertTrue(note061!!.highlights.isNotEmpty())
+        assertEquals("0.6.1", note061.version)
+
         val seen = TrackingFakePrefs(hasPriorPrefs = true, lastSeenVersion = "v0.5.0")
         assertEquals(
             LaunchModal.NONE,

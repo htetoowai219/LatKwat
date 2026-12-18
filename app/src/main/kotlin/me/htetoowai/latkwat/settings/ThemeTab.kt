@@ -49,6 +49,7 @@ import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import me.htetoowai.latkwat.R
+import me.htetoowai.latkwat.core.SymbolKeymaps
 import me.htetoowai.latkwat.prefs.CustomThemeBackdropConfig
 import me.htetoowai.latkwat.prefs.CustomThemeColorSlot
 import me.htetoowai.latkwat.prefs.CustomThemeColors
@@ -69,6 +70,12 @@ private val KeyboardHeightStops = listOf(
     KeyboardHeightPreset.TALL,
 )
 
+private val KeySpacingStops = listOf(
+    KeySpacingPreset.TIGHT,
+    KeySpacingPreset.NORMAL,
+    KeySpacingPreset.SPACIOUS,
+)
+
 /** Themes tab: pinned Live Keyboard Preview, theme grid, conditional Frosted opacity slider, custom palette, and unified Layout & Sizing sliders. */
 @Composable
 fun ThemeTab(
@@ -83,6 +90,11 @@ fun ThemeTab(
     onResetLayoutAndSizing: () -> Unit = {},
     onShowKeyBordersChanged: (Boolean) -> Unit,
     onThemeModeSelected: (ThemeMode) -> Unit,
+    onSelectCustomThemeSlot: (String) -> Unit = {},
+    onCreateCustomThemeSlot: () -> Unit = {},
+    onRenameCustomThemeSlot: (String, String) -> Unit = { _, _ -> },
+    onDeleteCustomThemeSlot: (String) -> Unit = {},
+    onCustomSpacebarTextChanged: (String) -> Unit = {},
     onUpdateCustomColor: (CustomThemeColorSlot, Int) -> Unit,
     onPickCustomBackgroundImage: () -> Unit = {},
     onClearCustomBackgroundImage: () -> Unit = {},
@@ -163,13 +175,28 @@ fun ThemeTab(
         )
     }
 
+    val activeCustomSlot = uiState.customThemeSlots.activeSlot
+    val customCardTitle = if (
+        uiState.customThemeSlots.slots.size > 1 ||
+        activeCustomSlot.name != me.htetoowai.latkwat.prefs.CustomThemeSlotsState.DEFAULT_SLOT_NAME
+    ) {
+        activeCustomSlot.name
+    } else {
+        stringResource(R.string.theme_custom)
+    }
+    val effectivePreviewSpacebarLabel = if (uiState.themeMode == ThemeMode.CUSTOM) {
+        uiState.customSpacebarText.ifBlank { SymbolKeymaps.SPACEBAR_BRAND_LABEL }
+    } else {
+        SymbolKeymaps.SPACEBAR_BRAND_LABEL
+    }
+
     val themeName = when (uiState.themeMode) {
         ThemeMode.SYSTEM -> stringResource(R.string.theme_system)
         ThemeMode.DARK -> stringResource(R.string.theme_dark)
         ThemeMode.LIGHT -> stringResource(R.string.theme_light)
         ThemeMode.FROSTED_DARK -> stringResource(R.string.theme_frosted_dark)
         ThemeMode.FROSTED_LIGHT -> stringResource(R.string.theme_frosted_light)
-        ThemeMode.CUSTOM -> stringResource(R.string.theme_custom)
+        ThemeMode.CUSTOM -> activeCustomSlot.name
     }
     val heightName = when (uiState.keyboardHeightPreset) {
         KeyboardHeightPreset.COMPACT -> stringResource(R.string.keyboard_height_compact)
@@ -257,6 +284,7 @@ fun ThemeTab(
                 } else {
                     null
                 },
+                spacebarLabel = effectivePreviewSpacebarLabel,
                 modifier = Modifier.fillMaxWidth(),
             )
         }
@@ -400,7 +428,7 @@ fun ThemeTab(
                                 )
                             }
                             ThemeVisualCard(
-                                title = stringResource(R.string.theme_custom),
+                                title = customCardTitle,
                                 selected = uiState.themeMode == ThemeMode.CUSTOM,
                                 onClick = { onThemeModeSelected(ThemeMode.CUSTOM) },
                                 modifier = Modifier.weight(1f),
@@ -450,7 +478,7 @@ fun ThemeTab(
                                 )
                             }
                             ThemeVisualCard(
-                                title = stringResource(R.string.theme_custom),
+                                title = customCardTitle,
                                 selected = uiState.themeMode == ThemeMode.CUSTOM,
                                 onClick = { onThemeModeSelected(ThemeMode.CUSTOM) },
                                 modifier = Modifier.weight(1f),
@@ -478,10 +506,17 @@ fun ThemeTab(
                             containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
                         ) {
                             CustomThemeEditor(
+                                slotsState = uiState.customThemeSlots,
                                 colors = uiState.customThemeColors,
                                 backdropConfig = uiState.customBackdropConfig,
+                                spacebarText = uiState.customSpacebarText,
                                 frostedSupported = uiState.frostedSupported,
                                 isCrossWindowBlurEnabled = uiState.isCrossWindowBlurEnabled,
+                                onSelectSlot = onSelectCustomThemeSlot,
+                                onCreateSlot = onCreateCustomThemeSlot,
+                                onRenameSlot = onRenameCustomThemeSlot,
+                                onDeleteSlot = onDeleteCustomThemeSlot,
+                                onSpacebarTextChanged = onCustomSpacebarTextChanged,
                                 onUpdateColor = onUpdateCustomColor,
                                 onPickBackgroundImage = onPickCustomBackgroundImage,
                                 onClearBackgroundImage = onClearCustomBackgroundImage,
@@ -548,7 +583,7 @@ fun ThemeTab(
                         color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
                     )
 
-                    KeySpacingSelectorContent(
+                    KeySpacingSliderContent(
                         selectedPreset = uiState.keySpacingPreset,
                         onPresetSelected = onKeySpacingSelected,
                     )
@@ -641,6 +676,11 @@ private fun ThemeVisualCard(
                     text = title,
                     style = MaterialTheme.typography.titleSmall,
                     color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(end = 4.dp),
                 )
                 if (selected) {
                     Icon(
@@ -1008,66 +1048,70 @@ private fun KeyFontSizeSliderContent(
 }
 
 @Composable
-private fun KeySpacingSelectorContent(
+private fun KeySpacingSliderContent(
     selectedPreset: KeySpacingPreset,
     onPresetSelected: (KeySpacingPreset) -> Unit,
 ) {
+    val currentIndex = KeySpacingStops.indexOf(selectedPreset).coerceAtLeast(0)
+    val activeLabelRes = when (selectedPreset) {
+        KeySpacingPreset.TIGHT -> R.string.key_spacing_tight
+        KeySpacingPreset.NORMAL -> R.string.key_spacing_normal
+        KeySpacingPreset.SPACIOUS -> R.string.key_spacing_spacious
+    }
+
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 14.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        Text(
-            text = stringResource(R.string.key_spacing_label),
-            style = MaterialTheme.typography.titleMedium,
-            color = MaterialTheme.colorScheme.onSurface,
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text(
+                text = stringResource(R.string.key_spacing_label),
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            Text(
+                text = stringResource(activeLabelRes),
+                style = LatKwatMonoSmall,
+                color = MaterialTheme.colorScheme.primary,
+            )
+        }
+        Slider(
+            value = currentIndex.toFloat(),
+            onValueChange = { raw ->
+                val idx = raw.roundToInt().coerceIn(0, KeySpacingStops.lastIndex)
+                val target = KeySpacingStops[idx]
+                if (target != selectedPreset) {
+                    onPresetSelected(target)
+                }
+            },
+            valueRange = 0f..KeySpacingStops.lastIndex.toFloat(),
+            steps = KeySpacingStops.size - 2,
         )
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            listOf(
-                KeySpacingPreset.TIGHT to R.string.key_spacing_tight,
-                KeySpacingPreset.NORMAL to R.string.key_spacing_normal,
-                KeySpacingPreset.SPACIOUS to R.string.key_spacing_spacious,
-            ).forEach { (preset, labelRes) ->
-                val isSelected = selectedPreset == preset
-                Surface(
-                    modifier = Modifier
-                        .weight(1f)
-                        .clickable { onPresetSelected(preset) },
-                    shape = RoundedCornerShape(10.dp),
-                    color = if (isSelected) {
-                        MaterialTheme.colorScheme.secondaryContainer
-                    } else {
-                        MaterialTheme.colorScheme.surfaceContainer
-                    },
-                    border = BorderStroke(
-                        width = if (isSelected) 1.5.dp else 1.dp,
-                        color = if (isSelected) {
-                            MaterialTheme.colorScheme.primary
-                        } else {
-                            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
-                        },
-                    ),
-                    shadowElevation = 0.dp,
-                    tonalElevation = 0.dp,
-                ) {
-                    Text(
-                        text = stringResource(labelRes),
-                        style = MaterialTheme.typography.labelLarge,
-                        color = if (isSelected) {
-                            MaterialTheme.colorScheme.onSecondaryContainer
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        },
-                        modifier = Modifier.padding(vertical = 10.dp, horizontal = 8.dp),
-                        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                        maxLines = 1,
-                    )
-                }
-            }
+            Text(
+                text = stringResource(R.string.key_spacing_tight),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Text(
+                text = stringResource(R.string.key_spacing_normal),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Text(
+                text = stringResource(R.string.key_spacing_spacious),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
     }
 }

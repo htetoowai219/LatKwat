@@ -151,6 +151,16 @@ class SettingsActivity : ComponentActivity() {
                     onKeyDepthEnabledChanged = controller::setKeyDepthEnabled,
                     onResetLayoutAndSizing = controller::resetLayoutAndSizing,
                     onShowKeyBordersChanged = controller::setShowKeyBorders,
+                    onSelectCustomThemeSlot = controller::selectCustomThemeSlot,
+                    onCreateCustomThemeSlot = controller::createCustomThemeSlot,
+                    onRenameCustomThemeSlot = controller::renameCustomThemeSlot,
+                    onDeleteCustomThemeSlot = { slotId ->
+                        controller.deleteCustomThemeSlot(
+                            slotId = slotId,
+                            deleteImageFile = CustomBackgroundImageStore::deleteImageFile,
+                        )
+                    },
+                    onCustomSpacebarTextChanged = controller::setCustomSpacebarText,
                     onUpdateCustomColor = controller::updateCustomColor,
                     onImportCustomBackgroundImage = { pickedUri, cropRect, rotationQuarterTurns, onSucceeded, onFailed ->
                         val appContext = applicationContext
@@ -163,8 +173,8 @@ class SettingsActivity : ComponentActivity() {
                                     rotationQuarterTurns = rotationQuarterTurns,
                                 )
                             },
-                            cleanupOtherImages = { keepPath ->
-                                CustomBackgroundImageStore.cleanupOtherImages(appContext, keepPath)
+                            cleanupOtherImages = { keepPaths ->
+                                CustomBackgroundImageStore.cleanupOtherImages(appContext, keepPaths)
                             },
                             deleteImageFile = CustomBackgroundImageStore::deleteImageFile,
                             onSucceeded = onSucceeded,
@@ -182,9 +192,8 @@ class SettingsActivity : ComponentActivity() {
                     onExportSharedTheme = controller::exportSharedThemePayload,
                     onImportSharedTheme = controller::importSharedTheme,
                     onResetCustomTheme = {
-                        val appContext = applicationContext
                         controller.resetCustomTheme(
-                            clearAllImages = { CustomBackgroundImageStore.clearAllImages(appContext) },
+                            deleteImageFile = CustomBackgroundImageStore::deleteImageFile,
                         )
                     },
                     languagePacks = languagePacks,

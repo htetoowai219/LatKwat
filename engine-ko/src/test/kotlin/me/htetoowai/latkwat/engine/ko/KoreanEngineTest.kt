@@ -66,7 +66,7 @@ class KoreanEngineTest {
     }
 
     @Test
-    fun `row 0 renders disabled 2beol badge, disabled Draw, and NUM_BAR_KO`() {
+    fun `row 0 renders disabled 2beol badge, enabled Draw, and NUM_BAR_KO`() {
         val engine = KoreanEngine()
         val layout = engine.getLayout(KeyboardState(activeEngineId = "ko"), EditorContext())
         val row0 = layout.rows[0].keys
@@ -79,7 +79,7 @@ class KoreanEngineTest {
         assertFalse(row0[1].enabled)
 
         assertEquals(KeyCodes.HANDWRITING_TOGGLE, row0[2].code)
-        assertFalse(row0[2].enabled)
+        assertTrue(row0[2].enabled)
 
         assertEquals(KeyCodes.CLIPBOARD, row0[3].code)
         assertEquals(KeyCodes.PASTE, row0[3].longPressCode)
@@ -214,7 +214,7 @@ class KoreanEngineTest {
     }
 
     @Test
-    fun `num bar KO toggles OFF-SINGLE-LOCKED cleanly and handwriting stays NoOp`() {
+    fun `num bar KO toggles OFF-SINGLE-LOCKED cleanly and handwriting flushes preedit before toggling`() {
         val engine = KoreanEngine()
         val editor = EditorContext(supportsComposing = true)
         var state = engine.onReset(KeyboardState(), editor)
@@ -230,7 +230,14 @@ class KoreanEngineTest {
         assertEquals(NumberBarMode.LOCKED, lockRes.nextState.numberBarMode)
 
         val drawRes = engine.onKey(EngineKeyEvent(KeyCodes.HANDWRITING_TOGGLE), lockRes.nextState, editor, InputBufferContext())
-        assertEquals(listOf(InputAction.NoOp), drawRes.actions)
+        assertEquals(
+            listOf(
+                InputAction.CommitText("ㄱ"),
+                InputAction.ToggleHandwriting,
+            ),
+            drawRes.actions,
+        )
+        assertFalse(drawRes.nextState.isComposing)
     }
 
     @Test

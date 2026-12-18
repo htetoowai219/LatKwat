@@ -9,6 +9,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import me.htetoowai.latkwat.core.BurmeseTypingStyle
@@ -17,6 +18,8 @@ import me.htetoowai.latkwat.prefs.CustomThemeBackdropConfig
 import me.htetoowai.latkwat.prefs.CustomThemeColorSlot
 import me.htetoowai.latkwat.prefs.CustomThemeColors
 import me.htetoowai.latkwat.prefs.CustomThemeRepository
+import me.htetoowai.latkwat.prefs.CustomThemeSlot
+import me.htetoowai.latkwat.prefs.CustomThemeSlotsState
 import me.htetoowai.latkwat.prefs.HandwritingAutoShiftDelay
 import me.htetoowai.latkwat.prefs.ImePreferences
 import me.htetoowai.latkwat.prefs.KeyCornerRadius
@@ -452,7 +455,10 @@ class SettingsStateControllerTest {
         assertEquals(9, controller.uiState.keyCornerRadiusDp)
         assertEquals(KeySpacingPreset.TIGHT, controller.uiState.keySpacingPreset)
         assertFalse(controller.uiState.showKeyBorders)
-        assertEquals(importedPayload, controller.exportSharedThemePayload())
+        assertEquals(
+            importedPayload.copy(name = CustomThemeSlotsState.DEFAULT_SLOT_NAME),
+            controller.exportSharedThemePayload(),
+        )
 
         controller.resetCustomTheme()
         assertEquals(CustomThemeColors.Default, controller.uiState.customThemeColors)
@@ -493,8 +499,8 @@ class SettingsStateControllerTest {
                 events += "import"
                 "/files/themes/custom_bg_2.jpg"
             },
-            cleanupOtherImages = { keepPath ->
-                events += "cleanup:$keepPath"
+            cleanupOtherImages = { keepPaths ->
+                events += "cleanup:${keepPaths.sorted().joinToString(",")}"
             },
             deleteImageFile = { path ->
                 events += "delete_orphan:$path"
@@ -586,11 +592,13 @@ class SettingsStateControllerTest {
         assertEquals(null, repo.currentBackdropConfig().imagePath)
 
         events.clear()
+        controller.setCustomBackdropImagePath("/files/themes/custom_bg_reset.jpg")
+        events.clear()
         controller.resetCustomTheme(
-            clearAllImages = { events += "clear_all" },
+            deleteImageFile = { path -> events += "delete:$path" },
             ioDispatcher = UnconfinedTestDispatcher(),
         )
-        assertEquals(listOf("repo_write", "clear_all"), events)
+        assertEquals(listOf("repo_write", "delete:/files/themes/custom_bg_reset.jpg"), events)
 
         // When persistence fails, disk files must not be deleted and DataStore keeps the previous path.
         controller.setCustomBackdropImagePath("/files/themes/custom_bg_keep.jpg")
@@ -601,11 +609,143 @@ class SettingsStateControllerTest {
             ioDispatcher = UnconfinedTestDispatcher(),
         )
         controller.resetCustomTheme(
-            clearAllImages = { events += "clear_all" },
+            deleteImageFile = { path -> events += "delete:$path" },
             ioDispatcher = UnconfinedTestDispatcher(),
         )
         assertEquals(listOf("repo_write", "repo_write"), events)
         assertEquals("/files/themes/custom_bg_keep.jpg", repo.currentBackdropConfig().imagePath)
+        controller.dispose()
+    }
+
+    @Test
+    fun `multi-slot CRUD, spacebar text, active-slot import, and multi-slot image cleanup isolate slots`() {
+        val prefs = FakeImePreferences(themeMode = ThemeMode.CUSTOM)
+        val repo = FakeCustomThemeRepository()
+        val controller = SettingsStateController(
+            preferences = prefs,
+            customThemeRepository = repo,
+            coroutineScope = CoroutineScope(UnconfinedTestDispatcher()),
+        )
+
+        // Slot 1 setup with image and spacebar text.
+        controller.renameCustomThemeSlot("slot-1", "Ocean")
+        controller.setCustomSpacebarText("Ocean Keys")
+        controller.setCustomBackdropImagePath("/files/themes/custom_bg_slot1.jpg")
+
+        // Create Slot 2 and import a separate image; Slot 1's image must be preserved in keepPaths.
+        controller.createCustomThemeSlot()
+        assertEquals(2, controller.uiState.customThemeSlots.slots.size)
+        assertEquals("slot-2", controller.uiState.customThemeSlots.activeSlotId)
+        assertEquals("", controller.uiState.customSpacebarText)
+
+        var lastKeepPaths: Set<String> = emptySet()
+        controller.importCustomBackgroundImage(
+            importTask = { "/files/themes/custom_bg_slot2.jpg" },
+            cleanupOtherImages = { keepPaths -> lastKeepPaths = keepPaths },
+            deleteImageFile = {},
+            ioDispatcher = UnconfinedTestDispatcher(),
+        )
+        assertEquals(
+            setOf("/files/themes/custom_bg_slot1.jpg", "/files/themes/custom_bg_slot2.jpg"),
+            lastKeepPaths,
+        )
+
+        // Import shared theme overwrites only active Slot 2, leaving Slot 1 intact.
+        val imported = SharedThemePayload(
+            colors = CustomThemeColors.Default.withColor(
+                CustomThemeColorSlot.ACTION_KEY_ACCENT,
+                0xFF22C55E.toInt(),
+            ),
+            name = "Emerald",
+            spacebarText = "Emerald Bar",
+        )
+        controller.importSharedTheme(imported)
+        assertEquals("Emerald", controller.uiState.customThemeSlots.activeSlot.name)
+        assertEquals("Emerald Bar", controller.uiState.customSpacebarText)
+        val exported = controller.exportSharedThemePayload()
+        assertEquals("Emerald", exported.name)
+        assertEquals("Emerald Bar", exported.spacebarText)
+
+        // Delete Slot 2 -> switches back to Slot 1 and deletes only Slot 2's image.
+        val deletedPaths = mutableListOf<String?>()
+        controller.deleteCustomThemeSlot(
+            slotId = "slot-2",
+            deleteImageFile = { deletedPaths += it },
+            ioDispatcher = UnconfinedTestDispatcher(),
+        )
+        assertEquals(listOf("/files/themes/custom_bg_slot2.jpg"), deletedPaths)
+        assertEquals(1, controller.uiState.customThemeSlots.slots.size)
+        assertEquals("Ocean", controller.uiState.customThemeSlots.activeSlot.name)
+        assertEquals("Ocean Keys", controller.uiState.customSpacebarText)
+        assertEquals("/files/themes/custom_bg_slot1.jpg", controller.uiState.customBackdropConfig.imagePath)
+
+        controller.dispose()
+    }
+
+    @Test
+    fun `clearCustomBackgroundImage and resetCustomTheme target captured slot even if user switches slots immediately`() = runBlocking {
+        val prefs = FakeImePreferences(themeMode = ThemeMode.CUSTOM)
+        val repo = FakeCustomThemeRepository()
+        val controller = SettingsStateController(
+            preferences = prefs,
+            customThemeRepository = repo,
+            coroutineScope = CoroutineScope(UnconfinedTestDispatcher()),
+        )
+
+        controller.setCustomBackdropImagePath("/files/themes/slot1.jpg")
+        controller.setCustomSpacebarText("Slot One")
+        controller.createCustomThemeSlot()
+        val slot2Id = controller.uiState.customThemeSlots.activeSlotId
+        controller.setCustomBackdropImagePath("/files/themes/slot2.jpg")
+        controller.setCustomSpacebarText("Slot Two")
+
+        // Switch back to Slot 1 and pause repo writes so selectCustomThemeSlot(slot2Id) can race ahead.
+        val slot1Id = controller.uiState.customThemeSlots.slots.first().id
+        controller.selectCustomThemeSlot(slot1Id)
+
+        val clearGate = CompletableDeferred<Unit>()
+        var blockNextWrite = true
+        repo.onWriteSuspend = {
+            if (blockNextWrite) {
+                blockNextWrite = false
+                clearGate.await()
+            }
+        }
+
+        val deletedPaths = mutableListOf<String?>()
+        controller.clearCustomBackgroundImage(
+            deleteImageFile = { deletedPaths += it },
+            ioDispatcher = UnconfinedTestDispatcher(),
+        )
+        // Immediately switch to Slot 2 before Slot 1's clear finishes persisting.
+        controller.selectCustomThemeSlot(slot2Id)
+        clearGate.complete(Unit)
+
+        val slotsAfterClear = repo.currentSlots()
+        assertEquals(slot2Id, slotsAfterClear.activeSlotId)
+        assertEquals(null, slotsAfterClear.slots.first { it.id == slot1Id }.backdrop.imagePath)
+        assertEquals("/files/themes/slot2.jpg", slotsAfterClear.slots.first { it.id == slot2Id }.backdrop.imagePath)
+        assertEquals(listOf("/files/themes/slot1.jpg"), deletedPaths)
+
+        // Repeat the same race for resetCustomTheme on Slot 1 while switching to Slot 2.
+        controller.selectCustomThemeSlot(slot1Id)
+        val resetGate = CompletableDeferred<Unit>()
+        blockNextWrite = true
+        repo.onWriteSuspend = {
+            if (blockNextWrite) {
+                blockNextWrite = false
+                resetGate.await()
+            }
+        }
+        controller.resetCustomTheme(ioDispatcher = UnconfinedTestDispatcher())
+        controller.selectCustomThemeSlot(slot2Id)
+        resetGate.complete(Unit)
+
+        val slotsAfterReset = repo.currentSlots()
+        assertEquals("", slotsAfterReset.slots.first { it.id == slot1Id }.spacebarText)
+        assertEquals("Slot Two", slotsAfterReset.slots.first { it.id == slot2Id }.spacebarText)
+        assertEquals("/files/themes/slot2.jpg", slotsAfterReset.slots.first { it.id == slot2Id }.backdrop.imagePath)
+
         controller.dispose()
     }
 
@@ -633,8 +773,7 @@ class SettingsStateControllerTest {
     }
 
     private class FakeCustomThemeRepository : CustomThemeRepository {
-        private val flow = MutableStateFlow(CustomThemeColors.Default)
-        private val backdropFlow = MutableStateFlow(CustomThemeBackdropConfig.Default)
+        private val slotsFlow = MutableStateFlow(CustomThemeSlotsState.Default)
         private val fontSizeFlow = MutableStateFlow(KeyFontSize.DEFAULT_PERCENT)
         private val spacingFlow = MutableStateFlow(KeySpacingPreset.NORMAL)
         private val cornerRadiusFlow = MutableStateFlow(KeyCornerRadius.DEFAULT_DP)
@@ -644,8 +783,11 @@ class SettingsStateControllerTest {
         private var writeComplete = CompletableDeferred<CustomThemeColors>()
         var throwOnWrite: Boolean = false
         var onWriteSuspend: (suspend () -> Unit)? = null
-        override val customColorsFlow: Flow<CustomThemeColors> = flow
-        override val customBackdropConfigFlow: Flow<CustomThemeBackdropConfig> = backdropFlow
+        override val customThemeSlotsFlow: Flow<CustomThemeSlotsState> = slotsFlow
+        override val customColorsFlow: Flow<CustomThemeColors> = slotsFlow.map { it.activeSlot.colors }
+        override val customBackdropConfigFlow: Flow<CustomThemeBackdropConfig> =
+            slotsFlow.map { it.activeSlot.backdrop }
+        override val customSpacebarTextFlow: Flow<String> = slotsFlow.map { it.activeSlot.spacebarText }
         override val keyFontSizePercentFlow: Flow<Int> = fontSizeFlow
         override val keySpacingPresetFlow: Flow<KeySpacingPreset> = spacingFlow
         override val keyCornerRadiusDpFlow: Flow<Int> = cornerRadiusFlow
@@ -653,9 +795,11 @@ class SettingsStateControllerTest {
         override val showKeyBordersFlow: Flow<Boolean> = keyBordersFlow
         override val quickSwitchPairFlow: Flow<QuickSwitchPair> = switchPairFlow
 
-        fun current(): CustomThemeColors = flow.value
+        fun current(): CustomThemeColors = slotsFlow.value.activeSlot.colors
 
-        fun currentBackdropConfig(): CustomThemeBackdropConfig = backdropFlow.value
+        fun currentSlots(): CustomThemeSlotsState = slotsFlow.value
+
+        fun currentBackdropConfig(): CustomThemeBackdropConfig = slotsFlow.value.activeSlot.backdrop
 
         fun currentKeySpacingPreset(): KeySpacingPreset = spacingFlow.value
 
@@ -671,57 +815,136 @@ class SettingsStateControllerTest {
 
         suspend fun awaitLastWritten(): CustomThemeColors = writeComplete.await()
 
+        private fun mutateActiveSlot(transform: (CustomThemeSlot) -> CustomThemeSlot) {
+            mutateSlot(slotId = null, transform = transform)
+        }
+
+        private fun mutateSlot(slotId: String?, transform: (CustomThemeSlot) -> CustomThemeSlot) {
+            val state = slotsFlow.value
+            val targetId = slotId ?: state.activeSlot.id
+            if (state.slots.none { it.id == targetId }) return
+            val updated = state.slots.map { if (it.id == targetId) transform(it) else it }
+            slotsFlow.value = state.copy(slots = updated)
+        }
+
+        override suspend fun selectSlot(slotId: String) {
+            onWriteSuspend?.invoke()
+            if (throwOnWrite) throw IOException("Disk full")
+            val state = slotsFlow.value
+            if (state.slots.any { it.id == slotId }) {
+                slotsFlow.value = state.copy(activeSlotId = slotId)
+            }
+        }
+
+        override suspend fun createSlot() {
+            onWriteSuspend?.invoke()
+            if (throwOnWrite) throw IOException("Disk full")
+            val state = slotsFlow.value
+            if (!state.canAddSlot) return
+            val slot = CustomThemeSlot(
+                id = CustomThemeSlotsState.nextSlotId(state.slots),
+                name = CustomThemeSlotsState.nextDefaultSlotName(state.slots),
+            )
+            slotsFlow.value = CustomThemeSlotsState(
+                slots = state.slots + slot,
+                activeSlotId = slot.id,
+            )
+        }
+
+        override suspend fun renameSlot(slotId: String, name: String) {
+            onWriteSuspend?.invoke()
+            if (throwOnWrite) throw IOException("Disk full")
+            val state = slotsFlow.value
+            val index = state.slots.indexOfFirst { it.id == slotId }
+            if (index < 0) return
+            val sanitized = CustomThemeSlotsState.sanitizeSlotName(name, fallback = "Custom ${index + 1}")
+            val updated = state.slots.toMutableList().apply {
+                this[index] = this[index].copy(name = sanitized)
+            }
+            slotsFlow.value = state.copy(slots = updated)
+        }
+
+        override suspend fun deleteSlot(slotId: String) {
+            onWriteSuspend?.invoke()
+            if (throwOnWrite) throw IOException("Disk full")
+            val state = slotsFlow.value
+            if (!state.canDeleteSlot) return
+            val index = state.slots.indexOfFirst { it.id == slotId }
+            if (index < 0) return
+            val remaining = state.slots.filterNot { it.id == slotId }
+            val nextActive = if (state.activeSlotId == slotId) {
+                remaining[index.coerceAtMost(remaining.lastIndex)].id
+            } else {
+                state.activeSlotId
+            }
+            slotsFlow.value = CustomThemeSlotsState(slots = remaining, activeSlotId = nextActive)
+        }
+
+        override suspend fun updateSpacebarText(text: String) {
+            onWriteSuspend?.invoke()
+            if (throwOnWrite) throw IOException("Disk full")
+            val sanitized = CustomThemeSlotsState.sanitizeSpacebarText(text)
+            mutateActiveSlot { it.copy(spacebarText = sanitized) }
+        }
+
         override suspend fun updateColor(slot: CustomThemeColorSlot, argb: Int) {
             onWriteSuspend?.invoke()
             if (throwOnWrite) throw IOException("Disk full")
-            val next = flow.value.withColor(slot, argb)
-            flow.value = next
-            writeComplete.complete(next)
+            mutateActiveSlot { it.copy(colors = it.colors.withColor(slot, argb)) }
+            writeComplete.complete(slotsFlow.value.activeSlot.colors)
         }
 
-        override suspend fun resetToDefault() {
+        override suspend fun resetToDefault(slotId: String?) {
             onWriteSuspend?.invoke()
             if (throwOnWrite) throw IOException("Disk full")
-            flow.value = CustomThemeColors.Default
-            backdropFlow.value = CustomThemeBackdropConfig.Default
+            mutateSlot(slotId) {
+                it.copy(
+                    colors = CustomThemeColors.Default,
+                    backdrop = CustomThemeBackdropConfig.Default,
+                    spacebarText = "",
+                )
+            }
         }
 
-        override suspend fun updateBackdropImagePath(imagePath: String?) {
+        override suspend fun updateBackdropImagePath(imagePath: String?, slotId: String?) {
             onWriteSuspend?.invoke()
             if (throwOnWrite) throw IOException("Disk full")
-            backdropFlow.value = backdropFlow.value.copy(imagePath = imagePath?.trim()?.ifEmpty { null })
+            val normalized = imagePath?.trim()?.ifEmpty { null }
+            mutateSlot(slotId) { it.copy(backdrop = it.backdrop.copy(imagePath = normalized)) }
         }
 
         override suspend fun applyBackgroundImage(imagePath: String) {
             onWriteSuspend?.invoke()
             if (throwOnWrite) throw IOException("Disk full")
-            flow.value = flow.value.withImageBackdropDefaults()
-            backdropFlow.value = backdropFlow.value.copy(
-                imagePath = imagePath.trim(),
-                imageDimPercent = CustomThemeBackdropConfig.DEFAULT_IMAGE_DIM_PERCENT,
-            )
+            mutateActiveSlot {
+                it.copy(
+                    colors = it.colors.withImageBackdropDefaults(),
+                    backdrop = it.backdrop.copy(
+                        imagePath = imagePath.trim(),
+                        imageDimPercent = CustomThemeBackdropConfig.DEFAULT_IMAGE_DIM_PERCENT,
+                    ),
+                )
+            }
         }
 
         override suspend fun updateCustomBlurEnabled(enabled: Boolean) {
             onWriteSuspend?.invoke()
             if (throwOnWrite) throw IOException("Disk full")
-            backdropFlow.value = backdropFlow.value.copy(blurEnabled = enabled)
+            mutateActiveSlot { it.copy(backdrop = it.backdrop.copy(blurEnabled = enabled)) }
         }
 
         override suspend fun updateCustomImageDimPercent(percent: Int) {
             onWriteSuspend?.invoke()
             if (throwOnWrite) throw IOException("Disk full")
-            backdropFlow.value = backdropFlow.value.copy(
-                imageDimPercent = CustomThemeBackdropConfig.clampImageDimPercent(percent),
-            )
+            val clamped = CustomThemeBackdropConfig.clampImageDimPercent(percent)
+            mutateActiveSlot { it.copy(backdrop = it.backdrop.copy(imageDimPercent = clamped)) }
         }
 
         override suspend fun updateCustomBlurOpacityPercent(percent: Int) {
             onWriteSuspend?.invoke()
             if (throwOnWrite) throw IOException("Disk full")
-            backdropFlow.value = backdropFlow.value.copy(
-                blurOpacityPercent = CustomThemeBackdropConfig.clampBlurOpacityPercent(percent),
-            )
+            val clamped = CustomThemeBackdropConfig.clampBlurOpacityPercent(percent)
+            mutateActiveSlot { it.copy(backdrop = it.backdrop.copy(blurOpacityPercent = clamped)) }
         }
 
         override suspend fun updateKeyFontSizePercent(percent: Int) {
@@ -763,16 +986,24 @@ class SettingsStateControllerTest {
         override suspend fun applyImportedTheme(payload: SharedThemePayload) {
             onWriteSuspend?.invoke()
             if (throwOnWrite) throw IOException("Disk full")
-            flow.value = payload.colors
+            val importedName = CustomThemeSlotsState.sanitizeOptionalSlotName(payload.name)
+            val importedSpacebarText = CustomThemeSlotsState.sanitizeSpacebarText(payload.spacebarText)
+            mutateActiveSlot { active ->
+                active.copy(
+                    name = importedName ?: active.name,
+                    colors = payload.colors,
+                    backdrop = active.backdrop.copy(
+                        blurEnabled = payload.blurEnabled,
+                        imageDimPercent = CustomThemeBackdropConfig.clampImageDimPercent(payload.imageDimPercent),
+                        blurOpacityPercent = CustomThemeBackdropConfig.clampBlurOpacityPercent(payload.blurOpacityPercent),
+                    ),
+                    spacebarText = importedSpacebarText,
+                )
+            }
             cornerRadiusFlow.value = KeyCornerRadius.clampDp(payload.keyCornerRadiusDp)
             spacingFlow.value = payload.keySpacing
             depthFlow.value = payload.keyDepthEnabled
             keyBordersFlow.value = payload.showKeyBorders
-            backdropFlow.value = backdropFlow.value.copy(
-                blurEnabled = payload.blurEnabled,
-                imageDimPercent = CustomThemeBackdropConfig.clampImageDimPercent(payload.imageDimPercent),
-                blurOpacityPercent = CustomThemeBackdropConfig.clampBlurOpacityPercent(payload.blurOpacityPercent),
-            )
         }
     }
 

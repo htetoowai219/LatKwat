@@ -11,6 +11,8 @@ import android.graphics.RectF
 import android.graphics.Typeface
 import android.media.AudioManager
 import android.os.SystemClock
+import android.text.TextPaint
+import android.text.TextUtils
 import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
@@ -29,6 +31,8 @@ import me.htetoowai.latkwat.core.NumberBarMode
 import me.htetoowai.latkwat.core.NumberBarPolicy
 import me.htetoowai.latkwat.core.PopupItem
 import me.htetoowai.latkwat.core.ShiftState
+import me.htetoowai.latkwat.core.SymbolKeymaps
+import me.htetoowai.latkwat.prefs.CustomThemeSlotsState
 import me.htetoowai.latkwat.prefs.KeyFontSize
 import me.htetoowai.latkwat.prefs.KeySpacingPreset
 import me.htetoowai.latkwat.prefs.KeyboardHeightPreset
@@ -112,6 +116,7 @@ class KeyboardView(context: Context) : View(context) {
     private var keySpacingPreset: KeySpacingPreset = KeySpacingPreset.NORMAL
     private var showKeyBorders: Boolean = true
     private var keyDepthEnabled: Boolean = false
+    private var customSpacebarText: String = ""
     private var lastEffectiveRowHeightDp: Float = -1f
 
     private val keyBoxes = mutableListOf<KeyBox>()
@@ -131,9 +136,18 @@ class KeyboardView(context: Context) : View(context) {
         textAlign = Paint.Align.CENTER
         typeface = Typeface.DEFAULT
     }
+    private val ellipsizePaint = TextPaint()
     private val hintPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         textAlign = Paint.Align.RIGHT
         typeface = Typeface.DEFAULT
+    }
+
+    fun setCustomSpacebarText(text: String) {
+        val sanitized = CustomThemeSlotsState.sanitizeSpacebarText(text)
+        if (customSpacebarText != sanitized) {
+            customSpacebarText = sanitized
+            invalidate()
+        }
     }
 
     fun updateState(
@@ -146,6 +160,7 @@ class KeyboardView(context: Context) : View(context) {
         keySpacingPreset: KeySpacingPreset = KeySpacingPreset.NORMAL,
         showKeyBorders: Boolean = true,
         keyDepthEnabled: Boolean = false,
+        customSpacebarText: String = this.customSpacebarText,
     ) {
         val layoutChanged = this.layout != layout
         val rowCountChanged = this.layout?.rows?.size != layout.rows.size
@@ -158,6 +173,7 @@ class KeyboardView(context: Context) : View(context) {
         this.editorContext = editorContext
         this.theme = theme
         this.heightPreset = heightPreset
+        this.customSpacebarText = CustomThemeSlotsState.sanitizeSpacebarText(customSpacebarText)
         this.keyFontSizePercent = KeyFontSize.migrateAndClampPercent(keyFontSizePercent)
         this.keySpacingPreset = keySpacingPreset
         this.showKeyBorders = showKeyBorders
@@ -819,7 +835,21 @@ class KeyboardView(context: Context) : View(context) {
             minSize = if (spec.code == KeyCodes.SWITCH_LAYOUT) 9f * density else 11f * density,
         )
         val baseline = cy - (labelPaint.descent() + labelPaint.ascent()) * 0.5f
-        canvas.drawText(displayLabel, cx, baseline, labelPaint)
+        if (labelPaint.measureText(displayLabel) > maxTextWidth) {
+            ellipsizePaint.set(labelPaint)
+            val ellipsized = TextUtils.ellipsize(
+                displayLabel,
+                ellipsizePaint,
+                maxTextWidth,
+                TextUtils.TruncateAt.END,
+            ).toString()
+            canvas.save()
+            canvas.clipRect(rect)
+            canvas.drawText(ellipsized, cx, baseline, labelPaint)
+            canvas.restore()
+        } else {
+            canvas.drawText(displayLabel, cx, baseline, labelPaint)
+        }
 
         val hint = spec.hintLabel
         if (!hint.isNullOrEmpty() && hint != displayLabel) {
@@ -834,7 +864,7 @@ class KeyboardView(context: Context) : View(context) {
 
     private fun resolveDisplayLabel(spec: KeySpec): String {
         if (spec.code == KeyCodes.SPACE) {
-            return spec.label
+            return resolveSpacebarDisplayLabel(spec, customSpacebarText)
         }
         if (state.shiftState != ShiftState.OFF) {
             spec.shiftedLabel?.let { return it }
@@ -866,6 +896,19 @@ class KeyboardView(context: Context) : View(context) {
 
         internal fun effectiveVisualAlpha(spec: KeySpec): Float =
             if (spec.enabled || spec.code == KeyCodes.SWITCH_LAYOUT) 1f else DISABLED_KEY_ALPHA
+
+        internal fun resolveSpacebarDisplayLabel(
+            spec: KeySpec,
+            customSpacebarText: String,
+        ): String {
+            if (spec.code == KeyCodes.SPACE &&
+                spec.label == SymbolKeymaps.SPACEBAR_BRAND_LABEL &&
+                customSpacebarText.isNotBlank()
+            ) {
+                return customSpacebarText
+            }
+            return spec.label
+        }
 
         internal fun scaleColorAlpha(color: Int, factor: Float): Int {
             if (factor >= 0.999f) return color

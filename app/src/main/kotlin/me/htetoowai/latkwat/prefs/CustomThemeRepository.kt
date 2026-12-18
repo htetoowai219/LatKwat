@@ -222,19 +222,26 @@ object HexColorCodec {
         String.format(Locale.ROOT, "#%06X", argb and 0x00FFFFFF)
 }
 
-/** Persistence contract for [CustomThemeColors], [CustomThemeBackdropConfig], sizing, key borders, depth, and [QuickSwitchPair]. */
+/** Persistence contract for multi-slot [CustomThemeSlotsState], sizing, key borders, depth, and [QuickSwitchPair]. */
 interface CustomThemeRepository {
+    val customThemeSlotsFlow: Flow<CustomThemeSlotsState>
     val customColorsFlow: Flow<CustomThemeColors>
     val customBackdropConfigFlow: Flow<CustomThemeBackdropConfig>
+    val customSpacebarTextFlow: Flow<String>
     val keyFontSizePercentFlow: Flow<Int>
     val keySpacingPresetFlow: Flow<KeySpacingPreset>
     val keyCornerRadiusDpFlow: Flow<Int>
     val keyDepthEnabledFlow: Flow<Boolean>
     val showKeyBordersFlow: Flow<Boolean>
     val quickSwitchPairFlow: Flow<QuickSwitchPair>
+    suspend fun selectSlot(slotId: String)
+    suspend fun createSlot()
+    suspend fun renameSlot(slotId: String, name: String)
+    suspend fun deleteSlot(slotId: String)
+    suspend fun updateSpacebarText(text: String)
     suspend fun updateColor(slot: CustomThemeColorSlot, argb: Int)
-    suspend fun resetToDefault()
-    suspend fun updateBackdropImagePath(imagePath: String?)
+    suspend fun resetToDefault(slotId: String? = null)
+    suspend fun updateBackdropImagePath(imagePath: String?, slotId: String? = null)
     suspend fun applyBackgroundImage(imagePath: String)
     suspend fun updateCustomBlurEnabled(enabled: Boolean)
     suspend fun updateCustomImageDimPercent(percent: Int)
@@ -248,12 +255,12 @@ interface CustomThemeRepository {
     suspend fun applyImportedTheme(payload: SharedThemePayload)
 }
 
-/** Jetpack DataStore Preferences implementation storing custom theme colors, backdrop, and layout sizing. */
+/** Jetpack DataStore Preferences implementation storing multi-slot custom themes and layout sizing. */
 class DataStoreCustomThemeRepository(
     private val dataStore: DataStore<Preferences>,
 ) : CustomThemeRepository {
 
-    override val customColorsFlow: Flow<CustomThemeColors> = dataStore.data
+    override val customThemeSlotsFlow: Flow<CustomThemeSlotsState> = dataStore.data
         .catch { error ->
             if (error is IOException) {
                 emit(emptyPreferences())
@@ -261,47 +268,16 @@ class DataStoreCustomThemeRepository(
                 throw error
             }
         }
-        .map { prefs ->
-            val legacyAccent = prefs[KEY_ACCENT_COLOR]
-            CustomThemeColors(
-                background = prefs[KEY_BACKGROUND] ?: CustomThemeColors.DEFAULT_BACKGROUND,
-                candidateStripBackground = prefs[KEY_CANDIDATE_STRIP_BACKGROUND]
-                    ?: CustomThemeColors.DEFAULT_CANDIDATE_STRIP_BACKGROUND,
-                keyColor = prefs[KEY_KEY_COLOR] ?: CustomThemeColors.DEFAULT_KEY_COLOR,
-                modifierKeyColor = prefs[KEY_MODIFIER_KEY_COLOR]
-                    ?: CustomThemeColors.DEFAULT_MODIFIER_KEY_COLOR,
-                keyText = prefs[KEY_KEY_TEXT] ?: CustomThemeColors.DEFAULT_KEY_TEXT,
-                hintText = prefs[KEY_HINT_TEXT] ?: CustomThemeColors.DEFAULT_HINT_TEXT,
-                actionKeyAccent = prefs[KEY_ACTION_KEY_ACCENT]
-                    ?: legacyAccent
-                    ?: CustomThemeColors.DEFAULT_ACTION_KEY_ACCENT,
-                keyPressHighlight = prefs[KEY_KEY_PRESS_HIGHLIGHT]
-                    ?: legacyAccent
-                    ?: CustomThemeColors.DEFAULT_KEY_PRESS_HIGHLIGHT,
-                keyBorder = prefs[KEY_KEY_BORDER] ?: CustomThemeColors.DEFAULT_KEY_BORDER,
-            )
-        }
+        .map { prefs -> CustomThemeSlotsCodec.resolveFromPreferences(prefs) }
 
-    override val customBackdropConfigFlow: Flow<CustomThemeBackdropConfig> = dataStore.data
-        .catch { error ->
-            if (error is IOException) {
-                emit(emptyPreferences())
-            } else {
-                throw error
-            }
-        }
-        .map { prefs ->
-            CustomThemeBackdropConfig(
-                imagePath = prefs[KEY_BG_IMAGE_PATH],
-                blurEnabled = prefs[KEY_CUSTOM_BLUR_ENABLED] ?: false,
-                imageDimPercent = CustomThemeBackdropConfig.clampImageDimPercent(
-                    prefs[KEY_BG_DIM_PERCENT] ?: CustomThemeBackdropConfig.DEFAULT_IMAGE_DIM_PERCENT,
-                ),
-                blurOpacityPercent = CustomThemeBackdropConfig.clampBlurOpacityPercent(
-                    prefs[KEY_BLUR_OPACITY_PERCENT] ?: CustomThemeBackdropConfig.DEFAULT_BLUR_OPACITY_PERCENT,
-                ),
-            )
-        }
+    override val customColorsFlow: Flow<CustomThemeColors> = customThemeSlotsFlow
+        .map { state -> state.activeSlot.colors }
+
+    override val customBackdropConfigFlow: Flow<CustomThemeBackdropConfig> = customThemeSlotsFlow
+        .map { state -> state.activeSlot.backdrop }
+
+    override val customSpacebarTextFlow: Flow<String> = customThemeSlotsFlow
+        .map { state -> state.activeSlot.spacebarText }
 
     override val keyFontSizePercentFlow: Flow<Int> = dataStore.data
         .catch { error ->
@@ -386,116 +362,119 @@ class DataStoreCustomThemeRepository(
             )
         }
 
+    override suspend fun selectSlot(slotId: String) {
+        editSlotsState { state ->
+            if (state.slots.none { it.id == slotId }) return@editSlotsState null
+            state.copy(activeSlotId = slotId)
+        }
+    }
+
+    override suspend fun createSlot() {
+        editSlotsState { state ->
+            if (!state.canAddSlot) return@editSlotsState null
+            val newSlot = CustomThemeSlot(
+                id = CustomThemeSlotsState.nextSlotId(state.slots),
+                name = CustomThemeSlotsState.nextDefaultSlotName(state.slots),
+            )
+            CustomThemeSlotsState(
+                slots = state.slots + newSlot,
+                activeSlotId = newSlot.id,
+            )
+        }
+    }
+
+    override suspend fun renameSlot(slotId: String, name: String) {
+        editSlotsState { state ->
+            val index = state.slots.indexOfFirst { it.id == slotId }
+            if (index < 0) return@editSlotsState null
+            val existing = state.slots[index]
+            val fallback = "Custom ${index + 1}"
+            val sanitized = CustomThemeSlotsState.sanitizeSlotName(name, fallback = fallback)
+            val updated = state.slots.toMutableList().apply {
+                this[index] = existing.copy(name = sanitized)
+            }
+            state.copy(slots = updated)
+        }
+    }
+
+    override suspend fun deleteSlot(slotId: String) {
+        editSlotsState { state ->
+            if (!state.canDeleteSlot) return@editSlotsState null
+            val index = state.slots.indexOfFirst { it.id == slotId }
+            if (index < 0) return@editSlotsState null
+            val remaining = state.slots.filterNot { it.id == slotId }
+            val nextActiveId = if (state.activeSlotId == slotId) {
+                remaining[index.coerceAtMost(remaining.lastIndex)].id
+            } else {
+                state.activeSlotId
+            }
+            CustomThemeSlotsState(
+                slots = remaining,
+                activeSlotId = nextActiveId,
+            )
+        }
+    }
+
+    override suspend fun updateSpacebarText(text: String) {
+        val sanitized = CustomThemeSlotsState.sanitizeSpacebarText(text)
+        editActiveSlot { slot -> slot.copy(spacebarText = sanitized) }
+    }
+
     override suspend fun updateColor(slot: CustomThemeColorSlot, argb: Int) {
         val opaque = argb or OPAQUE_ALPHA_MASK
-        withContext(NonCancellable) {
-            try {
-                dataStore.edit { prefs ->
-                    prefs[keyForSlot(slot)] = opaque
-                }
-            } catch (_: IOException) {
-                // Preserve in-memory state if disk persistence fails.
-            }
+        editActiveSlot { active ->
+            active.copy(colors = active.colors.withColor(slot, opaque))
         }
     }
 
-    override suspend fun resetToDefault() {
-        withContext(NonCancellable) {
-            try {
-                dataStore.edit { prefs ->
-                    prefs.remove(KEY_BACKGROUND)
-                    prefs.remove(KEY_CANDIDATE_STRIP_BACKGROUND)
-                    prefs.remove(KEY_KEY_COLOR)
-                    prefs.remove(KEY_MODIFIER_KEY_COLOR)
-                    prefs.remove(KEY_KEY_BORDER)
-                    prefs.remove(KEY_KEY_TEXT)
-                    prefs.remove(KEY_HINT_TEXT)
-                    prefs.remove(KEY_ACTION_KEY_ACCENT)
-                    prefs.remove(KEY_KEY_PRESS_HIGHLIGHT)
-                    prefs.remove(KEY_ACCENT_COLOR)
-                    prefs.remove(KEY_BG_IMAGE_PATH)
-                    prefs.remove(KEY_CUSTOM_BLUR_ENABLED)
-                    prefs.remove(KEY_BG_DIM_PERCENT)
-                    prefs.remove(KEY_BLUR_OPACITY_PERCENT)
-                }
-            } catch (_: IOException) {
-                // Preserve in-memory state if disk persistence fails.
-            }
+    override suspend fun resetToDefault(slotId: String?) {
+        editSlot(slotId) { target ->
+            target.copy(
+                colors = CustomThemeColors.Default,
+                backdrop = CustomThemeBackdropConfig.Default,
+                spacebarText = "",
+            )
         }
     }
 
-    override suspend fun updateBackdropImagePath(imagePath: String?) {
-        withContext(NonCancellable) {
-            try {
-                dataStore.edit { prefs ->
-                    val trimmed = imagePath?.trim().orEmpty()
-                    if (trimmed.isEmpty()) {
-                        prefs.remove(KEY_BG_IMAGE_PATH)
-                    } else {
-                        prefs[KEY_BG_IMAGE_PATH] = trimmed
-                    }
-                }
-            } catch (_: IOException) {
-                // Preserve in-memory state if disk persistence fails.
-            }
+    override suspend fun updateBackdropImagePath(imagePath: String?, slotId: String?) {
+        val trimmed = imagePath?.trim()?.takeIf(String::isNotEmpty)
+        editSlot(slotId) { target ->
+            target.copy(backdrop = target.backdrop.copy(imagePath = trimmed))
         }
     }
 
     override suspend fun applyBackgroundImage(imagePath: String) {
         val trimmed = imagePath.trim()
         if (trimmed.isEmpty()) return
-        withContext(NonCancellable) {
-            try {
-                dataStore.edit { prefs ->
-                    prefs[KEY_BG_IMAGE_PATH] = trimmed
-                    prefs[KEY_BG_DIM_PERCENT] = CustomThemeBackdropConfig.DEFAULT_IMAGE_DIM_PERCENT
-                    prefs.remove(KEY_BACKGROUND)
-                    prefs.remove(KEY_CANDIDATE_STRIP_BACKGROUND)
-                    prefs.remove(KEY_KEY_COLOR)
-                    prefs.remove(KEY_MODIFIER_KEY_COLOR)
-                    prefs.remove(KEY_KEY_BORDER)
-                }
-            } catch (_: IOException) {
-                // Preserve in-memory state if disk persistence fails.
-            }
+        editActiveSlot { active ->
+            active.copy(
+                colors = active.colors.withImageBackdropDefaults(),
+                backdrop = active.backdrop.copy(
+                    imagePath = trimmed,
+                    imageDimPercent = CustomThemeBackdropConfig.DEFAULT_IMAGE_DIM_PERCENT,
+                ),
+            )
         }
     }
 
     override suspend fun updateCustomBlurEnabled(enabled: Boolean) {
-        withContext(NonCancellable) {
-            try {
-                dataStore.edit { prefs ->
-                    prefs[KEY_CUSTOM_BLUR_ENABLED] = enabled
-                }
-            } catch (_: IOException) {
-                // Preserve in-memory state if disk persistence fails.
-            }
+        editActiveSlot { active ->
+            active.copy(backdrop = active.backdrop.copy(blurEnabled = enabled))
         }
     }
 
     override suspend fun updateCustomImageDimPercent(percent: Int) {
         val clamped = CustomThemeBackdropConfig.clampImageDimPercent(percent)
-        withContext(NonCancellable) {
-            try {
-                dataStore.edit { prefs ->
-                    prefs[KEY_BG_DIM_PERCENT] = clamped
-                }
-            } catch (_: IOException) {
-                // Preserve in-memory state if disk persistence fails.
-            }
+        editActiveSlot { active ->
+            active.copy(backdrop = active.backdrop.copy(imageDimPercent = clamped))
         }
     }
 
     override suspend fun updateCustomBlurOpacityPercent(percent: Int) {
         val clamped = CustomThemeBackdropConfig.clampBlurOpacityPercent(percent)
-        withContext(NonCancellable) {
-            try {
-                dataStore.edit { prefs ->
-                    prefs[KEY_BLUR_OPACITY_PERCENT] = clamped
-                }
-            } catch (_: IOException) {
-                // Preserve in-memory state if disk persistence fails.
-            }
+        editActiveSlot { active ->
+            active.copy(backdrop = active.backdrop.copy(blurOpacityPercent = clamped))
         }
     }
 
@@ -576,33 +555,48 @@ class DataStoreCustomThemeRepository(
     }
 
     override suspend fun applyImportedTheme(payload: SharedThemePayload) {
-        val colors = payload.colors
+        val colors = CustomThemeColors(
+            background = payload.colors.background or OPAQUE_ALPHA_MASK,
+            candidateStripBackground = payload.colors.candidateStripBackground or OPAQUE_ALPHA_MASK,
+            keyColor = payload.colors.keyColor or OPAQUE_ALPHA_MASK,
+            modifierKeyColor = payload.colors.modifierKeyColor or OPAQUE_ALPHA_MASK,
+            keyText = payload.colors.keyText or OPAQUE_ALPHA_MASK,
+            hintText = payload.colors.hintText or OPAQUE_ALPHA_MASK,
+            actionKeyAccent = payload.colors.actionKeyAccent or OPAQUE_ALPHA_MASK,
+            keyPressHighlight = payload.colors.keyPressHighlight or OPAQUE_ALPHA_MASK,
+            keyBorder = payload.colors.keyBorder or OPAQUE_ALPHA_MASK,
+        )
         val cornerRadius = KeyCornerRadius.clampDp(payload.keyCornerRadiusDp)
         val dimPercent = CustomThemeBackdropConfig.clampImageDimPercent(payload.imageDimPercent)
         val blurOpacityPercent =
             CustomThemeBackdropConfig.clampBlurOpacityPercent(payload.blurOpacityPercent)
+        val importedName = CustomThemeSlotsState.sanitizeOptionalSlotName(payload.name)
+        val importedSpacebarText = CustomThemeSlotsState.sanitizeSpacebarText(payload.spacebarText)
         withContext(NonCancellable) {
             try {
                 dataStore.edit { prefs ->
-                    prefs[KEY_BACKGROUND] = colors.background or OPAQUE_ALPHA_MASK
-                    prefs[KEY_CANDIDATE_STRIP_BACKGROUND] =
-                        colors.candidateStripBackground or OPAQUE_ALPHA_MASK
-                    prefs[KEY_KEY_COLOR] = colors.keyColor or OPAQUE_ALPHA_MASK
-                    prefs[KEY_MODIFIER_KEY_COLOR] = colors.modifierKeyColor or OPAQUE_ALPHA_MASK
-                    prefs[KEY_KEY_BORDER] = colors.keyBorder or OPAQUE_ALPHA_MASK
-                    prefs[KEY_KEY_TEXT] = colors.keyText or OPAQUE_ALPHA_MASK
-                    prefs[KEY_HINT_TEXT] = colors.hintText or OPAQUE_ALPHA_MASK
-                    prefs[KEY_ACTION_KEY_ACCENT] = colors.actionKeyAccent or OPAQUE_ALPHA_MASK
-                    prefs[KEY_KEY_PRESS_HIGHLIGHT] = colors.keyPressHighlight or OPAQUE_ALPHA_MASK
-                    prefs.remove(KEY_ACCENT_COLOR)
+                    val current = CustomThemeSlotsCodec.resolveFromPreferences(prefs)
+                    val active = current.activeSlot
+                    val updatedSlot = active.copy(
+                        name = importedName ?: active.name,
+                        colors = colors,
+                        backdrop = active.backdrop.copy(
+                            blurEnabled = payload.blurEnabled,
+                            imageDimPercent = dimPercent,
+                            blurOpacityPercent = blurOpacityPercent,
+                        ),
+                        spacebarText = importedSpacebarText,
+                    )
+                    val updatedSlots = current.slots.map { slot ->
+                        if (slot.id == active.id) updatedSlot else slot
+                    }
+                    prefs[KEY_CUSTOM_SLOTS_JSON] = CustomThemeSlotsCodec.encode(updatedSlots)
+                    prefs[KEY_ACTIVE_SLOT_ID] = active.id
                     prefs[KEY_CORNER_RADIUS_DP] = cornerRadius
                     prefs[KEY_SPACING_PRESET] = payload.keySpacing.name
                     prefs.remove(KEY_BUTTON_SIZE_PRESET)
                     prefs[KEY_DEPTH_ENABLED] = payload.keyDepthEnabled
                     prefs[KEY_SHOW_KEY_BORDERS] = payload.showKeyBorders
-                    prefs[KEY_CUSTOM_BLUR_ENABLED] = payload.blurEnabled
-                    prefs[KEY_BG_DIM_PERCENT] = dimPercent
-                    prefs[KEY_BLUR_OPACITY_PERCENT] = blurOpacityPercent
                 }
             } catch (_: IOException) {
                 // Preserve in-memory state if disk persistence fails.
@@ -610,21 +604,45 @@ class DataStoreCustomThemeRepository(
         }
     }
 
-    private fun keyForSlot(slot: CustomThemeColorSlot): Preferences.Key<Int> =
-        when (slot) {
-            CustomThemeColorSlot.BACKGROUND -> KEY_BACKGROUND
-            CustomThemeColorSlot.CANDIDATE_STRIP_BACKGROUND -> KEY_CANDIDATE_STRIP_BACKGROUND
-            CustomThemeColorSlot.KEY_COLOR -> KEY_KEY_COLOR
-            CustomThemeColorSlot.MODIFIER_KEY_COLOR -> KEY_MODIFIER_KEY_COLOR
-            CustomThemeColorSlot.KEY_BORDER -> KEY_KEY_BORDER
-            CustomThemeColorSlot.KEY_TEXT -> KEY_KEY_TEXT
-            CustomThemeColorSlot.HINT_TEXT -> KEY_HINT_TEXT
-            CustomThemeColorSlot.ACTION_KEY_ACCENT -> KEY_ACTION_KEY_ACCENT
-            CustomThemeColorSlot.KEY_PRESS_HIGHLIGHT -> KEY_KEY_PRESS_HIGHLIGHT
+    private suspend fun editActiveSlot(transform: (CustomThemeSlot) -> CustomThemeSlot) {
+        editSlot(slotId = null, transform = transform)
+    }
+
+    private suspend fun editSlot(
+        slotId: String?,
+        transform: (CustomThemeSlot) -> CustomThemeSlot,
+    ) {
+        editSlotsState { state ->
+            val targetId = slotId ?: state.activeSlot.id
+            if (state.slots.none { it.id == targetId }) return@editSlotsState null
+            val updated = state.slots.map { slot ->
+                if (slot.id == targetId) transform(slot) else slot
+            }
+            state.copy(slots = updated, activeSlotId = state.activeSlot.id)
         }
+    }
+
+    private suspend fun editSlotsState(
+        transform: (CustomThemeSlotsState) -> CustomThemeSlotsState?,
+    ) {
+        withContext(NonCancellable) {
+            try {
+                dataStore.edit { prefs ->
+                    val current = CustomThemeSlotsCodec.resolveFromPreferences(prefs)
+                    val next = transform(current) ?: return@edit
+                    prefs[KEY_CUSTOM_SLOTS_JSON] = CustomThemeSlotsCodec.encode(next.slots)
+                    prefs[KEY_ACTIVE_SLOT_ID] = next.activeSlotId
+                }
+            } catch (_: IOException) {
+                // Preserve in-memory state if disk persistence fails.
+            }
+        }
+    }
 
     companion object {
         private const val OPAQUE_ALPHA_MASK = 0xFF000000.toInt()
+        val KEY_CUSTOM_SLOTS_JSON = stringPreferencesKey("custom_theme_slots_json")
+        val KEY_ACTIVE_SLOT_ID = stringPreferencesKey("custom_theme_active_slot_id")
         val KEY_BACKGROUND = intPreferencesKey("custom_theme_background")
         val KEY_CANDIDATE_STRIP_BACKGROUND =
             intPreferencesKey("custom_theme_candidate_strip_background")

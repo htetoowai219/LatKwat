@@ -98,8 +98,8 @@
     <string name="sound_desc">Play system click sound on key press</string>
     <string name="quick_switch_title">Quick-Switch Languages</string>
     <string name="quick_switch_desc">2-language pair toggled on Globe key tap</string>
-    <string name="quick_switch_first_label">First language</string>
-    <string name="quick_switch_second_label">Second language</string>
+    <string name="quick_switch_select_two_hint">Select 2 languages</string>
+    <string name="quick_switch_deselect_first_hint">Select 2 languages (deselect one first)</string>
 
     <string name="change_keyboard_title">Change keyboard</string>
     <string name="change_keyboard_section_latkwat">LatKwat</string>
@@ -161,6 +161,18 @@
     <string name="color_picker_hue_label">Hue</string>
     <string name="color_picker_swatches_label">Quick Swatches</string>
     <string name="custom_theme_reset">Reset to Default</string>
+    <string name="custom_theme_slot_new">+ New</string>
+    <string name="custom_theme_slot_rename">Rename</string>
+    <string name="custom_theme_slot_delete">Delete</string>
+    <string name="custom_theme_slot_rename_title">Rename Theme</string>
+    <string name="custom_theme_slot_name_label">Theme Name</string>
+    <string name="custom_theme_slot_delete_title">Delete \"%1$s\"?</string>
+    <string name="custom_theme_slot_delete_body">This removes this custom theme slot and its saved background image if unused elsewhere.</string>
+    <string name="custom_theme_spacebar_label">Spacebar Text</string>
+    <string name="custom_theme_spacebar_placeholder">Lat Kwat</string>
+    <string name="custom_theme_spacebar_helper">Shown on the spacebar when this theme is active</string>
+    <string name="custom_theme_spacebar_clear">Clear</string>
+    <string name="custom_theme_char_count">%1$d/%2$d</string>
     <string name="custom_theme_dialog_title">Edit %1$s</string>
     <string name="custom_theme_hex_label">Hex Color (#RRGGBB)</string>
     <string name="custom_theme_hex_error">Enter a valid 6-digit hex color (e.g. #5E81AC)</string>
@@ -195,9 +207,13 @@
     <string name="handwriting_lang_english">English</string>
     <string name="handwriting_lang_burmese">Burmese</string>
     <string name="handwriting_lang_japanese">Japanese</string>
+    <string name="handwriting_lang_korean">Korean</string>
     <string name="handwriting_ja_prereq_title">Activate Japanese first</string>
     <string name="handwriting_ja_prereq_body">Turn on Japanese (and optionally download the Mozc Kanji Pack) in Japanese Settings before downloading the offline Japanese handwriting model (~20 MB).</string>
     <string name="handwriting_ja_prereq_open_settings">Open Japanese Settings</string>
+    <string name="handwriting_ko_prereq_title">Activate Korean first</string>
+    <string name="handwriting_ko_prereq_body">Turn on Korean in Korean Settings before downloading the offline Korean handwriting model (~20 MB).</string>
+    <string name="handwriting_ko_prereq_open_settings">Open Korean Settings</string>
     <string name="handwriting_prompt_title">Download %1$s handwriting pack (~20 MB)?</string>
     <string name="handwriting_prompt_subtitle">Works completely offline after download.</string>
     <string name="handwriting_downloading_progress">Downloading %1$s (~20 MB)… %2$ds</string>
@@ -227,7 +243,6 @@
     <string name="updater_banner_dismiss_cd">Dismiss update notice</string>
     <string name="updater_dialog_title">Update Available</string>
     <string name="updater_dialog_version_delta">%1$s → %2$s</string>
-    <string name="updater_dialog_size">APK size · %1$s</string>
     <string name="updater_dialog_notes_label">Release Notes</string>
     <string name="updater_dialog_notes_empty">Bug fixes and improvements.</string>
     <string name="updater_dialog_download_action">Download &amp; Install</string>

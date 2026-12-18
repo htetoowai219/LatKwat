@@ -130,6 +130,7 @@ class LatKwatImeService : InputMethodService() {
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var cachedCustomColors: CustomThemeColors = CustomThemeColors.Default
     private var cachedBackdropConfig: CustomThemeBackdropConfig = CustomThemeBackdropConfig.Default
+    private var cachedCustomSpacebarText: String = ""
     private var cachedKeyFontSizePercent: Int = KeyFontSize.DEFAULT_PERCENT
     private var cachedKeySpacingPreset: KeySpacingPreset = KeySpacingPreset.NORMAL
     private var cachedKeyCornerRadiusDp: Int = KeyCornerRadius.DEFAULT_DP
@@ -693,6 +694,14 @@ class LatKwatImeService : InputMethodService() {
             customThemeRepository.customBackdropConfigFlow.collect { backdrop ->
                 cachedBackdropConfig = backdrop
                 reloadCustomBackgroundBitmapIfNeeded(backdrop)
+                if (preferences.themeMode == ThemeMode.CUSTOM) {
+                    renderKeyboard()
+                }
+            }
+        }
+        serviceScope.launch {
+            customThemeRepository.customSpacebarTextFlow.collect { spacebarText ->
+                cachedCustomSpacebarText = spacebarText
                 if (preferences.themeMode == ThemeMode.CUSTOM) {
                     renderKeyboard()
                 }
@@ -1549,6 +1558,7 @@ class LatKwatImeService : InputMethodService() {
             bottomPaddingDp = preferences.keyboardBottomPaddingDp,
             backdropConfig = cachedBackdropConfig,
             backgroundBitmap = activeBitmap,
+            customSpacebarText = if (effectiveThemeMode == ThemeMode.CUSTOM) cachedCustomSpacebarText else "",
             handwritingLanguage = hwLang,
             handwritingModelStatus = handwritingModelManager.getCachedStatus(hwLang),
         )

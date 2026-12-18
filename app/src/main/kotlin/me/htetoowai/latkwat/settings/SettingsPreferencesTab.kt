@@ -19,6 +19,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
@@ -322,6 +323,9 @@ private fun QuickSwitchSettingRow(
         ?: pair.firstEngineId
     val secondTitle = enabledLanguages.firstOrNull { it.engineId == pair.secondEngineId }?.displayName
         ?: pair.secondEngineId
+    var selectionState by remember(pair, expanded) {
+        mutableStateOf(QuickSwitchSelectionState.fromPair(pair))
+    }
 
     Column(modifier = Modifier.fillMaxWidth()) {
         Row(
@@ -377,64 +381,51 @@ private fun QuickSwitchSettingRow(
                         .fillMaxWidth()
                         .background(MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.5f))
                         .padding(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    QuickSwitchSlotRow(
-                        slotLabel = stringResource(R.string.quick_switch_first_label),
-                        selectedEngineId = pair.firstEngineId,
-                        enabledLanguages = enabledLanguages,
-                        onSelectEngine = { chosenId ->
-                            val nextSecond = if (chosenId == pair.secondEngineId) {
-                                pair.firstEngineId
-                            } else {
-                                pair.secondEngineId
+                    enabledLanguages.chunked(2).forEach { rowLanguages ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            rowLanguages.forEach { option ->
+                                OptionChipSurface(
+                                    label = option.displayName,
+                                    selected = selectionState.isSelected(option.engineId),
+                                    showCheckWhenSelected = true,
+                                    onClick = {
+                                        val result = selectionState.toggle(option.engineId)
+                                        selectionState = result.state
+                                        result.committedPair?.let { committed ->
+                                            onQuickSwitchPairChanged(
+                                                committed.firstEngineId,
+                                                committed.secondEngineId,
+                                            )
+                                        }
+                                    },
+                                    modifier = Modifier.weight(1f),
+                                )
                             }
-                            onQuickSwitchPairChanged(chosenId, nextSecond)
-                        },
-                    )
-                    QuickSwitchSlotRow(
-                        slotLabel = stringResource(R.string.quick_switch_second_label),
-                        selectedEngineId = pair.secondEngineId,
-                        enabledLanguages = enabledLanguages,
-                        onSelectEngine = { chosenId ->
-                            val nextFirst = if (chosenId == pair.firstEngineId) {
-                                pair.secondEngineId
-                            } else {
-                                pair.firstEngineId
+                            if (rowLanguages.size == 1) {
+                                Spacer(modifier = Modifier.weight(1f))
                             }
-                            onQuickSwitchPairChanged(nextFirst, chosenId)
-                        },
-                    )
-                }
-            }
-        }
-    }
-}
+                        }
+                    }
 
-@Composable
-private fun QuickSwitchSlotRow(
-    slotLabel: String,
-    selectedEngineId: String,
-    enabledLanguages: List<SwitchableLanguageOption>,
-    onSelectEngine: (String) -> Unit,
-) {
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(
-            text = slotLabel,
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            enabledLanguages.forEach { option ->
-                OptionChipSurface(
-                    label = option.displayName,
-                    selected = option.engineId == selectedEngineId,
-                    onClick = { onSelectEngine(option.engineId) },
-                    modifier = Modifier.weight(1f),
-                )
+                    val hintRes = when {
+                        selectionState.blockedThirdAttempt -> R.string.quick_switch_deselect_first_hint
+                        selectionState.selectedIds.size < 2 -> R.string.quick_switch_select_two_hint
+                        else -> null
+                    }
+                    if (hintRes != null) {
+                        Text(
+                            text = stringResource(hintRes),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.padding(top = 2.dp),
+                        )
+                    }
+                }
             }
         }
     }
@@ -446,6 +437,7 @@ private fun OptionChipSurface(
     selected: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    showCheckWhenSelected: Boolean = false,
 ) {
     Surface(
         onClick = onClick,
@@ -472,13 +464,29 @@ private fun OptionChipSurface(
             },
         ),
     ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelMedium,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-        )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            if (selected && showCheckWhenSelected) {
+                Icon(
+                    imageVector = Icons.Default.Check,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(16.dp),
+                )
+            }
+        }
     }
 }
 

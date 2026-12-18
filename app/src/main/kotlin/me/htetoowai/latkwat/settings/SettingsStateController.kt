@@ -23,6 +23,8 @@ import me.htetoowai.latkwat.prefs.CustomThemeBackdropConfig
 import me.htetoowai.latkwat.prefs.CustomThemeColorSlot
 import me.htetoowai.latkwat.prefs.CustomThemeColors
 import me.htetoowai.latkwat.prefs.CustomThemeRepository
+import me.htetoowai.latkwat.prefs.CustomThemeSlot
+import me.htetoowai.latkwat.prefs.CustomThemeSlotsState
 import me.htetoowai.latkwat.prefs.HandwritingAutoShiftDelay
 import me.htetoowai.latkwat.prefs.ImePreferences
 import me.htetoowai.latkwat.prefs.KeyCornerRadius
@@ -54,8 +56,10 @@ data class SettingsUiState(
     val keyCornerRadiusDp: Int = KeyCornerRadius.DEFAULT_DP,
     val keyDepthEnabled: Boolean = false,
     val showKeyBorders: Boolean = true,
+    val customThemeSlots: CustomThemeSlotsState = CustomThemeSlotsState.Default,
     val customThemeColors: CustomThemeColors = CustomThemeColors.Default,
     val customBackdropConfig: CustomThemeBackdropConfig = CustomThemeBackdropConfig.Default,
+    val customSpacebarText: String = "",
     val quickSwitchPair: QuickSwitchPair = QuickSwitchPair(),
     val japaneseEnabled: Boolean = false,
     val japaneseLayoutId: String = ImePreferences.DEFAULT_JAPANESE_LAYOUT_ID,
@@ -131,8 +135,7 @@ class SettingsStateController(
     private val listener: (String) -> Unit = { key ->
         if (key != SharedPreferencesImePreferences.KEY_ACTIVE_ENGINE_ID) {
             uiState = readSnapshot(
-                customColors = uiState.customThemeColors,
-                customBackdropConfig = uiState.customBackdropConfig,
+                customThemeSlots = uiState.customThemeSlots,
                 keyFontSizePercent = uiState.keyFontSizePercent,
                 keySpacingPreset = uiState.keySpacingPreset,
                 keyCornerRadiusDp = uiState.keyCornerRadiusDp,
@@ -147,13 +150,8 @@ class SettingsStateController(
         preferences.registerListener(listener)
         if (customThemeRepository != null && scope != null) {
             scope.launch {
-                customThemeRepository.customColorsFlow.collect { colors ->
-                    uiState = uiState.copy(customThemeColors = colors)
-                }
-            }
-            scope.launch {
-                customThemeRepository.customBackdropConfigFlow.collect { backdrop ->
-                    uiState = uiState.copy(customBackdropConfig = backdrop)
+                customThemeRepository.customThemeSlotsFlow.collect { slotsState ->
+                    applySlotsState(slotsState)
                 }
             }
             scope.launch {
@@ -198,8 +196,7 @@ class SettingsStateController(
 
     private fun refreshPrefsSnapshot() {
         uiState = readSnapshot(
-            customColors = uiState.customThemeColors,
-            customBackdropConfig = uiState.customBackdropConfig,
+            customThemeSlots = uiState.customThemeSlots,
             keyFontSizePercent = uiState.keyFontSizePercent,
             keySpacingPreset = uiState.keySpacingPreset,
             keyCornerRadiusDp = uiState.keyCornerRadiusDp,
@@ -207,6 +204,25 @@ class SettingsStateController(
             showKeyBorders = uiState.showKeyBorders,
             quickSwitchPair = rawQuickSwitchPair,
         )
+    }
+
+    private fun applySlotsState(nextSlots: CustomThemeSlotsState) {
+        val active = nextSlots.activeSlot
+        uiState = uiState.copy(
+            customThemeSlots = nextSlots,
+            customThemeColors = active.colors,
+            customBackdropConfig = active.backdrop,
+            customSpacebarText = active.spacebarText,
+        )
+    }
+
+    private fun updateActiveSlotLocally(transform: (CustomThemeSlot) -> CustomThemeSlot) {
+        val current = uiState.customThemeSlots
+        val active = current.activeSlot
+        val updated = current.slots.map { slot ->
+            if (slot.id == active.id) transform(slot) else slot
+        }
+        applySlotsState(current.copy(slots = updated, activeSlotId = active.id))
     }
 
     fun setBurmeseTypingStyle(style: BurmeseTypingStyle) {
@@ -342,12 +358,12 @@ class SettingsStateController(
 
     /**
      * Imports a custom background image on [ioDispatcher], persists the new path via [customThemeRepository]
-     * first, and only cleans up old images once DataStore persistence succeeds. Runs under [NonCancellable]
-     * so Activity rotation mid-import cannot orphan files or point DataStore at a deleted image.
+     * first, and only cleans up unreferenced images once DataStore persistence succeeds. Runs under
+     * [NonCancellable] so Activity rotation mid-import cannot orphan files or point DataStore at a deleted image.
      */
     fun importCustomBackgroundImage(
         importTask: () -> String?,
-        cleanupOtherImages: (keepPath: String?) -> Unit,
+        cleanupOtherImages: (keepPaths: Set<String>) -> Unit,
         deleteImageFile: (String?) -> Unit,
         ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
         onSucceeded: () -> Unit = {},
@@ -364,15 +380,16 @@ class SettingsStateController(
                 onFailed()
                 return
             }
-            val resetColors = uiState.customThemeColors.withImageBackdropDefaults()
-            uiState = uiState.copy(
-                customThemeColors = resetColors,
-                customBackdropConfig = uiState.customBackdropConfig.copy(
-                    imagePath = importedPath,
-                    imageDimPercent = CustomThemeBackdropConfig.DEFAULT_IMAGE_DIM_PERCENT,
-                ),
-            )
-            cleanupOtherImages(importedPath)
+            updateActiveSlotLocally { active ->
+                active.copy(
+                    colors = active.colors.withImageBackdropDefaults(),
+                    backdrop = active.backdrop.copy(
+                        imagePath = importedPath,
+                        imageDimPercent = CustomThemeBackdropConfig.DEFAULT_IMAGE_DIM_PERCENT,
+                    ),
+                )
+            }
+            cleanupOtherImages(uiState.customThemeSlots.allImagePaths)
             onSucceeded()
             return
         }
@@ -401,42 +418,49 @@ class SettingsStateController(
                         }
                     }
 
-                    val resetColors = uiState.customThemeColors.withImageBackdropDefaults()
-                    uiState = uiState.copy(
-                        customThemeColors = resetColors,
-                        customBackdropConfig = uiState.customBackdropConfig.copy(
-                            imagePath = importedPath,
-                            imageDimPercent = CustomThemeBackdropConfig.DEFAULT_IMAGE_DIM_PERCENT,
-                        ),
-                    )
-                    withContext(ioDispatcher) { cleanupOtherImages(importedPath) }
+                    updateActiveSlotLocally { active ->
+                        active.copy(
+                            colors = active.colors.withImageBackdropDefaults(),
+                            backdrop = active.backdrop.copy(
+                                imagePath = importedPath,
+                                imageDimPercent = CustomThemeBackdropConfig.DEFAULT_IMAGE_DIM_PERCENT,
+                            ),
+                        )
+                    }
+                    val keepPaths = uiState.customThemeSlots.allImagePaths + importedPath
+                    withContext(ioDispatcher) { cleanupOtherImages(keepPaths) }
                     onSucceeded()
                 }
             }
         }
     }
 
-    /** Clears the active custom background image in DataStore before deleting the old file on disk. */
+    /** Clears the active slot's custom background image in DataStore before deleting the old file if unreferenced. */
     fun clearCustomBackgroundImage(
         deleteImageFile: (String?) -> Unit = {},
         ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
     ) {
+        val activeSlotId = uiState.customThemeSlots.activeSlot.id
         val existingPath = uiState.customBackdropConfig.imagePath
-        uiState = uiState.copy(
-            customBackdropConfig = uiState.customBackdropConfig.copy(imagePath = null),
-        )
+        updateActiveSlotLocally { active ->
+            active.copy(backdrop = active.backdrop.copy(imagePath = null))
+        }
+        val stillReferenced = existingPath != null &&
+            uiState.customThemeSlots.slots.any { it.id != activeSlotId && it.backdrop.imagePath == existingPath }
         val repo = customThemeRepository
         val activeScope = scope
         if (repo == null || activeScope == null) {
-            deleteImageFile(existingPath)
+            if (!stillReferenced) deleteImageFile(existingPath)
             return
         }
         activeScope.launch {
             withContext(NonCancellable) {
                 imageMutationMutex.withLock {
                     try {
-                        repo.updateBackdropImagePath(null)
-                        withContext(ioDispatcher) { deleteImageFile(existingPath) }
+                        repo.updateBackdropImagePath(imagePath = null, slotId = activeSlotId)
+                        if (!stillReferenced) {
+                            withContext(ioDispatcher) { deleteImageFile(existingPath) }
+                        }
                     } catch (_: IOException) {
                         // Keep on-disk file intact if DataStore failed to persist null.
                     }
@@ -447,33 +471,119 @@ class SettingsStateController(
 
     fun setCustomBackdropImagePath(imagePath: String?) {
         val normalized = imagePath?.trim()?.ifEmpty { null }
-        uiState = uiState.copy(
-            customBackdropConfig = uiState.customBackdropConfig.copy(imagePath = normalized),
-        )
+        updateActiveSlotLocally { active ->
+            active.copy(backdrop = active.backdrop.copy(imagePath = normalized))
+        }
         persistRepo { updateBackdropImagePath(normalized) }
     }
 
     fun setCustomBlurEnabled(enabled: Boolean) {
-        uiState = uiState.copy(
-            customBackdropConfig = uiState.customBackdropConfig.copy(blurEnabled = enabled),
-        )
+        updateActiveSlotLocally { active ->
+            active.copy(backdrop = active.backdrop.copy(blurEnabled = enabled))
+        }
         persistRepo { updateCustomBlurEnabled(enabled) }
     }
 
     fun setCustomImageDimPercent(percent: Int) {
         val clamped = CustomThemeBackdropConfig.clampImageDimPercent(percent)
-        uiState = uiState.copy(
-            customBackdropConfig = uiState.customBackdropConfig.copy(imageDimPercent = clamped),
-        )
+        updateActiveSlotLocally { active ->
+            active.copy(backdrop = active.backdrop.copy(imageDimPercent = clamped))
+        }
         persistRepo { updateCustomImageDimPercent(clamped) }
     }
 
     fun setCustomBlurOpacityPercent(percent: Int) {
         val clamped = CustomThemeBackdropConfig.clampBlurOpacityPercent(percent)
-        uiState = uiState.copy(
-            customBackdropConfig = uiState.customBackdropConfig.copy(blurOpacityPercent = clamped),
-        )
+        updateActiveSlotLocally { active ->
+            active.copy(backdrop = active.backdrop.copy(blurOpacityPercent = clamped))
+        }
         persistRepo { updateCustomBlurOpacityPercent(clamped) }
+    }
+
+    fun selectCustomThemeSlot(slotId: String) {
+        val current = uiState.customThemeSlots
+        if (current.slots.none { it.id == slotId }) return
+        applySlotsState(current.copy(activeSlotId = slotId))
+        persistRepo { selectSlot(slotId) }
+    }
+
+    fun createCustomThemeSlot() {
+        val current = uiState.customThemeSlots
+        if (!current.canAddSlot) return
+        val newSlot = CustomThemeSlot(
+            id = CustomThemeSlotsState.nextSlotId(current.slots),
+            name = CustomThemeSlotsState.nextDefaultSlotName(current.slots),
+        )
+        applySlotsState(
+            CustomThemeSlotsState(
+                slots = current.slots + newSlot,
+                activeSlotId = newSlot.id,
+            ),
+        )
+        persistRepo { createSlot() }
+    }
+
+    fun renameCustomThemeSlot(slotId: String, name: String) {
+        val current = uiState.customThemeSlots
+        val index = current.slots.indexOfFirst { it.id == slotId }
+        if (index < 0) return
+        val sanitized = CustomThemeSlotsState.sanitizeSlotName(name, fallback = "Custom ${index + 1}")
+        val updated = current.slots.toMutableList().apply {
+            this[index] = this[index].copy(name = sanitized)
+        }
+        applySlotsState(current.copy(slots = updated))
+        persistRepo { renameSlot(slotId, sanitized) }
+    }
+
+    fun deleteCustomThemeSlot(
+        slotId: String,
+        deleteImageFile: (String?) -> Unit = {},
+        ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    ) {
+        val current = uiState.customThemeSlots
+        if (!current.canDeleteSlot) return
+        val index = current.slots.indexOfFirst { it.id == slotId }
+        if (index < 0) return
+        val removedSlot = current.slots[index]
+        val remaining = current.slots.filterNot { it.id == slotId }
+        val nextActiveId = if (current.activeSlotId == slotId) {
+            remaining[index.coerceAtMost(remaining.lastIndex)].id
+        } else {
+            current.activeSlotId
+        }
+        applySlotsState(CustomThemeSlotsState(slots = remaining, activeSlotId = nextActiveId))
+
+        val removedPath = removedSlot.backdrop.imagePath
+        val stillReferenced = removedPath != null &&
+            remaining.any { it.backdrop.imagePath == removedPath }
+        val repo = customThemeRepository
+        val activeScope = scope
+        if (repo == null || activeScope == null) {
+            if (!stillReferenced) deleteImageFile(removedPath)
+            return
+        }
+        activeScope.launch {
+            withContext(NonCancellable) {
+                imageMutationMutex.withLock {
+                    try {
+                        repo.deleteSlot(slotId)
+                        if (!stillReferenced) {
+                            withContext(ioDispatcher) { deleteImageFile(removedPath) }
+                        }
+                    } catch (_: IOException) {
+                        // Preserve on-disk file if DataStore delete failed.
+                    }
+                }
+            }
+        }
+    }
+
+    fun setCustomSpacebarText(text: String) {
+        val sanitized = CustomThemeSlotsState.sanitizeSpacebarText(text)
+        updateActiveSlotLocally { active ->
+            active.copy(spacebarText = sanitized)
+        }
+        persistRepo { updateSpacebarText(sanitized) }
     }
 
     /** Restores sizing defaults (`Normal` height, `Normal` spacing, `6dp` corner radius, `100%` font, `0dp` bottom padding) and `70%` Frosted opacity when active. */
@@ -505,6 +615,8 @@ class SettingsStateController(
             blurEnabled = state.customBackdropConfig.blurEnabled,
             imageDimPercent = state.customBackdropConfig.imageDimPercent,
             blurOpacityPercent = state.customBackdropConfig.blurOpacityPercent,
+            name = state.customThemeSlots.activeSlot.name,
+            spacebarText = state.customSpacebarText,
         )
     }
 
@@ -513,50 +625,68 @@ class SettingsStateController(
         val normalizedDim = CustomThemeBackdropConfig.clampImageDimPercent(payload.imageDimPercent)
         val normalizedBlurOpacity =
             CustomThemeBackdropConfig.clampBlurOpacityPercent(payload.blurOpacityPercent)
+        val importedName = CustomThemeSlotsState.sanitizeOptionalSlotName(payload.name)
+        val importedSpacebarText = CustomThemeSlotsState.sanitizeSpacebarText(payload.spacebarText)
         preferences.themeMode = ThemeMode.CUSTOM
+        updateActiveSlotLocally { active ->
+            active.copy(
+                name = importedName ?: active.name,
+                colors = payload.colors,
+                backdrop = active.backdrop.copy(
+                    blurEnabled = payload.blurEnabled,
+                    imageDimPercent = normalizedDim,
+                    blurOpacityPercent = normalizedBlurOpacity,
+                ),
+                spacebarText = importedSpacebarText,
+            )
+        }
         uiState = uiState.copy(
             themeMode = ThemeMode.CUSTOM,
-            customThemeColors = payload.colors,
             keyCornerRadiusDp = cornerRadius,
             keySpacingPreset = payload.keySpacing,
             keyDepthEnabled = payload.keyDepthEnabled,
             showKeyBorders = payload.showKeyBorders,
-            customBackdropConfig = uiState.customBackdropConfig.copy(
-                blurEnabled = payload.blurEnabled,
-                imageDimPercent = normalizedDim,
-                blurOpacityPercent = normalizedBlurOpacity,
-            ),
         )
         persistRepo { applyImportedTheme(payload) }
         refreshPrefsSnapshot()
     }
 
     fun updateCustomColor(slot: CustomThemeColorSlot, argb: Int) {
-        val nextColors = uiState.customThemeColors.withColor(slot, argb)
-        uiState = uiState.copy(customThemeColors = nextColors)
+        updateActiveSlotLocally { active ->
+            active.copy(colors = active.colors.withColor(slot, argb))
+        }
         persistRepo { updateColor(slot, argb) }
     }
 
     fun resetCustomTheme(
-        clearAllImages: () -> Unit = {},
+        deleteImageFile: (String?) -> Unit = {},
         ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
     ) {
-        uiState = uiState.copy(
-            customThemeColors = CustomThemeColors.Default,
-            customBackdropConfig = CustomThemeBackdropConfig.Default,
-        )
+        val activeSlotId = uiState.customThemeSlots.activeSlot.id
+        val existingPath = uiState.customBackdropConfig.imagePath
+        updateActiveSlotLocally { active ->
+            active.copy(
+                colors = CustomThemeColors.Default,
+                backdrop = CustomThemeBackdropConfig.Default,
+                spacebarText = "",
+            )
+        }
+        val stillReferenced = existingPath != null &&
+            uiState.customThemeSlots.slots.any { it.id != activeSlotId && it.backdrop.imagePath == existingPath }
         val repo = customThemeRepository
         val activeScope = scope
         if (repo == null || activeScope == null) {
-            clearAllImages()
+            if (!stillReferenced) deleteImageFile(existingPath)
             return
         }
         activeScope.launch {
             withContext(NonCancellable) {
                 imageMutationMutex.withLock {
                     try {
-                        repo.resetToDefault()
-                        withContext(ioDispatcher) { clearAllImages() }
+                        repo.resetToDefault(slotId = activeSlotId)
+                        if (!stillReferenced) {
+                            withContext(ioDispatcher) { deleteImageFile(existingPath) }
+                        }
                     } catch (_: IOException) {
                         // Preserve on-disk files if DataStore reset failed.
                     }
@@ -608,8 +738,7 @@ class SettingsStateController(
     }
 
     private fun readSnapshot(
-        customColors: CustomThemeColors = CustomThemeColors.Default,
-        customBackdropConfig: CustomThemeBackdropConfig = CustomThemeBackdropConfig.Default,
+        customThemeSlots: CustomThemeSlotsState = CustomThemeSlotsState.Default,
         keyFontSizePercent: Int = KeyFontSize.DEFAULT_PERCENT,
         keySpacingPreset: KeySpacingPreset = KeySpacingPreset.NORMAL,
         keyCornerRadiusDp: Int = KeyCornerRadius.DEFAULT_DP,
@@ -627,6 +756,7 @@ class SettingsStateController(
             pair = quickSwitchPair,
             enabledEngineIds = enabled.map { it.engineId },
         )
+        val activeSlot = customThemeSlots.activeSlot
         return SettingsUiState(
             burmeseTypingStyle = preferences.burmeseTypingStyle,
             doubleTapEnabled = preferences.doubleTapEnabled,
@@ -651,8 +781,10 @@ class SettingsStateController(
             keyCornerRadiusDp = KeyCornerRadius.clampDp(keyCornerRadiusDp),
             keyDepthEnabled = keyDepthEnabled,
             showKeyBorders = showKeyBorders,
-            customThemeColors = customColors,
-            customBackdropConfig = customBackdropConfig,
+            customThemeSlots = customThemeSlots,
+            customThemeColors = activeSlot.colors,
+            customBackdropConfig = activeSlot.backdrop,
+            customSpacebarText = activeSlot.spacebarText,
             quickSwitchPair = normalizedPair,
             japaneseEnabled = japaneseEnabled,
             japaneseLayoutId = ImePreferences.normalizeJapaneseLayoutId(preferences.japaneseLayoutId),

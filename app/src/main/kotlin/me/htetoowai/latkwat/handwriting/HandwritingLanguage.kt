@@ -28,6 +28,12 @@ enum class HandwritingLanguage(
         displayNameRes = R.string.handwriting_lang_japanese,
         shortLabel = "日本語",
     ),
+    KOREAN(
+        engineId = "ko",
+        bcp47Tag = "ko",
+        displayNameRes = R.string.handwriting_lang_korean,
+        shortLabel = "한국어",
+    ),
     ;
 
     companion object {

@@ -152,6 +152,11 @@ fun SettingsScreen(
     onKeyDepthEnabledChanged: (Boolean) -> Unit = {},
     onResetLayoutAndSizing: () -> Unit = {},
     onShowKeyBordersChanged: (Boolean) -> Unit = {},
+    onSelectCustomThemeSlot: (String) -> Unit = {},
+    onCreateCustomThemeSlot: () -> Unit = {},
+    onRenameCustomThemeSlot: (String, String) -> Unit = { _, _ -> },
+    onDeleteCustomThemeSlot: (String) -> Unit = {},
+    onCustomSpacebarTextChanged: (String) -> Unit = {},
     onUpdateCustomColor: (CustomThemeColorSlot, Int) -> Unit = { _, _ -> },
     onImportCustomBackgroundImage: (
         Uri,
@@ -496,6 +501,11 @@ fun SettingsScreen(
                         onResetLayoutAndSizing = onResetLayoutAndSizing,
                         onShowKeyBordersChanged = onShowKeyBordersChanged,
                         onThemeModeSelected = onThemeModeSelected,
+                        onSelectCustomThemeSlot = onSelectCustomThemeSlot,
+                        onCreateCustomThemeSlot = onCreateCustomThemeSlot,
+                        onRenameCustomThemeSlot = onRenameCustomThemeSlot,
+                        onDeleteCustomThemeSlot = onDeleteCustomThemeSlot,
+                        onCustomSpacebarTextChanged = onCustomSpacebarTextChanged,
                         onUpdateCustomColor = onUpdateCustomColor,
                         onPickCustomBackgroundImage = {
                             customBgPicker.launch(

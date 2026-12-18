@@ -253,6 +253,7 @@ class HandwritingModelManagerTest {
             downloaded.add(HandwritingLanguage.ENGLISH)
             downloaded.add(HandwritingLanguage.BURMESE)
             downloaded.add(HandwritingLanguage.JAPANESE)
+            downloaded.add(HandwritingLanguage.KOREAN)
         }
         val manager = DefaultHandwritingModelManager(
             gateway = gateway,
@@ -261,6 +262,7 @@ class HandwritingModelManagerTest {
                     HandwritingLanguage.ENGLISH -> 22_000_000L
                     HandwritingLanguage.BURMESE -> null
                     HandwritingLanguage.JAPANESE -> 18_500_000L
+                    HandwritingLanguage.KOREAN -> 19_200_000L
                 }
             },
         )
@@ -268,6 +270,7 @@ class HandwritingModelManagerTest {
         manager.checkStatus(HandwritingLanguage.ENGLISH)
         manager.checkStatus(HandwritingLanguage.BURMESE)
         manager.checkStatus(HandwritingLanguage.JAPANESE)
+        manager.checkStatus(HandwritingLanguage.KOREAN)
 
         assertEquals(
             HandwritingModelStatus.Installed(sizeBytes = 22_000_000L),
@@ -280,6 +283,10 @@ class HandwritingModelManagerTest {
         assertEquals(
             HandwritingModelStatus.Installed(sizeBytes = 18_500_000L),
             manager.getCachedStatus(HandwritingLanguage.JAPANESE),
+        )
+        assertEquals(
+            HandwritingModelStatus.Installed(sizeBytes = 19_200_000L),
+            manager.getCachedStatus(HandwritingLanguage.KOREAN),
         )
     }
 

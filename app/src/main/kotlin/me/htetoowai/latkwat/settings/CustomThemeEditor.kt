@@ -29,6 +29,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -59,9 +60,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.math.roundToInt
 import me.htetoowai.latkwat.R
+import me.htetoowai.latkwat.core.SymbolKeymaps
 import me.htetoowai.latkwat.prefs.CustomThemeBackdropConfig
 import me.htetoowai.latkwat.prefs.CustomThemeColorSlot
 import me.htetoowai.latkwat.prefs.CustomThemeColors
+import me.htetoowai.latkwat.prefs.CustomThemeSlotsState
 import me.htetoowai.latkwat.prefs.HexColorCodec
 import me.htetoowai.latkwat.prefs.KeyFontSize
 import me.htetoowai.latkwat.prefs.KeySpacingPreset
@@ -89,13 +92,20 @@ private fun slotLabelRes(slot: CustomThemeColorSlot): Int =
         CustomThemeColorSlot.KEY_PRESS_HIGHLIGHT -> R.string.custom_theme_slot_key_press_highlight
     }
 
-/** Inline custom theme editor exposing the 9 color slots, background image picker, blur toggle, and reset button. */
+/** Inline custom theme editor exposing multi-slot selector, spacebar text, 9 color slots, background image picker, blur toggle, sharing, and reset button. */
 @Composable
 fun CustomThemeEditor(
+    slotsState: CustomThemeSlotsState = CustomThemeSlotsState.Default,
     colors: CustomThemeColors,
     backdropConfig: CustomThemeBackdropConfig = CustomThemeBackdropConfig.Default,
+    spacebarText: String = "",
     frostedSupported: Boolean = false,
     isCrossWindowBlurEnabled: Boolean = false,
+    onSelectSlot: (String) -> Unit = {},
+    onCreateSlot: () -> Unit = {},
+    onRenameSlot: (String, String) -> Unit = { _, _ -> },
+    onDeleteSlot: (String) -> Unit = {},
+    onSpacebarTextChanged: (String) -> Unit = {},
     onUpdateColor: (CustomThemeColorSlot, Int) -> Unit,
     onPickBackgroundImage: () -> Unit = {},
     onClearBackgroundImage: () -> Unit = {},
@@ -111,9 +121,19 @@ fun CustomThemeEditor(
     onImportThemeJson: () -> Unit = {},
     onResetCustomTheme: () -> Unit,
 ) {
+    val activeSlot = slotsState.activeSlot
     var editingSlot by rememberSaveable { mutableStateOf<CustomThemeColorSlot?>(null) }
     var showImportCodeDialog by rememberSaveable { mutableStateOf(false) }
     var importCodePrefill by rememberSaveable { mutableStateOf<String?>(null) }
+    var showRenameDialog by rememberSaveable { mutableStateOf(false) }
+    var showDeleteDialog by rememberSaveable { mutableStateOf(false) }
+    var spacebarDraft by remember(activeSlot.id) { mutableStateOf(spacebarText) }
+
+    LaunchedEffect(activeSlot.id, spacebarText) {
+        if (CustomThemeSlotsState.sanitizeSpacebarText(spacebarDraft) != spacebarText) {
+            spacebarDraft = spacebarText
+        }
+    }
 
     Column(
         modifier = Modifier
@@ -121,10 +141,182 @@ fun CustomThemeEditor(
             .padding(vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Text(
-            text = stringResource(R.string.custom_theme_title),
-            style = MaterialTheme.typography.titleSmall,
-            color = MaterialTheme.colorScheme.onSurface,
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text(
+                text = stringResource(R.string.custom_theme_title),
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                TextButton(
+                    onClick = { showRenameDialog = true },
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                    modifier = Modifier.height(30.dp),
+                ) {
+                    Text(
+                        text = stringResource(R.string.custom_theme_slot_rename),
+                        style = MaterialTheme.typography.labelMedium,
+                    )
+                }
+                if (slotsState.canDeleteSlot) {
+                    TextButton(
+                        onClick = { showDeleteDialog = true },
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                        modifier = Modifier.height(30.dp),
+                    ) {
+                        Text(
+                            text = stringResource(R.string.custom_theme_slot_delete),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    }
+                }
+            }
+        }
+
+        // Compact 1..3 Custom Theme Slot selector strip
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            slotsState.slots.forEach { slot ->
+                val isSelected = slot.id == activeSlot.id
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = if (isSelected) {
+                        MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.65f)
+                    } else {
+                        MaterialTheme.colorScheme.surface
+                    },
+                    border = BorderStroke(
+                        width = if (isSelected) 1.5.dp else 1.dp,
+                        color = if (isSelected) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)
+                        },
+                    ),
+                    shadowElevation = 0.dp,
+                    tonalElevation = 0.dp,
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(10.dp))
+                        .clickable { onSelectSlot(slot.id) },
+                ) {
+                    Text(
+                        text = slot.name,
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                        color = if (isSelected) {
+                            MaterialTheme.colorScheme.onSecondaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                    )
+                }
+            }
+            if (slotsState.canAddSlot) {
+                OutlinedButton(
+                    onClick = onCreateSlot,
+                    shape = RoundedCornerShape(10.dp),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                    modifier = Modifier.height(34.dp),
+                ) {
+                    Text(
+                        text = stringResource(R.string.custom_theme_slot_new),
+                        style = MaterialTheme.typography.labelMedium,
+                        maxLines = 1,
+                    )
+                }
+            }
+        }
+
+        // Per-slot Spacebar Text input
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            OutlinedTextField(
+                value = spacebarDraft,
+                onValueChange = { raw ->
+                    val singleLine = CustomThemeSlotsState.truncateSingleLine(
+                        raw = raw,
+                        maxLength = CustomThemeSlotsState.MAX_SPACEBAR_TEXT_LENGTH,
+                    )
+                    spacebarDraft = singleLine
+                    onSpacebarTextChanged(CustomThemeSlotsState.sanitizeSpacebarText(singleLine))
+                },
+                singleLine = true,
+                label = { Text(text = stringResource(R.string.custom_theme_spacebar_label)) },
+                placeholder = { Text(text = stringResource(R.string.custom_theme_spacebar_placeholder)) },
+                trailingIcon = if (spacebarDraft.isNotEmpty()) {
+                    {
+                        TextButton(
+                            onClick = {
+                                spacebarDraft = ""
+                                onSpacebarTextChanged("")
+                            },
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                        ) {
+                            Text(
+                                text = stringResource(R.string.custom_theme_spacebar_clear),
+                                style = MaterialTheme.typography.labelMedium,
+                            )
+                        }
+                    }
+                } else {
+                    null
+                },
+                supportingText = {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text(
+                            text = stringResource(R.string.custom_theme_spacebar_helper),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier
+                                .weight(1f)
+                                .padding(end = 8.dp),
+                        )
+                        Text(
+                            text = stringResource(
+                                R.string.custom_theme_char_count,
+                                spacebarDraft.length,
+                                CustomThemeSlotsState.MAX_SPACEBAR_TEXT_LENGTH,
+                            ),
+                            style = LatKwatMonoSmall,
+                        )
+                    }
+                },
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+
+        HorizontalDivider(
+            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
             modifier = Modifier.padding(horizontal = 16.dp),
         )
 
@@ -385,6 +577,116 @@ fun CustomThemeEditor(
             },
         )
     }
+
+    if (showRenameDialog) {
+        RenameCustomThemeSlotDialog(
+            initialName = activeSlot.name,
+            onDismiss = { showRenameDialog = false },
+            onConfirm = { newName ->
+                onRenameSlot(activeSlot.id, newName)
+                showRenameDialog = false
+            },
+        )
+    }
+
+    if (showDeleteDialog && slotsState.canDeleteSlot) {
+        AlertDialog(
+            onDismissRequest = { showDeleteDialog = false },
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            tonalElevation = 0.dp,
+            title = {
+                Text(
+                    text = stringResource(R.string.custom_theme_slot_delete_title, activeSlot.name),
+                )
+            },
+            text = {
+                Text(
+                    text = stringResource(R.string.custom_theme_slot_delete_body),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        onDeleteSlot(activeSlot.id)
+                        showDeleteDialog = false
+                    },
+                ) {
+                    Text(
+                        text = stringResource(R.string.custom_theme_slot_delete),
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDeleteDialog = false }) {
+                    Text(text = stringResource(R.string.action_cancel))
+                }
+            },
+        )
+    }
+}
+
+@Composable
+private fun RenameCustomThemeSlotDialog(
+    initialName: String,
+    onDismiss: () -> Unit,
+    onConfirm: (String) -> Unit,
+) {
+    var draft by rememberSaveable(initialName) { mutableStateOf(initialName) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+        tonalElevation = 0.dp,
+        title = {
+            Text(text = stringResource(R.string.custom_theme_slot_rename_title))
+        },
+        text = {
+            OutlinedTextField(
+                value = draft,
+                onValueChange = { raw ->
+                    draft = CustomThemeSlotsState.truncateSingleLine(
+                        raw = raw,
+                        maxLength = CustomThemeSlotsState.MAX_NAME_LENGTH,
+                    )
+                },
+                singleLine = true,
+                label = { Text(text = stringResource(R.string.custom_theme_slot_name_label)) },
+                supportingText = {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.End,
+                    ) {
+                        Text(
+                            text = stringResource(
+                                R.string.custom_theme_char_count,
+                                draft.length,
+                                CustomThemeSlotsState.MAX_NAME_LENGTH,
+                            ),
+                            style = LatKwatMonoSmall,
+                        )
+                    }
+                },
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier.fillMaxWidth(),
+            )
+        },
+        confirmButton = {
+            Button(
+                onClick = { onConfirm(draft) },
+                shape = RoundedCornerShape(10.dp),
+            ) {
+                Text(text = stringResource(R.string.action_apply))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(text = stringResource(R.string.action_cancel))
+            }
+        },
+    )
 }
 
 @Composable
@@ -540,6 +842,7 @@ fun KeyboardThemePreview(
     previewBackdropTone: PreviewBackdropTone = PreviewBackdropTone.DARK,
     backdropConfig: CustomThemeBackdropConfig = CustomThemeBackdropConfig.Default,
     backgroundImageBitmap: ImageBitmap? = null,
+    spacebarLabel: String = SymbolKeymaps.SPACEBAR_BRAND_LABEL,
     modifier: Modifier = Modifier,
 ) {
     val fontScale = KeyFontSize.toScale(keyFontSizePercent)
@@ -735,7 +1038,7 @@ fun KeyboardThemePreview(
                                 modifier = Modifier.weight(1.4f),
                             )
                             PreviewKey(
-                                label = stringResource(R.string.lang_english_title),
+                                label = spacebarLabel.ifBlank { SymbolKeymaps.SPACEBAR_BRAND_LABEL },
                                 hint = null,
                                 fill = Color(theme.keyFill),
                                 bevelColor = Color(KeyboardTheme.deriveKeyBevelColor(theme.keyFill)),
@@ -916,6 +1219,7 @@ private fun PreviewKey(
                 textAlign = TextAlign.Center,
                 maxLines = 1,
                 softWrap = false,
+                overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.align(Alignment.Center),
             )
         }

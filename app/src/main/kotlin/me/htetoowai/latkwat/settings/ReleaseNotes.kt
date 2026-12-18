@@ -16,6 +16,23 @@ data class ReleaseNote(
 object ReleaseNotes {
 
     private val entries: Map<String, ReleaseNote> = mapOf(
+        "0.6.1" to ReleaseNote(
+            version = "0.6.1",
+            highlights = listOf(
+                ReleaseHighlight(
+                    title = "Multi-Slot Custom Themes & Spacebar Text",
+                    detail = "Save up to 3 named custom themes with independent colors, backgrounds, and custom spacebar labels that also travel in shared theme codes and JSON backups.",
+                ),
+                ReleaseHighlight(
+                    title = "Offline Korean Handwriting",
+                    detail = "Download the optional offline Korean handwriting pack in Languages to draw Hangul directly from the Korean keyboard toolbar.",
+                ),
+                ReleaseHighlight(
+                    title = "Cleaner Quick-Switch, Key Spacing & Update Dialog",
+                    detail = "Pick Quick-Switch languages in a unified 2-column grid, tune Key Spacing with a discrete slider, and read formatted release notes in the Update popup.",
+                ),
+            ),
+        ),
         "0.6.0" to ReleaseNote(
             version = "0.6.0",
             highlights = listOf(

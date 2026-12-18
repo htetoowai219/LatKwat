@@ -1,7 +1,6 @@
 package me.htetoowai.latkwat.updater
 
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -30,12 +29,18 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -126,8 +131,8 @@ fun AppUpdateDialog(
     onDismiss: () -> Unit,
 ) {
     val notesScroll = rememberScrollState()
-    val notesBody = release.releaseNotes.ifBlank {
-        stringResource(R.string.updater_dialog_notes_empty)
+    val parsedBlocks = remember(release.releaseNotes) {
+        ReleaseNotesFormatter.parse(release.releaseNotes)
     }
 
     Dialog(
@@ -156,40 +161,52 @@ fun AppUpdateDialog(
                 modifier = Modifier.padding(24.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
                         text = stringResource(R.string.updater_dialog_title),
                         style = MaterialTheme.typography.headlineSmall,
                         color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
-                    Surface(
-                        shape = CircleShape,
-                        color = MaterialTheme.colorScheme.primaryContainer,
-                        tonalElevation = 0.dp,
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Text(
-                            text = stringResource(
-                                R.string.updater_dialog_version_delta,
-                                ensureVPrefix(currentVersionName),
-                                ensureVPrefix(release.tagName),
+                        Surface(
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.primaryContainer,
+                            border = BorderStroke(
+                                width = 1.dp,
+                                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.25f),
                             ),
-                            style = LatKwatMonoSmall,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                        )
+                            tonalElevation = 0.dp,
+                            shadowElevation = 0.dp,
+                        ) {
+                            Text(
+                                text = stringResource(
+                                    R.string.updater_dialog_version_delta,
+                                    ensureVPrefix(currentVersionName),
+                                    ensureVPrefix(release.tagName),
+                                ),
+                                style = LatKwatMonoSmall,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                maxLines = 1,
+                                softWrap = false,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                            )
+                        }
+                        release.apkSizeBytes?.let { sizeBytes ->
+                            Text(
+                                text = "· ${formatBytesHuman(sizeBytes)}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                softWrap = false,
+                            )
+                        }
                     }
-                }
-
-                release.apkSizeBytes?.let { sizeBytes ->
-                    Text(
-                        text = stringResource(R.string.updater_dialog_size, formatBytesHuman(sizeBytes)),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
                 }
 
                 Text(
@@ -198,20 +215,35 @@ fun AppUpdateDialog(
                     color = MaterialTheme.colorScheme.primary,
                 )
 
-                Box(
+                Surface(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(min = 64.dp, max = 220.dp)
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(MaterialTheme.colorScheme.surfaceContainerLow)
-                        .padding(12.dp)
-                        .verticalScroll(notesScroll),
+                        .heightIn(min = 72.dp, max = 240.dp),
+                    shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    border = BorderStroke(
+                        width = 1.dp,
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
+                    ),
+                    tonalElevation = 0.dp,
+                    shadowElevation = 0.dp,
                 ) {
-                    Text(
-                        text = notesBody,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .verticalScroll(notesScroll)
+                            .padding(14.dp),
+                    ) {
+                        if (parsedBlocks.isEmpty()) {
+                            Text(
+                                text = stringResource(R.string.updater_dialog_notes_empty),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        } else {
+                            FormattedReleaseNotesContent(blocks = parsedBlocks)
+                        }
+                    }
                 }
 
                 when (installPhase) {
@@ -287,7 +319,7 @@ fun AppUpdateDialog(
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.End,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     if (installPhase is UpdateInstallPhase.Downloading) {
@@ -334,6 +366,110 @@ fun AppUpdateDialog(
                             is UpdateInstallPhase.Downloading -> Unit
                         }
                     }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun FormattedReleaseNotesContent(
+    blocks: List<ReleaseNoteBlock>,
+) {
+    val headingColor = MaterialTheme.colorScheme.onSurface
+    val bodyColor = MaterialTheme.colorScheme.onSurfaceVariant
+    val accentColor = MaterialTheme.colorScheme.primary
+    val codeBg = MaterialTheme.colorScheme.surfaceContainerHighest
+    val codeColor = MaterialTheme.colorScheme.onSurface
+
+    val annotatedBlocks = remember(blocks, headingColor, codeColor, codeBg) {
+        blocks.map { block ->
+            val spans = when (block) {
+                is ReleaseNoteBlock.Heading -> block.spans
+                is ReleaseNoteBlock.Bullet -> block.spans
+                is ReleaseNoteBlock.Paragraph -> block.spans
+            }
+            block to buildAnnotatedReleaseNote(
+                spans = spans,
+                boldColor = headingColor,
+                codeColor = codeColor,
+                codeBackground = codeBg,
+            )
+        }
+    }
+
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        annotatedBlocks.forEachIndexed { index, (block, annotatedText) ->
+            when (block) {
+                is ReleaseNoteBlock.Heading -> {
+                    Text(
+                        text = annotatedText,
+                        style = MaterialTheme.typography.titleSmall,
+                        color = headingColor,
+                        modifier = if (index > 0) Modifier.padding(top = 6.dp) else Modifier,
+                    )
+                }
+
+                is ReleaseNoteBlock.Bullet -> {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Text(
+                            text = "•",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = accentColor,
+                        )
+                        Text(
+                            text = annotatedText,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = bodyColor,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                }
+
+                is ReleaseNoteBlock.Paragraph -> {
+                    Text(
+                        text = annotatedText,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = bodyColor,
+                    )
+                }
+            }
+        }
+    }
+}
+
+private fun buildAnnotatedReleaseNote(
+    spans: List<ReleaseNoteSpan>,
+    boldColor: Color,
+    codeColor: Color,
+    codeBackground: Color,
+): AnnotatedString = buildAnnotatedString {
+    for (span in spans) {
+        when (span) {
+            is ReleaseNoteSpan.Plain -> append(span.text)
+            is ReleaseNoteSpan.Bold -> {
+                withStyle(
+                    SpanStyle(
+                        fontWeight = FontWeight.SemiBold,
+                        color = boldColor,
+                    ),
+                ) {
+                    append(span.text)
+                }
+            }
+            is ReleaseNoteSpan.Code -> {
+                withStyle(
+                    SpanStyle(
+                        fontFamily = LatKwatMonoSmall.fontFamily,
+                        fontSize = LatKwatMonoSmall.fontSize,
+                        color = codeColor,
+                        background = codeBackground,
+                    ),
+                ) {
+                    append(span.text)
                 }
             }
         }

@@ -20,6 +20,8 @@ data class SharedThemePayload(
     val blurEnabled: Boolean = false,
     val imageDimPercent: Int = CustomThemeBackdropConfig.DEFAULT_IMAGE_DIM_PERCENT,
     val blurOpacityPercent: Int = CustomThemeBackdropConfig.DEFAULT_BLUR_OPACITY_PERCENT,
+    val name: String? = null,
+    val spacebarText: String = "",
 )
 
 /** Structured failure codes for malformed, unsupported, or oversized shared theme payloads. */
@@ -111,6 +113,8 @@ object ThemeShareCodec {
         val normalizedDim = CustomThemeBackdropConfig.clampImageDimPercent(payload.imageDimPercent)
         val normalizedBlurOpacity =
             CustomThemeBackdropConfig.clampBlurOpacityPercent(payload.blurOpacityPercent)
+        val sanitizedName = CustomThemeSlotsState.sanitizeOptionalSlotName(payload.name)
+        val sanitizedSpacebarText = CustomThemeSlotsState.sanitizeSpacebarText(payload.spacebarText)
         val nl = if (pretty) "\n" else ""
         val i1 = if (pretty) "  " else ""
         val i2 = if (pretty) "    " else ""
@@ -119,6 +123,16 @@ object ThemeShareCodec {
         return buildString {
             append("{").append(nl)
             append(i1).append("\"schemaVersion\":").append(sp).append(SCHEMA_VERSION).append(",").append(nl)
+            if (sanitizedName != null) {
+                append(i1).append("\"name\":").append(sp)
+                    .append("\"").append(CustomThemeSlotsCodec.escapeJsonString(sanitizedName)).append("\",")
+                    .append(nl)
+            }
+            if (sanitizedSpacebarText.isNotEmpty()) {
+                append(i1).append("\"spacebarText\":").append(sp)
+                    .append("\"").append(CustomThemeSlotsCodec.escapeJsonString(sanitizedSpacebarText)).append("\",")
+                    .append(nl)
+            }
             append(i1).append("\"colors\":").append(sp).append("{").append(nl)
             appendColorEntry(i2, sp, "background", payload.colors.background, trailingComma = true, nl = nl)
             appendColorEntry(
@@ -270,6 +284,24 @@ object ThemeShareCodec {
             "blurOpacityPercent must be a number",
         )
 
+        val name = when {
+            !root.containsKey("name") || root["name"] == null -> null
+            root["name"] is String -> CustomThemeSlotsState.sanitizeOptionalSlotName(root["name"] as String)
+            else -> return ThemeImportResult.Error(
+                ThemeImportError.MALFORMED_JSON,
+                "name must be a string",
+            )
+        }
+
+        val spacebarText = when {
+            !root.containsKey("spacebarText") || root["spacebarText"] == null -> ""
+            root["spacebarText"] is String -> CustomThemeSlotsState.sanitizeSpacebarText(root["spacebarText"] as String)
+            else -> return ThemeImportResult.Error(
+                ThemeImportError.MALFORMED_JSON,
+                "spacebarText must be a string",
+            )
+        }
+
         return ThemeImportResult.Success(
             SharedThemePayload(
                 schemaVersion = SCHEMA_VERSION,
@@ -281,6 +313,8 @@ object ThemeShareCodec {
                 blurEnabled = blurEnabled,
                 imageDimPercent = imageDimPercent,
                 blurOpacityPercent = blurOpacityPercent,
+                name = name,
+                spacebarText = spacebarText,
             ),
         )
     }

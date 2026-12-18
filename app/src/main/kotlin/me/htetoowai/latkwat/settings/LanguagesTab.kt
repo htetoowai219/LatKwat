@@ -71,6 +71,7 @@ fun LanguagesTab(
     scrollState: ScrollState,
 ) {
     var showJapanesePrerequisiteDialog by rememberSaveable { mutableStateOf(false) }
+    var showKoreanPrerequisiteDialog by rememberSaveable { mutableStateOf(false) }
     val comingSoonPacks = languagePacks.filter { it.manifest.isComingSoon }
     val extraPacks = languagePacks.filter {
         it.manifest.id !in setOf("en", "my", "ja", "ko") && !it.manifest.isComingSoon
@@ -128,10 +129,14 @@ fun LanguagesTab(
         HandwritingModelsSection(
             handwritingModels = handwritingModels,
             onDownload = { language ->
-                if (language == HandwritingLanguage.JAPANESE && !japaneseEnabled) {
-                    showJapanesePrerequisiteDialog = true
-                } else {
-                    onDownloadHandwritingModel(language)
+                when {
+                    language == HandwritingLanguage.JAPANESE && !japaneseEnabled -> {
+                        showJapanesePrerequisiteDialog = true
+                    }
+                    language == HandwritingLanguage.KOREAN && !koreanEnabled -> {
+                        showKoreanPrerequisiteDialog = true
+                    }
+                    else -> onDownloadHandwritingModel(language)
                 }
             },
             onDelete = onDeleteHandwritingModel,
@@ -157,6 +162,31 @@ fun LanguagesTab(
             },
             dismissButton = {
                 TextButton(onClick = { showJapanesePrerequisiteDialog = false }) {
+                    Text(text = stringResource(R.string.action_cancel))
+                }
+            },
+        )
+    }
+
+    if (showKoreanPrerequisiteDialog) {
+        AlertDialog(
+            onDismissRequest = { showKoreanPrerequisiteDialog = false },
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            tonalElevation = 0.dp,
+            title = { Text(text = stringResource(R.string.handwriting_ko_prereq_title)) },
+            text = { Text(text = stringResource(R.string.handwriting_ko_prereq_body)) },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showKoreanPrerequisiteDialog = false
+                        onOpenKoreanSettings()
+                    },
+                ) {
+                    Text(text = stringResource(R.string.handwriting_ko_prereq_open_settings))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showKoreanPrerequisiteDialog = false }) {
                     Text(text = stringResource(R.string.action_cancel))
                 }
             },

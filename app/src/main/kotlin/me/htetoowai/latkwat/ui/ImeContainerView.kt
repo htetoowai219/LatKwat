@@ -227,6 +227,7 @@ class ImeContainerView(context: Context) : LinearLayout(context) {
         bottomPaddingDp: Int = 0,
         backdropConfig: CustomThemeBackdropConfig = CustomThemeBackdropConfig.Default,
         backgroundBitmap: Bitmap? = null,
+        customSpacebarText: String = "",
         handwritingLanguage: HandwritingLanguage = HandwritingLanguage.fromEngineId(state.activeEngineId),
         handwritingModelStatus: HandwritingModelStatus = HandwritingModelStatus.Unknown,
     ) {
@@ -264,6 +265,7 @@ class ImeContainerView(context: Context) : LinearLayout(context) {
             keySpacingPreset = keySpacingPreset,
             showKeyBorders = showKeyBorders,
             keyDepthEnabled = keyDepthEnabled,
+            customSpacebarText = customSpacebarText,
         )
         handwritingPromptView.setPreferredHeightPx(preferredHeightPx)
         handwritingPromptView.updateState(

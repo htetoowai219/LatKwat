@@ -141,7 +141,7 @@ class KoreanEngine : InputEngine {
             )
 
             KeyCodes.HANDWRITING_TOGGLE -> EngineResult(
-                actions = listOf(InputAction.NoOp),
+                actions = flushComposingActions(editor) + InputAction.ToggleHandwriting,
                 nextState = state.withComposingState(),
             )
 
