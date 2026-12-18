@@ -359,11 +359,7 @@ class LatKwatImeService : InputMethodService() {
             }
             val otherKeyboards = ExternalImeFilter.loadOtherKeyboards(this@LatKwatImeService)
             refreshCrossWindowBlurState()
-            val internalModes = if (keyboardState.activeEngineId == "ko") {
-                engineModes
-            } else {
-                engineModes + ChangeKeyboardModeItem.HandwritingMode
-            }
+            val internalModes = engineModes + ChangeKeyboardModeItem.HandwritingMode
             changeKeyboardDialog = ChangeKeyboardDialog.show(
                 context = this@LatKwatImeService,
                 imeWindowToken = token,
@@ -422,7 +418,7 @@ class LatKwatImeService : InputMethodService() {
                 surfaceMode == ImeSurfaceMode.HANDWRITING_PAD
             ) {
                 exitHandwritingToKeyboard()
-            } else if (keyboardState.activeEngineId != "ko") {
+            } else {
                 openHandwritingSurface()
             }
         }
@@ -643,14 +639,9 @@ class LatKwatImeService : InputMethodService() {
             handwritingTrailingSpacePending = false
             clearHandwritingInkAndCandidates()
             serviceCallbacks.onSwitchEngine(null)
-            if (keyboardState.activeEngineId == "ko") {
-                exitHandwritingToKeyboard()
-                renderKeyboard()
-            } else {
-                handwritingSession.setLanguage(activeHandwritingLanguage())
-                renderKeyboard()
-                openHandwritingSurface()
-            }
+            handwritingSession.setLanguage(activeHandwritingLanguage())
+            renderKeyboard()
+            openHandwritingSurface()
         }
 
         override fun onBackspaceTap() {
@@ -1034,14 +1025,9 @@ class LatKwatImeService : InputMethodService() {
         handwritingTrailingSpacePending = false
         if (surfaceMode == ImeSurfaceMode.HANDWRITING_PAD || surfaceMode == ImeSurfaceMode.HANDWRITING_PROMPT) {
             clearHandwritingInkAndCandidates()
-            if (keyboardState.activeEngineId == "ko") {
-                exitHandwritingToKeyboard()
-                renderKeyboard()
-            } else {
-                handwritingSession.setLanguage(activeHandwritingLanguage())
-                renderKeyboard()
-                openHandwritingSurface()
-            }
+            handwritingSession.setLanguage(activeHandwritingLanguage())
+            renderKeyboard()
+            openHandwritingSurface()
         } else {
             renderKeyboard()
         }
